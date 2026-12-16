@@ -24,6 +24,7 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
 | `firmware/` | Old SleepOS-only firmware (no voice). Not the shipping build. |
 | `CMakeLists.txt`, `sim/`, `src/main.c`, `src/hal_sim.c`, `run.bat` | PC simulator (SDL2, builds the NX variant by default). `noctis_sim --shots DIR` saves screenshots of many screens. Needs `lvgl/` and `deps/` (not committed). |
 | `tools/` | Icon/font/chime generators, `devcon.py` dev console. |
+| `tools/ota/`, `docs/OTA.md` | **Over-the-air updates**: signing key, `publish.py`, PC tests. Board side: `ai/noctis-overlay/board/noctis_update.cc`, `noctis_ota_verify.c`, `ota-changes.patch`. `tools/ota/update_all.py` / `update-all.bat` updates every NOCTIS on the PC's Wi-Fi. Read `docs/OTA.md` before touching `ota.cc`, the partition table or `VERSION`. |
 
 ## Build and flash
 - Needs ESP-IDF **6.1** at `C:\esp\esp-idf-v6.1` and Python 3.12.
@@ -135,6 +136,7 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
     full brightness all night.
 
 ## Rules for working on this repo
+- Never commit the OTA signing key (`~/.noctis-ota/`). Bump `ai/noctis-overlay/board/VERSION` for every release. Xiaozhi's own update paths are switched off for NOCTIS on purpose.
 - Don't commit secrets (`server/.env`, `server/boards.json`, tokens, API keys).
 - In the xiaozhi.me console, only touch the NOCTIS agent ("Unnamed agent", id in `boards.example.json`).
 - Keep teammate files' structure; mark changes with `NOCTIS merge`.

@@ -15,6 +15,7 @@
 #include "config.h"
 #include "axp2101.h"
 #include "noctis_hw.h"
+#include "noctis_update.h"
 
 #include <esp_heap_caps.h>
 #include <freertos/idf_additions.h>
@@ -612,6 +613,7 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeTools();
+        noctis_update_init();                     // over-the-air updates: rollback bookkeeping, health watch (docs/OTA.md)
         noctis_feeds_start();
         GetBacklight()->SetBrightness(0);         // SleepOS fades it in with the first frame
     }
@@ -1264,7 +1266,7 @@ static void feeds_task(void*) {
     vTaskDelay(pdMS_TO_TICKS(10000));                      // the UI is up by then
     for (;; round++) {
         // online, the assistant connected (it has been idle once) and not in a conversation
-        if (!WifiManager::GetInstance().IsConnected() || !assistant_idle()) { vTaskDelay(pdMS_TO_TICKS(5000)); round = -1; continue; }
+        if (!WifiManager::GetInstance().IsConnected() || !assistant_idle() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(5000)); round = -1; continue; }
         if (round == 0) {                                   // first time online: let the assistant finish connecting
             static bool settled;
             if (!settled) { settled = true; vTaskDelay(pdMS_TO_TICKS(30000)); round = -1; continue; }
@@ -1416,7 +1418,7 @@ static void events_task(void*) {
     bool calendar_due = true;
     for (;;) {
         // online and the assistant connected (its own TLS start-up needs the memory first), not in a conversation
-        if (!WifiManager::GetInstance().IsConnected() || !assistant_idle()) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
+        if (!WifiManager::GetInstance().IsConnected() || !assistant_idle() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
         if (s_cal_unlink) {
             if (feed_post(std::string(NOCTIS_RELAY) + topic + "-cmd", "calendar_disconnect")) s_cal_unlink = false;
             ESP_LOGI(TAG, "calendar: disconnect %s", s_cal_unlink ? "not sent (retrying)" : "sent to the bridge");

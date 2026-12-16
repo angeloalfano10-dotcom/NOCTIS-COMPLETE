@@ -14,3 +14,4 @@ server/boards.json
 server/__pycache__/
 server/bridge.log
 build_os/
+__pycache__/
