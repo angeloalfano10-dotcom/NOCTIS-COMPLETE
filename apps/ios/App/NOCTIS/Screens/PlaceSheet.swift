@@ -1,0 +1,126 @@
+import SwiftUI
+import NoctisCore
+
+/// Where tomorrow's forecast is for: search for a town or city and tap it.
+struct PlaceSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    private enum Phase: Equatable { case idle, searching, found, failed }
+    private enum Tag: Hashable { case query }
+
+    @State private var query = ""
+    @State private var results: [Place] = []
+    @State private var phase = Phase.idle
+    @State private var attempt = 0
+    @FocusState private var focus: Tag?
+
+    private var trimmedQuery: String { query.trimmed }
+
+    var body: some View {
+        SheetPage(title: "Weather", detail: "Search for the town or city you wake up in. This sets the forecast in this app.",
+                  onClose: { dismiss() }) {
+            VStack(alignment: .leading, spacing: 22) {
+                if let place = model.local.place { CurrentPlace(name: place.name) }
+                NoctisField(title: "Place", text: $query, tag: Tag.query, focus: $focus, prompt: "Search for a town or city",
+                            capitalization: .words, submitLabel: .search, onSubmit: { attempt += 1 })
+                outcome
+            }
+        }
+        .task(id: "\(trimmedQuery)#\(attempt)") { await search() }
+        .onAppear {
+            #if DEBUG
+            if Demo.scenario != nil { return }
+            #endif
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { focus = .query }
+        }
+    }
+
+    // MARK: Looking
+
+    private func search() async {
+        let q = trimmedQuery
+        guard q.count >= 2 else {
+            results = []
+            phase = .idle
+            return
+        }
+        phase = .searching
+        do {
+            try await Task.sleep(for: .milliseconds(350))           // wait for the typing to pause
+            let found = try await model.searchPlaces(q)
+            try Task.checkCancellation()
+            results = found
+            phase = .found
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            results = []
+            phase = .failed
+        }
+    }
+
+    // MARK: What came back
+
+    @ViewBuilder private var outcome: some View {
+        switch phase {
+        case .idle:
+            Text("Type at least two letters, then tap the place.").noctis(.small, .secondary)
+        case .searching:
+            HStack(spacing: 12) {
+                EyesLoader(width: 40, color: Ink.secondary)
+                Text("Searching").noctis(.small, .secondary)
+            }
+            .accessibilityElement(children: .combine)
+        case .failed:
+            VStack(alignment: .leading, spacing: 12) {
+                Notice(text: "The search didn’t work. Check this phone is online, then try again.", kind: .error)
+                SmallPill(title: "Try again") { attempt += 1 }
+            }
+        case .found:
+            if results.isEmpty {
+                Text("No places match “\(trimmedQuery)”. Try the nearest city, or check the spelling.")
+                    .noctis(.small, .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Tile(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(results.enumerated()), id: \.element.id) { index, place in
+                            if index > 0 { Hairline().padding(.leading, Metric.rowInset) }
+                            Button { choose(place) } label: {
+                                RowItem(glyph: .pin, title: place.name, detail: place.detail) {
+                                    if place == model.local.place { Glyph(name: .check, size: 20, color: Ink.accent) }
+                                }
+                            }
+                            .buttonStyle(RowPressStyle())
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func choose(_ place: Place) {
+        Haptics.success()
+        model.setPlace(place)
+        dismiss()
+    }
+}
+
+/// "Now: Limassol", above the search.
+private struct CurrentPlace: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Glyph(name: .pin, size: 17, color: Ink.accent)
+            Text("Now: \(name)").noctis(.label)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+        .background(Capsule().fill(Ink.fill))
+        .accessibilityElement(children: .combine)
+    }
+}

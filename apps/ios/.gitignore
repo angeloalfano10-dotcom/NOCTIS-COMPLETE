@@ -1,0 +1,25 @@
+# Xcode and Swift
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.ipa
+*.dSYM.zip
+*.xcresult
+
+# Secrets: never commit these (see README, "Sign-in")
+GoogleService-Info.plist
+*.p12
+*.mobileprovision
+*.p8
+.env
+
+# Other
+.DS_Store
+__pycache__/
+*.pyc
+Config/Signing.xcconfig
+Config/Generated/

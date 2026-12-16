@@ -1,0 +1,91 @@
+name: TestFlight
+
+# Builds the signed app on a Mac in the cloud and sends it to TestFlight. It needs the paid Apple Developer Program and four
+# secrets (README, "TestFlight from Windows"): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_BASE64, APPLE_TEAM_ID.
+#
+# NOT RUN YET: it can't be tried without a paid account. It follows Apple's documented route (an App Store Connect API key,
+# automatic signing, xcodebuild archive, then export with destination "upload"), but the first real run may need a small fix.
+# It runs the store check first and stops there if the App Store would turn the app away.
+on:
+  workflow_dispatch:
+
+jobs:
+  upload:
+    name: Build and send to TestFlight
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: apps/ios
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Add the Firebase file, if the repository keeps one as a secret
+        env:
+          PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          if [ -n "$PLIST" ]; then
+            echo "$PLIST" | base64 --decode > App/NOCTIS/GoogleService-Info.plist
+            echo "Firebase file added from the secret."
+          fi
+
+      - name: What would the App Store stop?
+        run: python3 Tools/preflight/store_check.py
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Put the App Store Connect key where Xcode can read it
+        env:
+          KEY: ${{ secrets.ASC_KEY_BASE64 }}
+        run: |
+          [ -n "$KEY" ] || { echo "The secret ASC_KEY_BASE64 is missing (README, TestFlight from Windows)."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/keys"
+          echo "$KEY" | base64 --decode > "$RUNNER_TEMP/keys/AuthKey.p8"
+
+      - name: Build and sign
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project NOCTIS.xcodeproj -scheme NOCTIS -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/NOCTIS.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            -quiet
+
+      - name: Send it to TestFlight
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key><string>app-store-connect</string>
+              <key>destination</key><string>upload</string>
+              <key>teamID</key><string>$TEAM_ID</string>
+              <key>signingStyle</key><string>automatic</string>
+              <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath build/NOCTIS.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"

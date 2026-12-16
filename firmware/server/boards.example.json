@@ -1,0 +1,9 @@
+[
+  {
+    "name": "board2",
+    "agent_id": 2549486,
+    "user_id": "noctis-board2",
+    "mcp_endpoint": "wss://api.xiaozhi.me/mcp/?token=PASTE_FROM_AGENT_EXTENSIONS_TAB",
+    "mac": "e8:f6:0a:a7:f7:14"
+  }
+]

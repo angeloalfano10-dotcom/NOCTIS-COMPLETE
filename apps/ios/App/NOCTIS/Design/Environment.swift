@@ -1,0 +1,34 @@
+import SwiftUI
+import NoctisCore
+
+private struct NoctisNowKey: EnvironmentKey {
+    static let defaultValue: @Sendable (Date) -> Date = { $0 }
+}
+
+extension EnvironmentValues {
+    /// What time the screens think it is. The real time, except in the debug demo, which pins it so screenshots match.
+    var noctisNow: @Sendable (Date) -> Date {
+        get { self[NoctisNowKey.self] }
+        set { self[NoctisNowKey.self] = newValue }
+    }
+}
+
+/// What a screen can ask of the app around it: open the profile, the list of people, the weather place, an alarm editor, or another tab.
+struct NoctisActions {
+    var profile: () -> Void = {}
+    var people: () -> Void = {}
+    var place: () -> Void = {}
+    var tab: (MainTab) -> Void = { _ in }
+    var editAlarm: (DeviceAlarm?) -> Void = { _ in }
+}
+
+private struct NoctisActionsKey: EnvironmentKey {
+    static let defaultValue = NoctisActions()
+}
+
+extension EnvironmentValues {
+    var noctisActions: NoctisActions {
+        get { self[NoctisActionsKey.self] }
+        set { self[NoctisActionsKey.self] = newValue }
+    }
+}

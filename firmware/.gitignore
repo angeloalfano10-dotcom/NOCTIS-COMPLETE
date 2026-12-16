@@ -1,0 +1,16 @@
+build/
+build_dbg/
+deps/
+lvgl/
+
+ai/xiaozhi-esp32/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+*.log
+
+server/.env
+server/boards.json
+server/__pycache__/
+server/bridge.log
+build_os/

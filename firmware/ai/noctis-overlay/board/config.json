@@ -1,0 +1,14 @@
+{
+    "manufacturer": "noctis",
+    "type": "noctis",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "noctis",
+            "sdkconfig_append": [
+                "CONFIG_USE_WECHAT_MESSAGE_STYLE=n",
+                "CONFIG_USE_DEVICE_AEC=y"
+            ]
+        }
+    ]
+}

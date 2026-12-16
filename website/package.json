@@ -1,0 +1,9 @@
+{
+  "name": "offhours-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "node --test waitlist.test.mjs preorder.test.mjs sleep-faq.test.mjs"
+  }
+}

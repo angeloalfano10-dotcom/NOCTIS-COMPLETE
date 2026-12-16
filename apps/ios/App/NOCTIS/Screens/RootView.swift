@@ -1,0 +1,71 @@
+import SwiftUI
+import NoctisCore
+
+/// Decides which part of the app to show: welcome, first-time setup, or the app itself.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        ZStack {
+            Ink.page.ignoresSafeArea()
+            if model.loaded { content }
+        }
+        .animation(Pace.page, value: model.gate)
+        .animation(Pace.page, value: model.loaded)
+        .safeAreaInset(edge: .top, spacing: 0) { if model.gate != .main { SampleBanner() } }
+        .toasts()
+        .task { model.start() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.appBecameActive() }
+        }
+        #if DEBUG
+        .environment(\.noctisNow, pinnedClock)
+        .modifier(ForcedAppearance())
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
+        #if DEBUG
+        if LaunchState.current.showsDesign {
+            DesignGallery()
+        } else {
+            gate
+        }
+        #else
+        gate
+        #endif
+    }
+
+    @ViewBuilder private var gate: some View {
+        switch model.gate {
+        case .welcome: WelcomeView().transition(.opacity)
+        case .setup: SetupView().transition(.opacity)
+        case .main: MainView().transition(.opacity)
+        }
+    }
+
+    #if DEBUG
+    /// The demo keeps the clock still, so the screens read the same on every run.
+    private var pinnedClock: @Sendable (Date) -> Date {
+        guard Demo.scenario != nil else { return { $0 } }
+        let fixed = Demo.clock
+        return { _ in fixed }
+    }
+    #endif
+}
+
+#if DEBUG
+/// A screenshot can ask for an appearance with `-NOCTIS_APPEARANCE dark`. When it asks for none, nothing at all is applied:
+/// even `.preferredColorScheme(nil)` out here cancels the dark that the Welcome screen asks for itself, and that left
+/// the Welcome text black on the night sky in the second screenshot run.
+private struct ForcedAppearance: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        switch Demo.appearance {
+        case "dark": content.preferredColorScheme(.dark)
+        case "light": content.preferredColorScheme(.light)
+        default: content
+        }
+    }
+}
+#endif

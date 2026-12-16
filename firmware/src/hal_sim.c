@@ -1,0 +1,156 @@
+/* SleepOS hardware layer for the PC simulator: system clock, settings in memory,
+ * sound and motor printed to the console, backlight shown as a dark overlay. */
+#include <stdio.h>
+#include <string.h>
+#include "lvgl.h"
+#include "noctis/hal.h"
+#include "noctis/noctis.h"
+#include "noctis/ui.h"
+
+static lv_obj_t *shade;
+static time_t offset;                      /* set-time moves the simulator clock by this much */
+
+void hal_get_time(struct tm *out)
+{
+    time_t now = time(NULL) + offset;
+    *out = *localtime(&now);
+}
+
+void hal_set_time(const struct tm *t)
+{
+    struct tm c = *t;
+    offset = mktime(&c) - time(NULL);
+}
+
+void hal_backlight(uint8_t percent)
+{
+    if (!shade) {
+        shade = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(shade);
+        lv_obj_set_size(shade, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_style_bg_color(shade, lv_color_black(), 0);
+        lv_obj_remove_flag(shade, LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_obj_set_style_bg_opa(shade, (lv_opa_t)(255 - percent * 255 / 100), 0);
+}
+
+static int sim_volume = 70;
+int hal_volume_get(void) { return sim_volume; }
+void hal_volume_set(int v) { sim_volume = v; printf("[sim] volume %d\n", v); }
+
+void hal_sound_chime(uint8_t volume) { printf("[sim] chime at volume %u\n", volume); }
+void hal_sound_stop(void) { printf("[sim] sound stop\n"); }
+void hal_vibrate(uint16_t ms) { printf("[sim] vibrate %u ms\n", ms); }
+
+static struct { char key[16]; unsigned char data[320]; size_t len; } store[12];
+
+bool hal_settings_load(const char *key, void *buf, size_t len)
+{
+    for (int i = 0; i < 12; i++)
+        if (store[i].len == len && strcmp(store[i].key, key) == 0) {
+            memcpy(buf, store[i].data, len);
+            return true;
+        }
+    return false;
+}
+
+void hal_settings_save(const char *key, const void *buf, size_t len)
+{
+    if (len > sizeof store[0].data) return;
+    for (int i = 0; i < 12; i++)
+        if (store[i].len == 0 || strcmp(store[i].key, key) == 0) {
+            snprintf(store[i].key, sizeof store[i].key, "%s", key);
+            memcpy(store[i].data, buf, len);
+            store[i].len = len;
+            return;
+        }
+}
+
+static void back(lv_event_t *e) { (void)e; noctis_go_menu(); }
+
+void hal_open_test_app(void)
+{
+    lv_obj_t *scr = ui_page();
+    ui_header(scr, "Board test", back, NULL);
+    lv_obj_t *l = ui_label(scr, f_body, C_DIM, "The board test runs on the real device: screen, touch, speaker, microphone and sensors.");
+    lv_obj_set_width(l, 412);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_pos(l, 34, 110);
+    ui_load(scr, UI_LEFT);
+}
+
+const char *hal_name(void) { return "simulator"; }
+
+void hal_ai_toggle(void) { printf("[sim] assistant: toggle\n"); }
+void hal_ai_talk(bool pressed) { printf("[sim] assistant: %s\n", pressed ? "talk" : "send"); }
+
+/* Wi-Fi: a few made-up networks; any password of 8 or more characters joins after a moment */
+static int wifi_st = 0, join_res = -1;
+static uint32_t scan_at, join_at;
+static char wifi_ssid[33];
+
+int hal_wifi_status(void) { return wifi_st; }
+void hal_sim_wifi(int st) { wifi_st = st; if (st == 2 && !wifi_ssid[0]) snprintf(wifi_ssid, sizeof wifi_ssid, "Home Wi-Fi"); }   /* screenshots */
+const char *hal_wifi_name(void) { return wifi_ssid; }
+void hal_wifi_scan(void) { scan_at = lv_tick_get(); }
+
+int hal_wifi_results(hal_wifi_net_t *out, int max)
+{
+    static const hal_wifi_net_t NETS[] = {
+        { "Home Wi-Fi", -48, true }, { "Home Wi-Fi 5G", -61, true }, { "Guest", -70, false },
+        { "Neighbour", -82, true },
+    };
+    if (lv_tick_elaps(scan_at) < 1200) return -1;
+    int n = 0;
+    for (; n < 4 && n < max; n++) out[n] = NETS[n];
+    return n;
+}
+
+void hal_wifi_join(const char *ssid, const char *password)
+{
+    snprintf(wifi_ssid, sizeof wifi_ssid, "%s", ssid);
+    join_res = strlen(password) >= 8 || !password[0] ? 2 : 3;   /* decided in hal_wifi_join_result */
+    join_at = lv_tick_get();
+}
+
+int hal_wifi_join_result(void)
+{
+    if (join_res < 0) return -1;
+    if (join_res <= 1) return join_res;
+    if (lv_tick_elaps(join_at) < 1500) return -1;
+    join_res = join_res == 2 ? 1 : 0;
+    if (join_res == 1) wifi_st = 2;
+    return join_res;
+}
+
+void hal_wifi_setup_mode(bool on)
+{
+    if (on) wifi_st = 0;
+    else if (wifi_st == 0 && wifi_ssid[0]) wifi_st = 2;
+    join_res = -1;
+}
+
+#ifdef NOCTIS_NX
+/* the NOCTIS UI's Wi-Fi picker and sheet slides */
+#include "nx_os.h"
+#include "nx_bridge.h"
+void nxb_wifi_scan(void)
+{
+    static const nx_ap AP[] = { { "Home Wi-Fi", -48, 1 }, { "Home Wi-Fi 5G", -61, 1 }, { "Guest", -70, 0 } };
+    nx_os_wifi_scan_result(AP, 3);
+}
+void nxb_wifi_join(const char *ssid, const char *pass) { (void)pass; nx_os_wifi_status("connected", ssid); }
+void nxb_wifi_closed(void) {}
+bool nxb_wifi_connected(void) { return wifi_st == 2; }
+bool nx_display_sheet(lv_obj_t *obj, bool up) { (void)obj; (void)up; return false; }
+bool nx_display_page(int dir) { (void)dir; return false; }
+void noctis_feeds_kick(void) {}
+#endif
+
+/* Google Calendar: not linked, with a made-up connect link (hal_sim_calendar(1): linked, for screenshots) */
+static int sim_cal;
+void hal_sim_calendar(int st) { sim_cal = st; }
+int hal_calendar_link(char *url, size_t n) { snprintf(url, n, "%s", sim_cal ? "" : "https://connect.composio.dev/link/lk_example123"); return sim_cal; }
+void hal_calendar_watch(bool on) { (void)on; }
+const char *hal_calendar_account(void) { return sim_cal == 1 ? "you@gmail.com" : ""; }
+void hal_calendar_disconnect(void) { sim_cal = 0; }

@@ -1,0 +1,1177 @@
+import Foundation
+import Observation
+
+public enum Reach: Equatable, Sendable { case unlinked, checking, online, offline }
+public enum Gate: Equatable, Sendable { case welcome, setup, main }
+public enum PairingState: Equatable, Sendable { case idle, working, failed(String) }
+public enum WeatherState: Equatable, Sendable { case loading, ready, noPlace, unavailable }
+public enum DeleteOutcome: Equatable, Sendable { case done, needsRecentSignIn, failed(String) }
+public enum AlarmSaveOutcome: Equatable, Sendable {
+    case saved([DeviceAlarm])
+    case conflict(latest: [DeviceAlarm], revision: Int?, message: String)
+    case failed(message: String, staleConnection: Bool)
+}
+
+/// What the owner is told after a change.
+public enum Say {
+    public static let settingsSaved = "Saved. NOCTIS uses it from the next conversation"
+    public static let savedOnPhone = "Saved on this phone"
+    public static let savedForLater = "Saved. It reaches NOCTIS when it’s back online"
+    public static let peopleUpdated = "People updated"
+    public static let unlinked = "NOCTIS unlinked"
+    public static let unlinkedHere = "Unlinked on this phone"
+    public static let linked = "NOCTIS linked"
+    public static let forgotten = "NOCTIS forgot this phone. Link it again."
+    public static let sharingOff = "Sharing turned off. NOCTIS is unlinked"
+    public static let sharingOffKept = "Sharing turned off. NOCTIS couldn’t be reached, so it still has what you told it"
+    public static let agreeFirst = "Agree to sharing first, then enter the code."
+    public static let alarmsSet = "Alarms set on NOCTIS"
+    /// The one place the app says NOCTIS went quiet, and where to look.
+    public static let noAnswer = "NOCTIS didn’t answer. Check it’s plugged in and on Wi-Fi. Saved alarms still ring on the device."
+    public static let appleCalendarOn = "Apple Calendar connected"
+    public static let appleCalendarOff = "Apple Calendar disconnected"
+    public static let appleCalendarDenied = "Calendar access is off. Turn it on in Settings > Privacy & Security > Calendars."
+    public static let updatesNotYet = "This NOCTIS hasn’t reported Wi-Fi update support. Older clocks may need a one-time cable update."
+    public static let alarmsNotYet = "This NOCTIS can’t take alarms from the phone yet. Set them on its face or by voice."
+}
+
+/// Everything the screens show and do. Runs on the main actor. The slow work (talking to NOCTIS, the forecast) happens in
+/// tasks the model owns, never in a screen: leaving a screen can't cancel it and strand the app on "Checking".
+@MainActor
+@Observable
+public final class AppModel {
+    // MARK: What the screens read
+
+    public private(set) var loaded = false
+    public private(set) var person: Person?
+    public private(set) var local = LocalData()
+    public private(set) var link: Link?
+    public private(set) var remote: RemoteState?
+    public private(set) var reach: Reach = .unlinked
+    public private(set) var reachNote: String?
+    /// True while the app is asking NOCTIS something it hasn't had an answer to.
+    public private(set) var isRefreshing = false
+    public private(set) var morning: Morning?
+    public private(set) var weatherState: WeatherState = .loading
+    /// The next week from Google Calendar, nil until NOCTIS has sent it (or when it isn't connected).
+    public private(set) var googleEvents: [CalendarEvent]?
+    /// The next week from Apple Calendar on this iPhone, nil when it is off or not allowed.
+    public private(set) var appleEvents: [CalendarEvent]?
+    /// Whether the app may read Apple Calendar.
+    public private(set) var appleCalendarAccess: CalendarAccess = .notAsked
+
+    /// The next week from every connected calendar, in time order. An event in both calendars shows once.
+    /// Nil when no calendar is connected, or none has answered yet.
+    public var events: [CalendarEvent]? {
+        guard googleEvents != nil || appleEvents != nil else { return nil }
+        var seen = Set<String>()
+        return ((googleEvents ?? []) + (appleEvents ?? []))
+            .sorted { $0.start < $1.start }
+            .filter { seen.insert($0.start + "|" + $0.title.lowercased()).inserted }
+    }
+
+    /// Apple Calendar is on and allowed.
+    public var appleCalendarOn: Bool { local.appleCalendar && appleCalendarAccess == .allowed }
+    /// Optional external Apple Health access and latest summary (kept separate from NOCTIS room sound).
+    public private(set) var externalSleepAccess: HealthAccess = .unavailable
+    public private(set) var externalSleepSummary: ExternalSleepSummary?
+    public private(set) var pairing: PairingState = .idle
+    public private(set) var isUnlinking = false
+    public private(set) var isDeleting = false
+    /// A short line that fades by itself.
+    public private(set) var toast: String?
+    /// Counts toasts, so a screen can tell a repeat of the same line from the same line still showing.
+    public private(set) var toastCount = 0
+
+    public let appleSignInEnabled: Bool
+    public var signInReady: Bool { account.isConfigured }
+
+    // MARK: Where the work goes
+
+    @ObservationIgnored public let account: any AccountService
+    @ObservationIgnored private let store: any LocalStoring
+    @ObservationIgnored private let secrets: any SecretStoring
+    @ObservationIgnored private let weatherService: any WeatherServing
+    @ObservationIgnored private let bridges: any BridgeProviding
+    @ObservationIgnored private let deviceCalendar: any DeviceCalendar
+    @ObservationIgnored private let externalSleep: any ExternalSleepSource
+    /// What was last sent to NOCTIS from Apple Calendar, so an unchanged calendar isn't sent again.
+    @ObservationIgnored private var agendaSent: String?
+    /// A disconnect can race a refresh. Order writes per phone, including their replies.
+    @ObservationIgnored private var agendaWrite: Task<Void, Never>?
+    @ObservationIgnored private var calendarIntent = UUID()
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let timeZoneIdentifier: @Sendable () -> String
+    @ObservationIgnored private let toastSeconds: Double
+    @ObservationIgnored private let refreshInterval: TimeInterval
+
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var lastRefresh: Date?
+    @ObservationIgnored private var pairTask: Task<Void, Never>?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var contactRunning = false
+    @ObservationIgnored private var contactAgain: ContactMode?
+    @ObservationIgnored private var pendingToast: String?
+
+    private enum ContactMode: Int, Comparable {
+        case flush, full
+        static func < (a: ContactMode, b: ContactMode) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public init(account: any AccountService, store: any LocalStoring, secrets: any SecretStoring,
+                weather: any WeatherServing, bridges: any BridgeProviding,
+                deviceCalendar: (any DeviceCalendar)? = nil,
+                externalSleep: (any ExternalSleepSource)? = nil,
+                appleSignInEnabled: Bool = false,
+                now: @escaping @Sendable () -> Date = { Date() },
+                timeZoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
+                toastSeconds: Double = 2.6, refreshInterval: TimeInterval = 15) {
+        self.account = account
+        self.store = store
+        self.secrets = secrets
+        self.weatherService = weather
+        self.bridges = bridges
+        self.deviceCalendar = deviceCalendar ?? NoDeviceCalendar()
+        self.externalSleep = externalSleep ?? NoExternalSleepSource()
+        self.appleSignInEnabled = appleSignInEnabled
+        self.now = now
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.toastSeconds = toastSeconds
+        self.refreshInterval = refreshInterval
+        self.externalSleepAccess = self.externalSleep.access
+    }
+
+    // MARK: Derived
+
+    public var gate: Gate {
+        if person == nil && !local.guest { return .welcome }
+        return local.onboarded ? .main : .setup
+    }
+
+    public var linked: Bool { link != nil }
+
+    /// What NOCTIS calls the owner: the name they chose, else their first name.
+    public var name: String {
+        let n = local.ai.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? (person?.firstName ?? "") : n
+    }
+
+    /// The NOCTIS's name for display.
+    public var boardName: String {
+        let b = link?.board.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return b.isEmpty ? "NOCTIS" : b
+    }
+
+    /// Changes made on this phone that NOCTIS hasn't confirmed yet.
+    public var hasPendingChanges: Bool { linked && (local.aiPending || local.contactsPending) }
+
+    // MARK: Starting
+
+    /// Loads what the phone keeps, then looks at NOCTIS and the weather. Safe to call more than once.
+    public func start() {
+        guard !loaded else { return }
+        local = store.load()
+        link = secrets.loadLink()
+        person = account.current
+        if let p = person { defaultNickname(p) }          // a session that outlived a reinstall has no settings yet
+        reach = link == nil ? .unlinked : .checking
+        loaded = true
+        refresh(force: true)
+        if person != nil {
+            Task { [weak self] in
+                guard let self, let fresh = await self.account.reload() else { return }
+                self.person = fresh
+            }
+        }
+    }
+
+    private func mutate(_ change: (inout LocalData) -> Void) {
+        var copy = local
+        change(&copy)
+        guard copy != local else { return }
+        local = copy
+        try? store.save(copy)
+    }
+
+    // MARK: Toasts
+
+    public func say(_ text: String) {
+        toastTask?.cancel()
+        toast = text
+        toastCount += 1
+        toastTask = Task { [weak self, seconds = toastSeconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    // MARK: The account
+
+    public func signedIn(_ p: Person) {
+        person = p
+        mutate { $0.guest = false }
+        defaultNickname(p)
+        refresh(force: true)
+    }
+
+    /// What NOCTIS calls the owner starts as their first name. That is a default, not a change to send: NOCTIS is told
+    /// at its next contact if it has no name for them.
+    private func defaultNickname(_ p: Person) {
+        mutate { d in
+            if d.ai.nickname.trimmingCharacters(in: .whitespaces).isEmpty { d.ai.nickname = p.firstName }
+        }
+    }
+
+    @discardableResult
+    public func signInWithGoogle() async throws -> Person {
+        let p = try await account.signInWithGoogle()
+        signedIn(p)
+        return p
+    }
+
+    @discardableResult
+    public func signInWithApple() async throws -> Person {
+        let p = try await account.signInWithApple()
+        signedIn(p)
+        return p
+    }
+
+    @discardableResult
+    public func signIn(email: String, password: String) async throws -> Person {
+        let p = try await account.signIn(email: email, password: password)
+        signedIn(p)
+        return p
+    }
+
+    @discardableResult
+    public func createAccount(name: String, email: String, password: String) async throws -> Person {
+        let p = try await account.createAccount(name: name, email: email, password: password)
+        signedIn(p)
+        return p
+    }
+
+    public func continueAsGuest() {
+        mutate { $0.guest = true }
+    }
+
+    public func reloadPerson() async {
+        if let fresh = await account.reload() { person = fresh }
+    }
+
+    public func rename(_ newName: String) async throws {
+        try await account.rename(newName)
+        if let fresh = await account.reload() { person = fresh }
+    }
+
+    public func signOut() async {
+        await account.signOut()
+        person = nil
+        mutate { $0.guest = false }
+    }
+
+    /// Deletes everything, in this order: NOCTIS forgets this phone, the account is deleted, then the phone is cleared.
+    /// If the account needs a fresh sign-in first, nothing else changes and `needsRecentSignIn` comes back: sign in again
+    /// (`account.reauthenticate`) and call this again. Steps already done are skipped.
+    public func deleteEverything() async -> DeleteOutcome {
+        guard !isDeleting else { return .failed("") }
+        isDeleting = true
+        defer { isDeleting = false }
+
+        if let l = link {                                           // 1. NOCTIS forgets this phone and what it was told (best effort)
+            refreshTask?.cancel()
+            let bridge = bridges.bridge(for: l)
+            if await eraseAtNoctis(bridge) != .wiped { _ = try? await bridge.unlink() }
+            clearLink()
+        }
+        if person != nil {                                          // 2. the account
+            do { try await account.deleteAccount() }
+            catch AccountError.needsRecentSignIn { return .needsRecentSignIn }
+            catch let e as AccountError { return .failed(e.message) }
+            catch { return .failed(AccountError.failed("").message) }
+        }
+        wipePhone()                                                 // 3. this phone
+        return .done
+    }
+
+    private func wipePhone() {
+        refreshTask?.cancel()
+        pairTask?.cancel()
+        toastTask?.cancel()
+        store.clear()
+        secrets.clearLink()
+        local = LocalData()
+        person = nil
+        link = nil
+        remote = nil
+        googleEvents = nil
+        appleEvents = nil
+        agendaSent = nil
+        morning = nil
+        weatherState = .loading
+        reach = .unlinked
+        reachNote = nil
+        alarmsConfirmedAt = nil
+        externalSleepSummary = nil
+        pairing = .idle
+        toast = nil
+        lastRefresh = nil
+        pendingToast = nil
+    }
+
+    // MARK: Sharing with NOCTIS's services
+
+    /// Whether the owner has agreed that what this phone sends NOCTIS may reach the services that power it.
+    public var sharingAllowed: Bool { local.sharingAllowedAt != nil }
+
+    /// The owner agreed. Nothing is sent to NOCTIS before this.
+    public func allowSharing() {
+        guard local.sharingAllowedAt == nil else { return }
+        mutate { $0.sharingAllowedAt = now() }
+    }
+
+    /// The owner took the agreement back: NOCTIS is asked to forget what this phone told it, then unlinked.
+    /// Everything on this phone stays; linking again asks again. Gives back whether NOCTIS could be asked to forget:
+    /// when it can't be reached the phone is unlinked all the same, and the owner is told that NOCTIS still has the data.
+    @discardableResult
+    public func withdrawSharing() async -> Bool {
+        guard !isUnlinking else { return false }
+        isUnlinking = true
+        var forgot = true
+        if let l = link {
+            refreshTask?.cancel()
+            let bridge = bridges.bridge(for: l)
+            let erased = await eraseAtNoctis(bridge)
+            forgot = erased != .notReached
+            if erased != .wiped { _ = try? await bridge.unlink() }
+            clearLink()
+        }
+        mutate { $0.sharingAllowedAt = nil }
+        isUnlinking = false
+        say(forgot ? Say.sharingOff : Say.sharingOffKept)
+        return forgot
+    }
+
+    enum Erased: Equatable { case wiped, cleared, notReached }
+
+    /// Asks NOCTIS's online service to delete what it holds for the owner. First the one `forget` request, which wipes the
+    /// owner record, the Google tokens, the calendar feed and this phone's link on the service (`.wiped`). A service that
+    /// doesn't know `forget` yet gets the older requests instead: the name and notes about the owner emptied, the people
+    /// list emptied, Google disconnected (`.cleared`). Gives up after a few seconds (`.notReached`).
+    private func eraseAtNoctis(_ bridge: any BridgeAPI) async -> Erased {
+        if reach == .online || reach == .checking {
+            let wiped: Bool? = await Self.within(seconds: 15) { () async -> Bool in
+                do { try await bridge.forget(); return true } catch { return false }
+            }
+            if wiped == true { return .wiped }
+        }
+        return await clearAtNoctis(bridge) ? .cleared : .notReached
+    }
+
+    private func clearAtNoctis(_ bridge: any BridgeAPI) async -> Bool {
+        guard reach == .online else { return false }
+        var cleared = local.ai
+        cleared.nickname = ""
+        cleared.about = ""
+        let ai = cleared
+        let calendarLinked = remote?.calendar.linked == true
+        let gmailLinked = remote?.gmail.linked == true
+        let nobody = Person(uid: "", name: "", email: "", verified: false, provider: .password)
+        let answered: Bool? = await Self.within(seconds: 15) { () async -> Bool in
+            let named = (try? await bridge.hello(who: nobody)) != nil
+            let told = (try? await bridge.settings(ai)) != nil
+            let listed = (try? await bridge.contacts([])) != nil
+            var calendar = true
+            if calendarLinked { calendar = (try? await bridge.disconnect(.calendar)) != nil }
+            var gmail = true
+            if gmailLinked { gmail = (try? await bridge.disconnect(.gmail)) != nil }
+            return named && told && listed && calendar && gmail
+        }
+        return answered ?? false
+    }
+
+    /// Runs `work`, and stops waiting for it after `seconds`: nil if it was still going.
+    private static func within<T: Sendable>(seconds: Double, _ work: @escaping @Sendable () async -> T) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await work() }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    // MARK: Linking NOCTIS
+
+    /// Links with the six-digit code. The work runs here, not in the screen, so it finishes whatever the screen does.
+    public func pair(code: String) {
+        guard pairing != .working else { return }
+        guard sharingAllowed else {
+            pairing = .failed(Say.agreeFirst)
+            return
+        }
+        pairing = .working
+        reachNote = nil
+        pairTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let new = try await self.bridges.pair(code: code)
+                try self.secrets.saveLink(new)
+                self.link = new
+                self.remote = nil
+                self.googleEvents = nil
+                // Settings the owner already chose on this phone go to NOCTIS. A phone that never had any takes NOCTIS's.
+                self.mutate { d in
+                    if d.aiRevision > 0 { d.aiRevision += 1 }
+                    if d.contactsRevision > 0 { d.contactsRevision += 1 }
+                }
+                self.reach = .checking
+                self.pairing = .idle
+                self.say(Say.linked)
+                self.runContact(.full)
+            } catch is CancellationError {
+                self.pairing = .idle
+            } catch let e as BridgeError {
+                self.pairing = .failed(e.message)
+            } catch {
+                self.pairing = .failed("Couldn’t save the link on this phone. Try again.")
+            }
+        }
+    }
+
+    public func dismissPairingError() {
+        if case .failed = pairing { pairing = .idle }
+    }
+
+    /// Unlinks NOCTIS. NOCTIS is told if it answers within a few seconds; this phone forgets it either way.
+    public func unlink() async {
+        guard let l = link, !isUnlinking else { return }
+        isUnlinking = true
+        refreshTask?.cancel()
+        let confirmed = (try? await bridges.bridge(for: l).unlink()) != nil
+        clearLink()
+        isUnlinking = false
+        say(confirmed ? Say.unlinked : Say.unlinkedHere)
+    }
+
+    private func clearLink() {
+        if refreshTask != nil {                     // what it was doing is for the old link: stop, and look again
+            refreshTask?.cancel()
+            refreshAgain = true
+        }
+        secrets.clearLink()
+        link = nil
+        remote = nil
+        googleEvents = nil
+        agendaSent = nil
+        reach = .unlinked
+        reachNote = nil
+        mutate { d in
+            d.aiRevision = d.aiSentRevision        // nothing is waiting for a NOCTIS that isn't linked
+            d.contactsRevision = d.contactsSentRevision
+            d.appleCalendarWasSent = false         // a NOCTIS linked next gets the calendar afresh
+        }
+    }
+
+    /// NOCTIS says it doesn't know this phone.
+    private func forget() {
+        clearLink()
+        reachNote = Say.forgotten
+    }
+
+    // MARK: Looking at NOCTIS and the weather
+
+    /// Asks NOCTIS for its state and the next week of events, and the forecast. Many calls at once become one, and a call
+    /// that comes while one is running runs once more after it. Calls close together are skipped unless `force`.
+    public func refresh(force: Bool = false) {
+        guard loaded else { return }
+        if refreshTask != nil {
+            if force { refreshAgain = true }
+            return
+        }
+        if !force, let last = lastRefresh, now().timeIntervalSince(last) < refreshInterval { return }
+        lastRefresh = now()
+        refreshTask = Task { [weak self] in
+            guard let self else { return }
+            async let forecast: Void = self.loadWeather()
+            await self.loadAppleEvents()
+            await self.contact(.full)
+            await forecast
+            self.refreshTask = nil
+            if self.refreshAgain {
+                self.refreshAgain = false
+                self.refresh(force: true)
+            }
+        }
+    }
+
+    /// Triggers a forced refresh and awaits completion, used on alarm revision conflicts and retry actions.
+    public func refreshAndWait(force: Bool = true) async {
+        refresh(force: force)
+        while let current = refreshTask {
+            await current.value
+        }
+    }
+
+    /// The app came back to the front, or a sign-in sheet closed.
+    public func appBecameActive() { refresh() }
+    public func signInSheetClosed() { refresh(force: true) }
+
+    /// The phone's connection came back: try again at once if NOCTIS was out of reach.
+    public func connectionChanged(online: Bool) {
+        guard online, loaded else { return }
+        if reach == .offline || hasPendingChanges || weatherState == .unavailable { refresh(force: true) }
+    }
+
+    private func runContact(_ mode: ContactMode) {
+        Task { [weak self] in await self?.contact(mode) }
+    }
+
+    private func contact(_ mode: ContactMode) async {
+        guard link != nil else { return }
+        if contactRunning {
+            contactAgain = max(contactAgain ?? .flush, mode)
+            return
+        }
+        contactRunning = true
+        isRefreshing = true
+        defer { contactRunning = false; isRefreshing = false }
+        var next: ContactMode? = mode
+        while let m = next, !Task.isCancelled, link != nil {
+            contactAgain = nil
+            await contactOnce(m)
+            next = contactAgain
+        }
+    }
+
+    private func contactOnce(_ mode: ContactMode) async {
+        guard let start = link else { return }
+        let bridge = bridges.bridge(for: start)
+        func same() -> Bool { link?.channel == start.channel }
+
+        if mode == .full {
+            if reach != .online { reach = .checking }
+            do {
+                let otaAtRequest = firmwareCommandRevision
+                let state = try await bridge.hello(who: person)
+                guard same() else { return }
+                adopt(state, acceptFirmware: !isUpdating && otaAtRequest == firmwareCommandRevision)
+                reach = .online
+                reachNote = nil
+            } catch is CancellationError {
+                if same(), reach == .checking { reach = .offline }
+                return
+            } catch let e as BridgeError {
+                guard same() else { return }
+                if e == .forgotten { forget() } else { reach = .offline; reachNote = e.message }
+                finishToast()
+                return
+            } catch {
+                guard same() else { return }
+                reach = .offline
+                reachNote = BridgeError.noAnswer.message
+                finishToast()
+                return
+            }
+        }
+
+        do {
+            try await sendPending(bridge, channel: start.channel)
+            guard same() else { return }
+            if reach != .online { reach = .online; reachNote = nil }
+        } catch is CancellationError {
+            return
+        } catch let e as BridgeError {
+            guard same() else { return }
+            if e == .forgotten { forget(); return }
+            if e.isTemporary { reach = .offline; reachNote = e.message } else { say(e.message); pendingToast = nil }
+        } catch {
+            return
+        }
+        finishToast()
+
+        if mode == .full {
+            await loadEvents(bridge, channel: start.channel)
+            await sendAgenda(bridge, channel: start.channel)
+        }
+    }
+
+    /// Says what the last save came to: done, or kept for when NOCTIS can be reached.
+    private func finishToast() {
+        guard let text = pendingToast else { return }
+        pendingToast = nil
+        say(hasPendingChanges ? Say.savedForLater : text)
+    }
+
+    /// Sends settings and people that changed while NOCTIS couldn't be reached. An edit made while one is on its way
+    /// stays pending (its revision is newer) and goes next.
+    private func sendPending(_ bridge: any BridgeAPI, channel: String) async throws {
+        var rounds = 0
+        while rounds < 5, link?.channel == channel {
+            rounds += 1
+            if local.aiPending {
+                let revision = local.aiRevision, settings = local.ai
+                let state = try await bridge.settings(settings)
+                guard link?.channel == channel else { return }
+                mutate { $0.aiSentRevision = revision }
+                adopt(state)
+            } else if local.contactsPending {
+                let revision = local.contactsRevision, list = local.contacts
+                let state = try await bridge.contacts(list)
+                guard link?.channel == channel else { return }
+                mutate { $0.contactsSentRevision = revision }
+                adopt(state)
+            } else {
+                return
+            }
+        }
+    }
+
+    /// Takes NOCTIS's state. Settings changed by voice ("be calmer") come back to the app this way, unless the owner
+    /// has changes of their own still on their way.
+    private func adopt(_ incoming: RemoteState, acceptFirmware: Bool = true) {
+        var state = incoming
+        if !acceptFirmware { state.firmware = firmware }
+        if state.bedside { alarmsConfirmedAt = now() }
+        remote = state
+        if acceptFirmware && !state.boardOffline && state.firmware != nil { firmwareStatusStale = false }
+        mutate { d in
+            if !d.aiPending, var s = state.settings {
+                let mine = d.ai.nickname
+                if s.nickname.trimmingCharacters(in: .whitespaces).isEmpty {
+                    s.nickname = mine
+                    // NOCTIS doesn't know what to call them yet: tell it.
+                    if !mine.trimmingCharacters(in: .whitespaces).isEmpty { d.ai = s; d.aiRevision += 1 }
+                }
+                d.ai = s
+            }
+            if !d.contactsPending { d.contacts = state.contacts }
+        }
+        if var l = link, !state.board.trimmingCharacters(in: .whitespaces).isEmpty, l.board != state.board {
+            l.board = state.board
+            link = l
+            try? secrets.saveLink(l)
+        }
+        if state.calendar.linked != true { googleEvents = nil }
+    }
+
+    private func loadEvents(_ bridge: any BridgeAPI, channel: String) async {
+        guard remote?.calendar.linked == true else { googleEvents = nil; return }
+        do {
+            let list = try await bridge.events(days: 7)
+            guard link?.channel == channel else { return }
+            googleEvents = list
+        } catch {
+            // keep the last list
+        }
+    }
+
+    // MARK: The assistant and its people
+
+    /// True when there is room for these settings next to the people already kept (see `WireBudget`).
+    public func fits(ai: AiSettings) -> Bool { WireBudget.fits(ai: ai, contacts: local.contacts) }
+
+    /// True when there is room for this list of people next to the settings already kept.
+    public func fits(contacts: [Contact]) -> Bool { WireBudget.fits(ai: local.ai, contacts: contacts) }
+
+    /// Keeps the settings on the phone and sends them to NOCTIS when it can be reached. False, with nothing changed,
+    /// when it is more than NOCTIS can keep.
+    @discardableResult
+    public func saveAi(_ ai: AiSettings, confirm: String? = Say.settingsSaved) -> Bool {
+        guard fits(ai: ai) else { say(WireBudget.tooMuch); return false }
+        mutate { $0.ai = ai; $0.aiRevision += 1 }
+        saved(confirm)
+        return true
+    }
+
+    @discardableResult
+    public func saveContacts(_ list: [Contact]) -> Bool {
+        let cleaned = Contact.cleaned(list)
+        guard WireBudget.fits(ai: local.ai, contacts: cleaned) else { say(WireBudget.tooMuch); return false }
+        mutate { $0.contacts = cleaned; $0.contactsRevision += 1 }
+        saved(Say.peopleUpdated)
+        return true
+    }
+
+    private func saved(_ confirm: String?) {
+        guard linked else {
+            if confirm != nil { say(Say.savedOnPhone) }
+            return
+        }
+        pendingToast = confirm
+        runContact(.flush)
+    }
+
+    // MARK: Alarms on NOCTIS
+
+    /// The alarms set on NOCTIS. Nil when it can't be asked, or its software can't take alarms from the phone yet.
+    public var alarms: [DeviceAlarm]? { remote?.alarms }
+
+    /// True while new alarms are on their way to NOCTIS.
+    public private(set) var alarmsConfirmedAt: Date?
+    public private(set) var isSavingAlarms = false
+
+    /// Sends the whole list of alarms to NOCTIS and returns the confirmed outcome (including revision conflicts after refresh).
+    public func saveAlarmsWithOutcome(_ list: [DeviceAlarm]) async -> AlarmSaveOutcome {
+        guard let l = link else {
+            say(BridgeError.notLinked.message)
+            return .failed(message: BridgeError.notLinked.message, staleConnection: true)
+        }
+        guard alarms != nil else {
+            say(Say.alarmsNotYet)
+            return .failed(message: Say.alarmsNotYet, staleConnection: false)
+        }
+        guard !isSavingAlarms, list.count <= DeviceAlarm.limit else {
+            return .failed(message: "Too many alarms or a save is already in progress.", staleConnection: false)
+        }
+        isSavingAlarms = true
+        defer { isSavingAlarms = false }
+        do {
+            let bridge = bridges.bridge(for: l)
+            let state: RemoteState
+            if let device = bridge as? SealedBridge, let revision = remote?.revision {
+                state = try await device.replace(list, revision: revision)
+            } else {
+                state = try await bridge.alarms(list)
+            }
+            guard link?.channel == l.channel else {
+                return .failed(message: BridgeError.notLinked.message, staleConnection: true)
+            }
+            adopt(state)
+            alarmsConfirmedAt = now()
+            say(Say.alarmsSet)
+            return .saved(state.alarms ?? list)
+        } catch let e as BridgeError {
+            if e == .forgotten {
+                forget()
+                return .failed(message: e.message, staleConnection: true)
+            }
+            if Self.isRevisionConflict(e) {
+                await refreshAndWait(force: true)
+                return .conflict(latest: alarms ?? [], revision: remote?.revision, message: e.message)
+            }
+            say(e.message)
+            return .failed(message: e.message, staleConnection: e.isTemporary || reach == .offline)
+        } catch {
+            let msg = "Couldn’t save alarms right now."
+            say(msg)
+            return .failed(message: msg, staleConnection: reach == .offline)
+        }
+    }
+
+    private static func isRevisionConflict(_ error: BridgeError) -> Bool {
+        guard case .refused(let text) = error else { return false }
+        let lower = text.lowercased()
+        return lower.contains("revision") || lower.contains("stale") || lower.contains("conflict") || lower.contains("refresh")
+    }
+
+    /// Sends the whole list of alarms to NOCTIS, which keeps and rings them. They are never kept only on the phone: an alarm
+    /// that didn't reach NOCTIS wouldn't ring, so a failure says so and changes nothing.
+    @discardableResult
+    public func saveAlarms(_ list: [DeviceAlarm]) async -> Bool {
+        if case .saved = await saveAlarmsWithOutcome(list) { return true }
+        return false
+    }
+
+    /// Builds a widget snapshot from the last confirmed state without inferring a live connection from cached values.
+    public func nextAlarmSnapshot() -> NextAlarmSnapshot {
+        let next = alarms.flatMap { DeviceAlarm.nextRing($0, after: now()) }
+        return NextAlarmSnapshot(
+            linked: linked,
+            boardName: boardName,
+            nextRingAt: next?.at,
+            alarmHour: next?.alarm.hour,
+            alarmMinute: next?.alarm.minute,
+            alarmTimeZoneID: next?.alarm.zone ?? remote?.boardZone ?? timeZoneIdentifier(),
+            windowMinutes: next?.alarm.window ?? 0,
+            confirmedAt: alarmsConfirmedAt,
+            offlineAtLastCheck: reach == .offline || remote?.boardOffline == true
+        )
+    }
+
+    /// Runs the supported Start Sleep shortcut action with clear failure feedback when disconnected or refused.
+    public func startSleepFromShortcut() async -> Result<String, ShortcutFailure> {
+        await ShortcutActionRunner.startSleep(
+            linked: linked,
+            sharingAllowed: sharingAllowed,
+            reach: reach,
+            boardOffline: remote?.boardOffline == true,
+            bedsideSupported: remote?.bedside == true
+        ) {
+            _ = try await nightCommand("start")
+        }
+    }
+
+    /// Requests optional read-only Health access for sleep comparison and keeps external Health data separate.
+    public func loadExternalSleep(for night: SleepNight) async {
+        var allowed = externalSleep.access == .allowed
+        if !allowed { allowed = await externalSleep.requestAccess() }
+        externalSleepAccess = externalSleep.access
+        guard allowed else {
+            externalSleepSummary = nil
+            return
+        }
+        externalSleepSummary = await externalSleep.readSleepSummary(from: night.start, to: night.end)
+    }
+
+    /// The sleep endpoint is available only through the linked, sealed channel.
+    func nightCommand(_ op: String, start: Date? = nil) async throws -> JSON {
+        guard let link, let bridge = bridges.bridge(for: link) as? SealedBridge else { throw BridgeError.notLinked }
+        let args: JSON = start.map { JSON.object(["start": .number($0.timeIntervalSince1970)]) } ?? [:]
+        let reply = try await bridge.call(op, args: args)
+        guard self.link?.channel == link.channel else { throw BridgeError.notLinked }
+        return reply
+    }
+
+    public func wakeNow(alarm: DeviceAlarm) async -> Bool {
+        guard let l = link, alarms != nil else { return false }
+        do {
+            try await bridges.bridge(for: l).wake(alarm: alarm.id)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: NOCTIS's software
+
+    /// The clock is the source of truth. The app can close as soon as the clock acknowledges a request.
+    public var firmware: Firmware? { remote?.firmware }
+    public private(set) var isUpdating = false
+    public private(set) var updateNote: String?
+    public private(set) var firmwareStatusStale = false
+    public var canReachFirmware: Bool {
+        reach == .online && remote?.boardOffline != true && !firmwareStatusStale
+    }
+    private var firmwareStatusRunning = false
+    private var firmwareCommandRevision = 0
+    var firmwareWatchInterval: Duration = .seconds(5)
+    var firmwareQueueInterval: Duration = .seconds(30)
+
+    private func firmwareCall(_ ask: (any FirmwareControl) async throws -> RemoteState) async -> Firmware? {
+        guard let l = link else { updateNote = BridgeError.notLinked.message; return nil }
+        guard canReachFirmware else {
+            updateNote = "Connect NOCTIS to Wi-Fi, then refresh its status."
+            return nil
+        }
+        guard let control = bridges.bridge(for: l) as? any FirmwareControl else {
+            updateNote = Say.updatesNotYet
+            return nil
+        }
+        do {
+            let state = try await ask(control)
+            guard link?.channel == l.channel, !Task.isCancelled else { return nil }
+            guard !state.boardOffline, let fw = state.firmware else {
+                firmwareStatusStale = true
+                updateNote = "NOCTIS hasn’t confirmed this request. Refresh its status before trying again."
+                return nil
+            }
+            adopt(state)
+            return fw
+        } catch let e as BridgeError {
+            guard link?.channel == l.channel else { return nil }
+            if e == .forgotten { forget() }
+            else if e == .noAnswer || e == .offline || e == .unreadable {
+                firmwareStatusStale = true
+                updateNote = "NOCTIS didn’t confirm the request. Refresh its status before trying again."
+            } else { updateNote = e.message }
+        } catch {
+            guard link?.channel == l.channel, !Task.isCancelled else { return nil }
+            firmwareStatusStale = true
+            updateNote = "NOCTIS didn’t confirm the request. Refresh its status before trying again."
+        }
+        return nil
+    }
+
+    /// User-initiated or foreground status read. Never creates or repeats an install.
+    public func refreshSoftwareStatus(reportError: Bool = true) async {
+        guard !isUpdating, !firmwareStatusRunning, let l = link else { return }
+        firmwareStatusRunning = true
+        let otaAtRequest = firmwareCommandRevision
+        defer { firmwareStatusRunning = false }
+        if reportError { updateNote = nil }
+        do {
+            let state = try await bridges.bridge(for: l).hello(who: person)
+            guard link?.channel == l.channel, !Task.isCancelled, !isUpdating, otaAtRequest == firmwareCommandRevision else { return }
+            guard !state.boardOffline else {
+                firmwareStatusStale = true
+                if reportError { updateNote = "NOCTIS is offline. Showing the last reported software status." }
+                return
+            }
+            adopt(state)
+            firmwareStatusStale = false
+            reach = .online
+            reachNote = nil
+        } catch let e as BridgeError where e == .forgotten {
+            if link?.channel == l.channel, !Task.isCancelled { forget() }
+        } catch {
+            guard link?.channel == l.channel, !Task.isCancelled, !isUpdating, otaAtRequest == firmwareCommandRevision else { return }
+            firmwareStatusStale = true
+            if reportError { updateNote = "NOCTIS is offline. Check that it’s on and connected to Wi-Fi." }
+        }
+    }
+
+    /// Called only while the Software card is visible and the clock has work outstanding.
+    /// Navigation cancels polling, not the update already queued on NOCTIS.
+    public func followSoftware() async {
+        guard let l = link else { return }
+        while link?.channel == l.channel && firmware?.following == true && !Task.isCancelled {
+            let interval = firmware?.phase == .queued || !canReachFirmware ? firmwareQueueInterval : firmwareWatchInterval
+            do { try await Task.sleep(for: interval) } catch { return }
+            guard !Task.isCancelled, link?.channel == l.channel else { return }
+            await refreshSoftwareStatus(reportError: false)
+        }
+    }
+
+    public func checkForUpdate() async {
+        guard !isUpdating, let current = firmware, !current.following,
+              !current.needsCable, current.phase != .unknown else { return }
+        firmwareCommandRevision += 1
+        isUpdating = true
+        updateNote = nil
+        defer { isUpdating = false }
+        let before = firmware?.checked
+        guard let fw = await firmwareCall({ try await $0.firmwareCheck() }) else { return }
+        if fw.checked == before && !fw.following && !fw.updateReady && !fw.needsCable {
+            updateNote = "Check requested. If NOCTIS is busy, refresh the status later."
+        }
+    }
+
+    /// The version is the one rendered on the button, not whatever happens to be latest when this task runs.
+    @discardableResult
+    public func installUpdate(version: String) async -> Bool {
+        guard !isUpdating, let fw = firmware else { return false }
+        guard fw.latest == version else {
+            updateNote = "The available version changed. Review the new version before updating."
+            return false
+        }
+        guard fw.canInstall else { return false }
+        firmwareCommandRevision += 1
+        isUpdating = true
+        updateNote = nil
+        defer { isUpdating = false }
+        guard let status = await firmwareCall({ try await $0.firmwareInstall(version: version) }) else { return false }
+        if status.phase == .queued && status.queuedVersion == version { return true }
+        if status.phase == .installing || (status.phase == .trial && status.version == version) { return true }
+        if status.confirmedInstall && status.version == version { return true }
+        if status.confirmedRollback == version { return false }
+        updateNote = "NOCTIS replied, but hasn’t confirmed that update. Refresh its status before trying again."
+        return false
+    }
+
+    @discardableResult
+    public func cancelUpdate(version: String) async -> Bool {
+        guard !isUpdating, firmware?.cancellableVersion == version else { return false }
+        firmwareCommandRevision += 1
+        isUpdating = true
+        updateNote = nil
+        defer { isUpdating = false }
+        guard let status = await firmwareCall({ try await $0.firmwareCancel(version: version) }) else { return false }
+        guard status.queuedVersion == nil, status.phase == .idle || status.phase == .available else {
+            updateNote = "NOCTIS didn’t confirm cancellation. An update that has started must finish."
+            return false
+        }
+        updateNote = "Version \(version) was removed from the queue."
+        return true
+    }
+
+    public func setAutomaticUpdates(_ on: Bool) async {
+        guard !isUpdating, let fw = firmware, !fw.working, !fw.needsCable, fw.phase != .unknown else { return }
+        firmwareCommandRevision += 1
+        isUpdating = true
+        updateNote = nil
+        defer { isUpdating = false }
+        guard let status = await firmwareCall({ try await $0.firmwareAutomatic(on) }) else { return }
+        if status.automatic != on { updateNote = "NOCTIS didn’t confirm that setting. Refresh its status and try again." }
+    }
+
+    // MARK: Google Calendar and Gmail
+
+    /// The sign-in link for Google, to open in a browser tab. Nil when NOCTIS says it is connected already.
+    public func connectionLink(for toolkit: Toolkit) async throws -> URL? {
+        guard let l = link else { throw BridgeError.notLinked }
+        switch try await bridges.bridge(for: l).connect(toolkit) {
+        case .link(let url): return url
+        case .connected(let state):
+            adopt(state)
+            return nil
+        }
+    }
+
+    public func disconnect(_ toolkit: Toolkit) async throws {
+        guard let l = link else { throw BridgeError.notLinked }
+        let state = try await bridges.bridge(for: l).disconnect(toolkit)
+        adopt(state)
+        if toolkit == .calendar { googleEvents = nil }
+    }
+
+    // MARK: Apple Calendar
+
+    /// Turns Apple Calendar on: iOS asks the owner the first time. The next week's events show in the app at once, and go
+    /// to NOCTIS at the next check-in. False when iOS says no; the owner then needs Settings.
+    @discardableResult
+    public func connectAppleCalendar() async -> Bool {
+        let intent = UUID()
+        calendarIntent = intent
+        var allowed = deviceCalendar.access == .allowed
+        if !allowed { allowed = await deviceCalendar.requestAccess() }
+        guard intent == calendarIntent else { return false }
+        appleCalendarAccess = deviceCalendar.access
+        guard allowed else {
+            say(Say.appleCalendarDenied)
+            return false
+        }
+        mutate { $0.appleCalendar = true }
+        agendaSent = nil
+        await loadAppleEvents()
+        guard intent == calendarIntent, appleCalendarOn else { return false }
+        say(Say.appleCalendarOn)
+        runContact(.full)
+        return true
+    }
+
+    /// Turns Apple Calendar off: the app stops reading it, and NOCTIS is told to drop what it had.
+    public func disconnectAppleCalendar() async {
+        let intent = UUID()
+        calendarIntent = intent
+        mutate { $0.appleCalendar = false }
+        appleEvents = nil
+        agendaSent = nil
+        if let l = link { await sendAgenda(bridges.bridge(for: l), channel: l.channel) }
+        guard intent == calendarIntent else { return }
+        say(local.appleCalendarWasSent
+            ? "Apple Calendar is off here. NOCTIS will retry clearing its copy on the next sync."
+            : Say.appleCalendarOff)
+    }
+
+    /// Reads the next week from Apple Calendar when it is on and allowed.
+    private func loadAppleEvents() async {
+        appleCalendarAccess = deviceCalendar.access
+        guard appleCalendarOn else { appleEvents = nil; return }
+        let zone = TimeZone(identifier: timeZoneIdentifier()) ?? .current
+        let intent = calendarIntent
+        let events = await deviceCalendar.events(days: 7)
+        guard intent == calendarIntent else { return }
+        appleCalendarAccess = deviceCalendar.access
+        guard appleCalendarOn else { appleEvents = nil; return }
+        appleEvents = events.prefix(40).map { Self.calendarEvent($0, zone) }
+    }
+
+    /// "YYYY-MM-DD HH:MM" in this phone's time zone, the way the app shows every event.
+    static func calendarEvent(_ e: DeviceEvent, _ zone: TimeZone) -> CalendarEvent {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: e.start)
+        let start = String(format: "%04d-%02d-%02d %02d:%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0,
+                           e.allDay ? 0 : (c.hour ?? 0), e.allDay ? 0 : (c.minute ?? 0))
+        let title = e.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CalendarEvent(title: title.isEmpty ? "(no title)" : title, start: start, allDay: e.allDay)
+    }
+
+    /// Sends the next two days of Apple Calendar to NOCTIS for its "Up next" and its answers, when it changed. Off is
+    /// sent once, so NOCTIS drops what it had. Quiet on failure: the next check-in tries again.
+    private func sendAgenda(_ bridge: any BridgeAPI, channel: String) async {
+        // A contact refresh and a direct disconnect may overlap at any await point.
+        // Set the task before yielding. It clears its own slot before a waiter can resume.
+        while let current = agendaWrite { await current.value }
+        guard sharingAllowed, link?.channel == channel else { return }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.agendaWrite = nil }
+            await self.writeAgenda(bridge, channel: channel)
+        }
+        agendaWrite = task
+        await task.value
+    }
+
+    private func writeAgenda(_ bridge: any BridgeAPI, channel: String) async {
+        guard sharingAllowed, link?.channel == channel else { return }
+        let intent = calendarIntent
+        let on = appleCalendarOn
+        func current() -> Bool {
+            intent == calendarIntent && sharingAllowed && link?.channel == channel
+                && appleCalendarOn == on && (!on || deviceCalendar.access == .allowed)
+        }
+        let horizon = now().addingTimeInterval(2 * 86400)
+        var list: [DeviceEvent] = []
+        if on {
+            list = await deviceCalendar.events(days: 3).filter { $0.start < horizon }
+            guard current() else { return }
+            list = Array(list.prefix(12))
+        }
+        let zone = TimeZone(identifier: timeZoneIdentifier()) ?? .current
+        let key = (on ? "on|" : "off|") + list.map { "\($0.start.timeIntervalSince1970)|\($0.allDay)|\($0.title)" }.joined(separator: "\n")
+        if agendaSent == key { return }
+        if !on && !local.appleCalendarWasSent { agendaSent = key; return }
+        // An upload might reach NOCTIS even if its acknowledgement never reaches us.
+        // Persist that possibility before sending, until a clear is acknowledged.
+        agendaSent = nil
+        if on && !local.appleCalendarWasSent { mutate { $0.appleCalendarWasSent = true } }
+        do {
+            let state: RemoteState
+            do { state = try await bridge.agenda(list, on: on, timeZone: zone) }
+            catch BridgeError.tooLarge {
+                guard current() else { return }
+                state = try await bridge.agenda(Array(list.prefix(5)), on: on, timeZone: zone)
+            }
+            guard current() else { return }
+            agendaSent = key
+            if !on { mutate { $0.appleCalendarWasSent = false } }
+            adopt(state)
+        } catch {
+            // NOCTIS didn't take it: the next check-in sends it again
+        }
+    }
+
+    // MARK: Weather
+
+    private func loadWeather() async {
+        let hadForecast = morning != nil
+        if !hadForecast { weatherState = .loading }
+        var place = local.place
+        if place == nil {
+            if let guess = await weatherService.guess(timeZoneIdentifier: timeZoneIdentifier()) {
+                mutate { if $0.place == nil { $0.place = guess } }
+            }
+            place = local.place
+        }
+        guard let p = place else {
+            morning = nil
+            weatherState = .noPlace
+            return
+        }
+        do {
+            let m = try await weatherService.tomorrow(at: p)
+            guard local.place == p else { return }           // another place was chosen meanwhile
+            morning = m
+            weatherState = .ready
+        } catch is CancellationError {
+            return
+        } catch {
+            guard local.place == p else { return }
+            weatherState = hadForecast ? .ready : .unavailable
+        }
+    }
+
+    public func setPlace(_ p: Place) {
+        mutate { $0.place = p }
+        morning = nil
+        weatherState = .loading
+        say("Weather for \(p.name)")
+        Task { [weak self] in await self?.loadWeather() }
+    }
+
+    public func searchPlaces(_ query: String) async throws -> [Place] {
+        try await weatherService.search(query)
+    }
+
+    // MARK: Setup
+
+    public func finishSetup() {
+        mutate { $0.onboarded = true }
+    }
+}

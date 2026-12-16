@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOCTIS · Morning music</title>
+<style>
+*{box-sizing:border-box}body{background:#f8f7f3;color:#242623;margin:auto;max-width:970px;padding:4vw 5vw 155px;font:16px 'Helvetica Neue',Arial,sans-serif}
+header,nav,footer,article,button{display:flex;align-items:center}header,footer{justify-content:space-between}header{font-weight:bold;letter-spacing:4px}a{color:inherit;font:14px Arial;letter-spacing:0}h1{font:normal clamp(40px,7vw,72px)/1 Georgia;letter-spacing:-.05em;margin:40px 0 18px}nav{gap:8px;flex-wrap:wrap;margin:25px 0}
+button{color:inherit;cursor:pointer;background:none;border:none;padding:0;text-align:left;font:inherit}
+nav button{padding:10px 12px;border:1px solid #ccc9c0;border-radius:5px;font-size:14px}nav button[aria-pressed=true]{background:#222622;color:white;border-color:#222622}
+article{border-top:1px solid #dcdad4;padding:14px 0;gap:12px}article[hidden]{display:none}
+.listen{flex:1;gap:18px;font-size:19px;min-width:0}small{display:block;color:#656660;font-size:14px;line-height:1.45;margin-top:4px}svg{width:63px;height:63px;flex:none;border-radius:6px}
+.star{font-size:28px;padding:8px}.star[aria-pressed=true]{color:#925736}
+footer{position:fixed;bottom:0;background:#f8f7f3;border-top:1px solid #dcdad4;padding:16px 5vw;left:0;right:0;gap:12px}audio{width:min(55vw,540px)}
+@media(max-width:600px){footer{display:block}audio{margin-top:8px;width:100%}.listen{gap:12px;font-size:17px}svg{width:48px;height:48px}article{gap:4px}article a{font-size:12px}}
+</style>
+<header>NOCTIS <a href="Credits.txt">Instrument credits</a></header>
+<h1>Morning music</h1>
+<p>Nine alarms, each with a 48-second rise. Choose where to start listening.</p>
+<nav><button data-t="0" aria-pressed="true">From the start</button><button data-t="24">Midway</button><button data-t="40">Final 8 seconds</button><button id="filter" aria-pressed="false">Favorites</button></nav>
+<main></main><p id="empty" hidden>Tap a star beside a track to save it here.</p>
+<footer><div id="now" aria-live="polite">Choose a track</div><audio controls preload="none"></audio></footer>
+<script>
+const data=[
+['Terracotta','Fingerpicked nylon guitar','f3cfb2',6],
+['Open Road','Acoustic guitar and pizzicato cello','d8dfbe',7],
+['River Lanterns','Vietnamese đàn tranh and flute','c6e1d8',8],
+['Amber Courtyard','Hijaz melody for flute and nylon guitar','efd49f',9],
+['First Light','Grand piano and strings','f8e6ab',1],
+['Porcelain Waltz','Piano, harp and pizzicato','d3dfea',2],
+['East Window','Minor-key piano and cellos','cac6df',3],
+['Orbit','Roland Jupiter-4 and grand piano','bcd5dd',4],
+['Daybreak Run','Piano and quick harp figures','f5c5b4',5]]
+const player=document.querySelector('audio'),main=document.querySelector('main'),fav=document.querySelector('#filter')
+let start=0,only=false,stars=new Set(),active
+try{stars=new Set(JSON.parse(localStorage.noctisFavorites||'[]'))}catch{}
+function refresh(){
+ for(const row of main.children)row.hidden=only&&!stars.has(+row.dataset.id)
+ document.querySelector('#empty').hidden=!only||stars.size>0
+ fav.setAttribute('aria-pressed',only)
+}
+fav.onclick=()=>{only=!only;refresh()}
+for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{
+ start=+b.dataset.t
+ for(const x of document.querySelectorAll('[data-t]'))x.setAttribute('aria-pressed',x===b)
+ if(active){player.currentTime=start;player.play()}
+}
+for(const [title,detail,color,id] of data){
+ const row=document.createElement('article'),file='0'+id+' '+title+'.mp3'
+ row.dataset.id=id
+ let lines=''
+ for(let i=0;i<9;i++) lines+='<path d="M-1 '+(36+i*3)+' q16 '+(Math.sin(id+i*.24)*21)+' 33 0 t34 0"/>'
+ row.innerHTML='<button class="listen"><svg viewBox="0 0 64 64" aria-hidden="true" style="background:#'+color+'"><circle cx="'+(15+id*3)+'" cy="24" r="13" fill="#fffaf0"/><g stroke="#292d28" fill="none">'+lines+'</g></svg><span>'+title+'<small>'+detail+'</small></span></button><button class="star" aria-label="Favorite '+title+'"></button><a download href="'+file+'">MP3</a>'
+ const star=row.querySelector('.star')
+ function update(){star.textContent=stars.has(id)?'★':'☆';star.setAttribute('aria-pressed',stars.has(id))}
+ star.onclick=()=>{if(stars.has(id))stars.delete(id);else stars.add(id);update();refresh();try{localStorage.noctisFavorites=JSON.stringify([...stars])}catch{}}
+ row.firstChild.onclick=()=>{
+ if(active===id&&!player.paused){player.pause();return}
+ active=id;player.src=file;player.currentTime=start;player.play()
+ document.querySelector('#now').textContent=title
+ }
+ update();main.append(row)
+}
+refresh()
+</script></html>

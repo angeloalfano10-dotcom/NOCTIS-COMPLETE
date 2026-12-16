@@ -1,0 +1,37 @@
+name: Store check
+
+# Reads the project and says, in plain words, what the App Store would turn the app away for. It builds nothing and takes
+# seconds, on a Linux machine (it also reads offhours.tech: the privacy notice must cover the app), so it costs next to nothing. Run it before every submission:
+# Actions > Store check > Run workflow, then open the run and read the summary.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  check:
+    name: What the App Store would stop
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ios
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Add the Firebase file, if the repository keeps one as a secret
+        env:
+          PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          if [ -n "$PLIST" ]; then
+            echo "$PLIST" | base64 --decode > App/NOCTIS/GoogleService-Info.plist
+            echo "Firebase file added from the secret."
+          fi
+
+      - name: Check
+        run: |
+          set +e
+          python3 Tools/preflight/store_check.py --live | tee check.txt
+          status=${PIPESTATUS[0]}
+          { echo '## Store check'; echo; echo '```'; cat check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status

@@ -1,0 +1,20 @@
+import UIKit
+
+/// Small taps that go with what the hands do. Kept soft: this is a bedside app.
+@MainActor
+enum Haptics {
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let notification = UINotificationFeedbackGenerator()
+
+    /// A press on a button.
+    static func tap() { light.impactOccurred(intensity: 0.6) }
+    /// The eyes landing after a hop.
+    static func land() { soft.impactOccurred(intensity: 0.9) }
+    /// A digit, or a choice moving.
+    static func selection() { selectionGenerator.selectionChanged() }
+    static func success() { notification.notificationOccurred(.success) }
+    static func warning() { notification.notificationOccurred(.warning) }
+    static func error() { notification.notificationOccurred(.error) }
+}

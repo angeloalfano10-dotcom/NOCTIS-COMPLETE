@@ -1,0 +1,28 @@
+name: NoctisCore
+
+# The protocol, the models and the app's logic, tested on a Mac with Apple's own CryptoKit.
+# Runs only when something under Packages changes: macOS minutes are the scarce thing here.
+on:
+  push:
+    paths:
+      - "apps/ios/Packages/**"
+      - ".github/workflows/core.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Test NoctisCore
+        run: swift test --package-path apps/ios/Packages/NoctisCore

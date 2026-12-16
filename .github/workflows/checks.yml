@@ -1,0 +1,18 @@
+name: Checks
+
+# The quick, free checks across the whole repo: iPhone copy rules, the store check (without the live website part),
+# and a syntax check of the device's PC bridge. Linux, seconds.
+on:
+  push:
+    paths: ["apps/ios/**", "firmware/server/**", "scripts/**", ".github/workflows/checks.yml"]
+  workflow_dispatch:
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: iPhone copy rules
+        run: python3 apps/ios/Tools/lint/copy_lint.py
+      - name: Device PC bridge parses
+        run: python3 -c "import ast; ast.parse(open('firmware/server/noctis_bridge.py').read())"

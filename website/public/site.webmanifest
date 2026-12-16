@@ -1,0 +1,13 @@
+{
+ "name": "NOCTIS by offhours",
+ "short_name": "NOCTIS",
+ "description": "The alarm clock that wakes you up gently and talks to you.",
+ "start_url": "/",
+ "display": "browser",
+ "background_color": "#ffffff",
+ "theme_color": "#ffffff",
+ "icons": [
+  { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+  { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+ ]
+}

@@ -1,0 +1,4 @@
+#include "Features.xcconfig"
+// Your own signing details (team, certificates) go in Config/Signing.xcconfig: copy Signing.xcconfig.example.
+// It is not committed, and this build works without it.
+#include? "Signing.xcconfig"

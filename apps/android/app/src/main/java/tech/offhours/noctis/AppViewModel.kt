@@ -1,0 +1,57 @@
+package tech.offhours.noctis
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import tech.offhours.noctis.data.Account
+import tech.offhours.noctis.data.DataStoreLocalStore
+import tech.offhours.noctis.data.FileNightStore
+import tech.offhours.noctis.data.KeystoreSecretStore
+import tech.offhours.noctis.data.RelayBridgeProvider
+import tech.offhours.noctis.data.Weather
+import tech.offhours.noctis.preview.Sample
+import java.io.File
+
+/** Holds the real model, and the sample-data model while someone is looking around. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val real = AppModel(viewModelScope, Account(app), DataStoreLocalStore(app), KeystoreSecretStore(app),
+        FileNightStore(File(app.filesDir, "nights")), Weather, RelayBridgeProvider())
+    private val current = MutableStateFlow(real)
+    private var previewScope: CoroutineScope? = null
+
+    /** The model the screens use: the real one, or the sample one in the preview. */
+    val model: AppModel get() = current.value
+    val ui: StateFlow<Ui> = current.flatMapLatest { it.ui }.stateIn(viewModelScope, SharingStarted.Eagerly, Ui())
+
+    init { real.start() }
+
+    fun startPreview() {
+        if (model.preview) return
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        previewScope = scope
+        val sample = Sample.model(scope)
+        sample.start()
+        current.value = sample
+    }
+
+    fun leavePreview() {
+        if (!model.preview) return
+        current.value = real
+        previewScope?.cancel()
+        previewScope = null
+        real.refresh()
+    }
+
+    override fun onCleared() { previewScope?.cancel() }
+}

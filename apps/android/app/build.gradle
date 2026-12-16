@@ -1,0 +1,94 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+// Sign-in needs the Firebase project's config. Without app/google-services.json the app still builds and runs;
+// the sign-in screen then says sign-in isn't set up in this build.
+def firebaseConfig = file('google-services.json')
+if (firebaseConfig.exists()) apply plugin: 'com.google.gms.google-services'
+
+def keyDir = new File(System.getProperty("user.home"), ".offhours-signing")
+def uploadKey = new File(keyDir, "noctis-upload.p12")
+
+android {
+    namespace 'tech.offhours.noctis'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'tech.offhours.noctis'
+        minSdk 26
+        targetSdk 36
+        versionCode 3
+        versionName '3.0.0'
+        buildConfigField 'boolean', 'FIREBASE', firebaseConfig.exists() ? 'true' : 'false'
+    }
+    signingConfigs {
+        if (uploadKey.exists()) {
+            upload {
+                storeFile uploadKey
+                storePassword new File(keyDir, "upload-password.txt").text.trim()
+                keyAlias "noctis-upload"
+                keyPassword storePassword
+            }
+        }
+    }
+    testOptions { unitTests { returnDefaultValues = true; includeAndroidResources = true } }
+    buildTypes {
+        debug {
+            // same package as release so one Firebase Android app covers both (add the debug SHA-1 there too)
+            versionNameSuffix '-debug'
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (uploadKey.exists()) signingConfig signingConfigs.upload
+        }
+    }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    packaging { resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}'] } }
+}
+
+dependencies {
+    def composeBom = platform('androidx.compose:compose-bom:2026.06.01')
+    implementation composeBom
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.compose.material:material-icons-core'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'androidx.activity:activity-compose:1.12.3'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
+    implementation 'androidx.datastore:datastore-preferences:1.2.0'
+    implementation 'androidx.browser:browser:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
+    implementation 'com.squareup.okhttp3:okhttp:5.4.0'
+
+    // Sign in with Google (Credential Manager) and email, through Firebase Authentication
+    implementation platform('com.google.firebase:firebase-bom:35.3.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+    testImplementation platform('androidx.compose:compose-bom:2026.06.01')
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+}

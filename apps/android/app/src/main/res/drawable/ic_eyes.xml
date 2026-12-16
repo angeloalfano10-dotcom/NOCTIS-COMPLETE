@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NOCTIS's two eyes, centred in an adaptive-icon canvas (the same icon as the iPhone app) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30.5,54a9.5,12.5 0,1 0,19 0a9.5,12.5 0,1 0,-19 0zM58.5,54a9.5,12.5 0,1 0,19 0a9.5,12.5 0,1 0,-19 0z" />
+</vector>

@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.kotlin/
+*.iml
+.idea/
+# Signing: never commit these
+*.p12
+*.jks
+*.keystore
+upload-password.txt
+app/google-services.json

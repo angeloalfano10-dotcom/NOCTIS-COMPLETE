@@ -1,0 +1,281 @@
+import Foundation
+
+/// NOCTIS stores alarms, evaluates wake windows and rings independently of the phone.
+///
+/// On the wire (op `alarms`, and `alarms` in NOCTIS's state): `{"id": "a1", "time": "06:30", "days": [1, 2, 3, 4, 5],
+/// "window": 30, "on": true}`. Days count from Monday (1) to Sunday (7); no days means once, at the next 06:30 or `date`.
+public struct DeviceAlarm: Equatable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var hour: Int
+    public var minute: Int
+    /// The days it rings, 1 Monday to 7 Sunday, in order. Empty: once.
+    public var days: [Int]
+    /// Minutes before the time in which a light moment may wake you. 0: exactly at the time.
+    public var window: Int
+    public var on: Bool
+    public var date: String?
+    public var omit: String?
+    public var zone: String?
+    public var tone: Int?
+    public var sunrise: Int?
+    public var volume: Int?
+
+    public static let tones = ["Chimes", "Birds", "Rain", "Waves"]
+    public static let lights = [0, 5, 10, 20]
+    public static let windows = [0, 10, 20, 30, 45]
+    public static let limit = 8
+
+    public init(
+        id: String = "a" + String(UInt32.random(in: 1...UInt32.max), radix: 36),
+        hour: Int = 7,
+        minute: Int = 0,
+        days: [Int] = [1, 2, 3, 4, 5],
+        window: Int = 30,
+        on: Bool = true,
+        date: String? = nil,
+        omit: String? = nil,
+        zone: String? = nil,
+        tone: Int? = nil,
+        sunrise: Int? = nil,
+        volume: Int? = nil
+    ) {
+        self.id = id
+        self.hour = min(max(hour, 0), 23)
+        self.minute = min(max(minute, 0), 59)
+        self.days = Array(Set(days.filter { (1...7).contains($0) })).sorted()
+        self.window = min(max(window, 0), 60)
+        self.on = on
+        self.date = date
+        self.omit = omit
+        self.zone = zone
+        self.tone = tone.flatMap { Self.tones.indices.contains($0) ? $0 : nil }
+        self.sunrise = sunrise.flatMap { Self.lights.contains($0) ? $0 : nil }
+        self.volume = volume.map { min(max($0, 0), 100) }
+    }
+
+    public init?(json j: JSON) {
+        let parts = j["time"].stringValue.split(separator: ":")
+        guard j["id"].string?.isEmpty == false, parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
+              (0...23).contains(h), (0...59).contains(m) else { return nil }
+        let toneVal = j["tone"].int.flatMap { Self.tones.indices.contains($0) ? $0 : nil }
+        let sunriseVal = j["light"].int.flatMap { Self.lights.contains($0) ? $0 : nil }
+        let volumeVal = j["volume"].int.map { min(max($0, 0), 100) }
+        self.init(
+            id: j["id"].stringValue,
+            hour: h,
+            minute: m,
+            days: j["days"].arrayValue.compactMap(\.int),
+            window: j["window"].int ?? 0,
+            on: j["on"].bool ?? true,
+            date: j["date"].string,
+            omit: j["omit"].string,
+            zone: nil,
+            tone: toneVal,
+            sunrise: sunriseVal,
+            volume: volumeVal
+        )
+    }
+
+    public var json: JSON {
+        var fields: [String: JSON] = [
+            "id": .string(id),
+            "time": .string(String(format: "%02d:%02d", hour, minute)),
+            "days": .array(days.map { .number(Double($0)) }),
+            "window": .number(Double(window)),
+            "on": .bool(on),
+        ]
+        if days.isEmpty, let date, date.count == 8 { fields["date"] = .string(date) }
+        if let omit, omit.count == 8 { fields["omit"] = .string(omit) }
+        if let tone { fields["tone"] = .number(Double(tone)) }
+        if let sunrise { fields["light"] = .number(Double(sunrise)) }
+        if let volume { fields["volume"] = .number(Double(volume)) }
+        return .object(fields)
+    }
+
+    public static func list(_ j: JSON) -> [DeviceAlarm] {
+        j.arrayValue.compactMap(DeviceAlarm.init(json:))
+    }
+
+    // MARK: When
+
+    public func resolvedCalendar(_ calendar: Calendar = .current) -> Calendar {
+        var cal = calendar
+        if let zone, let tz = TimeZone(identifier: zone) { cal.timeZone = tz }
+        return cal
+    }
+
+    public static func dateKey(for date: Date, calendar: Calendar) -> String {
+        String(
+            format: "%04d%02d%02d",
+            calendar.component(.year, from: date),
+            calendar.component(.month, from: date),
+            calendar.component(.day, from: date)
+        )
+    }
+
+    public func oneOffDate(calendar: Calendar = .current) -> Date? {
+        guard days.isEmpty, let date, date.count == 8 else { return nil }
+        let cal = resolvedCalendar(calendar)
+        let parts = DateComponents(
+            year: Int(date.prefix(4)),
+            month: Int(date.dropFirst(4).prefix(2)),
+            day: Int(date.suffix(2)),
+            hour: hour,
+            minute: minute
+        )
+        return cal.date(from: parts)
+    }
+
+    public mutating func setOneOffDate(_ target: Date, calendar: Calendar = .current) {
+        let cal = resolvedCalendar(calendar)
+        days = []
+        date = Self.dateKey(for: target, calendar: cal)
+    }
+
+    /// The `YYYYMMDD` key for the next scheduled occurrence (ignoring `omit`), so the editor can toggle Skip Once.
+    public func nextOccurrenceDateKey(after now: Date, calendar: Calendar = .current) -> String? {
+        var copy = self
+        copy.on = true
+        copy.omit = nil
+        guard let nextAt = copy.next(after: now, calendar: calendar) else { return nil }
+        return Self.dateKey(for: nextAt, calendar: resolvedCalendar(calendar))
+    }
+
+    /// The next time it rings after a moment, nil when it is off or skipped.
+    public func next(after now: Date, calendar: Calendar = .current) -> Date? {
+        guard on else { return nil }
+        let calendar = resolvedCalendar(calendar)
+        let today = calendar.startOfDay(for: now)
+        if days.isEmpty, let date, date.count == 8 {
+            if omit == date { return nil }
+            let parts = DateComponents(
+                year: Int(date.prefix(4)),
+                month: Int(date.dropFirst(4).prefix(2)),
+                day: Int(date.suffix(2)),
+                hour: hour,
+                minute: minute
+            )
+            guard let at = calendar.date(from: parts), at > now else { return nil }
+            return at
+        }
+        for ahead in 0...14 {
+            guard let day = calendar.date(byAdding: .day, value: ahead, to: today),
+                  let at = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day), at > now else { continue }
+            if let omit {
+                let key = Self.dateKey(for: day, calendar: calendar)
+                if key == omit { continue }
+            }
+            if days.isEmpty || days.contains(Self.mondayFirst(calendar.component(.weekday, from: day))) { return at }
+        }
+        return nil
+    }
+
+    public static func nextRing(_ alarms: [DeviceAlarm], after now: Date, calendar: Calendar = .current) -> (alarm: DeviceAlarm, at: Date)? {
+        alarms.compactMap { a in a.next(after: now, calendar: calendar).map { (a, $0) } }.min { $0.1 < $1.1 }
+    }
+
+    static func mondayFirst(_ weekday: Int) -> Int { weekday == 1 ? 7 : weekday - 1 }
+
+    public var daysText: String {
+        switch days {
+        case []:
+            if let date, date.count == 8 {
+                return "\(date.prefix(4))-\(date.dropFirst(4).prefix(2))-\(date.suffix(2))"
+            }
+            return "Once"
+        case [1, 2, 3, 4, 5, 6, 7]: return "Every day"
+        case [1, 2, 3, 4, 5]: return "Weekdays"
+        case [6, 7]: return "Weekends"
+        default: return days.map { Self.shortDay($0) }.joined(separator: ", ")
+        }
+    }
+
+    public static func shortDay(_ day: Int) -> String {
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][min(max(day, 1), 7) - 1]
+    }
+
+    public var windowText: String {
+        window == 0 ? "Exactly at the time" : "Up to \(window) min early, at a light moment"
+    }
+}
+
+/// Visual timeline mapping earliest possible wake, planned sunrise, and latest ring on one axis (#12).
+public struct AlarmTimeline: Equatable, Sendable {
+    public let earliestWake: Date
+    public let plannedSunrise: Date?
+    public let latestRing: Date
+    public let spanStart: Date
+    public let crossesMidnight: Bool
+    public let earliestFraction: Double
+    public let sunriseFraction: Double?
+    public let latestFraction: Double
+
+    public static func build(
+        ringAt: Date,
+        windowMinutes: Int,
+        sunriseMinutes: Int?,
+        calendar: Calendar = .current
+    ) -> AlarmTimeline {
+        let clampedWindow = max(0, windowMinutes)
+        let clampedSunrise = max(0, sunriseMinutes ?? 0)
+        let earliest = ringAt.addingTimeInterval(-Double(clampedWindow) * 60)
+        let sunrise = clampedSunrise > 0 ? ringAt.addingTimeInterval(-Double(clampedSunrise) * 60) : nil
+        let start = min(earliest, sunrise ?? earliest)
+        let total = ringAt.timeIntervalSince(start)
+        let earliestPos = total > 0 ? earliest.timeIntervalSince(start) / total : 1.0
+        let sunrisePos = sunrise.map { total > 0 ? $0.timeIntervalSince(start) / total : 1.0 }
+        let startDay = calendar.startOfDay(for: start)
+        let ringDay = calendar.startOfDay(for: ringAt)
+        let crosses = startDay != ringDay
+        return AlarmTimeline(
+            earliestWake: earliest,
+            plannedSunrise: sunrise,
+            latestRing: ringAt,
+            spanStart: start,
+            crossesMidnight: crosses,
+            earliestFraction: min(max(earliestPos, 0), 1),
+            sunriseFraction: sunrisePos.map { min(max($0, 0), 1) },
+            latestFraction: 1.0
+        )
+    }
+
+    public static func build(
+        for alarm: DeviceAlarm,
+        after now: Date,
+        calendar: Calendar = .current
+    ) -> AlarmTimeline {
+        let resolvedCal = alarm.resolvedCalendar(calendar)
+        let ringAt: Date
+        if let next = alarm.next(after: now, calendar: resolvedCal) {
+            ringAt = next
+        } else {
+            var preview = alarm
+            preview.on = true
+            preview.omit = nil
+            ringAt = preview.next(after: now, calendar: resolvedCal)
+                ?? resolvedCal.date(bySettingHour: alarm.hour, minute: alarm.minute, second: 0, of: now)
+                ?? now
+        }
+        return build(
+            ringAt: ringAt,
+            windowMinutes: alarm.window,
+            sunriseMinutes: alarm.sunrise ?? 10,
+            calendar: resolvedCal
+        )
+    }
+}
+
+public enum SmartWake {
+    public static func isLightMoment(now: Date, recent epochs: [SleepEpoch]) -> Bool {
+        let last = epochs.suffix(2)
+        guard let newest = last.last, now.timeIntervalSince(newest.start) < 2 * SleepEpoch.seconds else { return false }
+        let stirring = last.reduce(0) { $0 + $1.movements }
+        let talking = last.contains { $0.sounds.contains(.talking) }
+        return stirring >= 2 || talking
+    }
+
+    public static func shouldWake(now: Date, alarm: Date, window: Int, recent epochs: [SleepEpoch]) -> Bool {
+        guard window > 0, now < alarm, now >= alarm.addingTimeInterval(-Double(window) * 60) else { return false }
+        return isLightMoment(now: now, recent: epochs)
+    }
+}

@@ -1,0 +1,275 @@
+/* The home page: the alarm clock that knows your day. Six parts: the film, how it wakes you, what it
+   does, phone vs NOCTIS, the price, questions; then the night-sky footer.
+   Motion follows Apple's rules: things move on transform and opacity only, start from where they are
+   (CSS transitions, so a change of mind mid-move reverses smoothly), settle without bounce on one
+   spring-like curve (--spring), glass materialises (blur and scale together) instead of fading,
+   and with reduced motion everything simply cross-fades or holds still.
+   A warm night canvas and cream type. Headings are two-tone: the second sentence in a quieter grey.
+   The blue-hour-to-sunrise gradient (.grad) appears once, in the hero; the sunrise comes back only
+   at the price. Nothing fades in on scroll: content is simply there. The moving parts are the hero,
+   the wake-up bars, the feature switcher and the rising 80.
+   */
+
+.home{
+  --ink:#0b0a0c; --tile:#16131a; --tile-2:#1d1920;
+  --muted:rgba(245,242,236,.64); --faint:rgba(245,242,236,.56);
+  --line:rgba(245,242,236,.11);
+  --bluehour:#6f8cff;
+  --lift:0 0 0 1px rgba(255,240,225,.06),0 40px 80px -40px rgba(0,0,0,.9);
+  --bg:#0b0a0c; --fg:var(--cream); --rule:var(--line); --link-c:var(--amber);
+  --t0:0s;
+  /* close to an iOS spring with no overshoot (damping 1, response about .5s) */
+  --spring:cubic-bezier(.32,.72,0,1);
+  --edge:max(var(--gut),calc((100vw - var(--page)) / 2));
+  background:var(--ink); color:var(--cream);
+}
+html:has(body.home){background:#0b0a0c}
+
+/* type */
+.home .lead{color:var(--muted)}
+.soft{color:var(--faint)}
+.sec-intro{max-width:var(--page);margin:0 auto clamp(48px,6vw,88px)}
+.sec-intro .tag{margin-bottom:clamp(18px,2vw,28px)}
+.sec-intro .lead{margin-top:24px;max-width:32em}
+.sec-intro.center{text-align:center}
+.sec-intro.center .lead{margin-left:auto;margin-right:auto}
+
+.home .hero .hero-link{color:#fff;font-size:17px}
+
+/* ---------- nav: transparent over the film, glass once you scroll, out of the way while you read ---------- */
+.home .gnav{position:fixed;left:0;right:0;top:0;background:transparent;border-bottom:1px solid transparent;-webkit-backdrop-filter:none;backdrop-filter:none;transition:background-color .5s var(--ease),border-color .5s var(--ease),transform .55s var(--ease);animation:nav-in 1.2s var(--ease-out) calc(var(--t0) + .3s) both}
+@keyframes nav-in{from{opacity:0;transform:translateY(-16px)}}
+.home .gnav.solid{background:rgba(11,10,12,.66);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom-color:var(--line)}
+.home .gnav.tuck{transform:translateY(-102%)}
+.menu-open .home .gnav{transform:none}
+
+/* ---------- 1. hero: the film, full bleed, closing into a window as you leave it ---------- */
+.hero{--k:min(1,calc(var(--hp,0) * 1.6));position:relative;height:100svh;min-height:620px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0;overflow:hidden;background:#000;color:#fff;isolation:isolate;clip-path:inset(calc(var(--k) * 2.4vw) calc(var(--k) * 2.4vw) 0 round calc(var(--k) * 44px))}
+.hero-film{position:absolute;inset:0;z-index:-1;transform:translate3d(0,calc(var(--hp,0) * 18%),0) scale(calc(1 + var(--hp,0) * .05));will-change:transform}
+.hero-film video{width:100%;height:100%;object-fit:cover;object-position:50% 50%;animation:film-in 3s var(--ease-out) calc(var(--t0) * .8) both}
+/* the film comes up like first light: dark and soft, then bright and sharp */
+@keyframes film-in{from{opacity:0;transform:scale(1.1);filter:brightness(.35) saturate(.6) blur(6px)}60%{filter:brightness(.85) saturate(.9) blur(0)}}
+.hero-shade{position:absolute;inset:0;background:
+  linear-gradient(180deg,rgba(7,7,10,.5) 0%,rgba(7,7,10,0) 20%),
+  radial-gradient(110% 65% at 50% 74%,rgba(7,7,10,.55) 0%,rgba(7,7,10,0) 60%),
+  linear-gradient(0deg,#0b0a0c 0%,rgba(7,7,10,.3) 24%,rgba(7,7,10,0) 48%)}
+.hero-copy{position:relative;width:100%;max-width:980px;padding:0 var(--gr) clamp(72px,13vh,136px) var(--gl);text-align:center;opacity:calc(1 - var(--hp,0) * 1.6);transform:translateY(calc(var(--hp,0) * -50px))}
+/* NOCTIS tells you the time, the way it would at your bedside */
+.hero-now{display:inline-flex;align-items:center;gap:.6em;margin-bottom:clamp(16px,2.6vh,28px);font:600 clamp(17px,1.4vw,21px)/1.2 var(--f-display);letter-spacing:-.01em;color:var(--dawn);animation:load-soft 1.2s var(--ease-out) calc(var(--t0) + .15s) both}
+.hero-now .eyes{--s:.8em;color:#fff}
+.hero-title{font-family:var(--f-display);font-weight:700;font-size:clamp(40px,8.4vw,120px);line-height:.92;letter-spacing:-.05em}
+.hero-title .w{display:inline-block;overflow:hidden;padding:.04em .12em .16em .02em;margin:-.04em -.12em -.16em -.02em;vertical-align:top}
+.hero-title .w>span{display:inline-block;animation:rise 1.4s var(--ease-out) both}
+.hero-title .w:nth-of-type(1)>span{animation-delay:calc(var(--t0) + .28s)}
+.hero-title .w:nth-of-type(2)>span{animation-delay:calc(var(--t0) + .38s)}
+@keyframes rise{from{transform:translateY(110%) rotate(4deg);opacity:0}}
+/* once it has risen, the gradient drifts slowly from blue hour to sunrise and back */
+.hero-title .w:nth-of-type(3)>.sun{background-size:150% 100%;animation:rise 1.4s var(--ease-out) calc(var(--t0) + .52s) both,drift 9s ease-in-out calc(var(--t0) + 2s) infinite alternate}
+@keyframes drift{from{background-position:0% 0}to{background-position:100% 0}}
+.hero-sub{max-width:32em;margin:26px auto 0;font-size:clamp(17px,1.4vw,21px);line-height:1.42;color:rgba(255,255,255,.8);animation:load-soft 1.2s var(--ease-out) calc(var(--t0) + .78s) both}
+.hero-ctas{display:flex;gap:14px 28px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:30px;animation:load-soft 1.2s var(--ease-out) calc(var(--t0) + .9s) both}
+.hero-fine{margin-top:18px;font-size:13px;color:rgba(255,255,255,.55);animation:load-soft 1.2s var(--ease-out) calc(var(--t0) + 1s) both}
+@keyframes load-soft{from{opacity:0;transform:translateY(14px);filter:blur(6px)}}
+/* the way down */
+.hero-cue{position:absolute;right:var(--edge);bottom:clamp(36px,7vh,72px);display:none;align-items:center;gap:14px;font:600 13px/1 var(--f-display);color:rgba(255,255,255,.72);opacity:calc(1 - var(--hp,0) * 5);animation:load-soft 1.2s var(--ease-out) calc(var(--t0) + 1.2s) both}
+.hero-cue i{position:relative;width:1px;height:64px;background:rgba(255,255,255,.22);overflow:hidden}
+.hero-cue i::after{content:"";position:absolute;inset:0;background:#fff;animation:cue 2.4s var(--ease-io) infinite}
+@keyframes cue{0%{transform:translateY(-101%)}55%,100%{transform:translateY(101%)}}
+
+/* landscape screens: NOCTIS sits on the nightstand just right of centre, so the words keep to the left */
+@media (min-width:1024px) and (min-aspect-ratio:4/3){
+  .hero{align-items:flex-start}
+  .hero-copy{max-width:min(54vw,780px);margin-left:var(--edge);padding:0 0 clamp(64px,11vh,120px);text-align:left}
+  .hero-title{font-size:clamp(56px,6vw,112px)}
+  .hero-sub{margin-left:0;max-width:27em}
+  .hero-ctas{justify-content:flex-start}
+  .hero-cue{display:flex}
+  .hero-shade{background:
+    linear-gradient(180deg,rgba(7,7,10,.5) 0%,rgba(7,7,10,0) 20%),
+    linear-gradient(90deg,rgba(7,7,10,.74) 0%,rgba(7,7,10,.38) 38%,rgba(7,7,10,0) 56%),
+    linear-gradient(0deg,#0b0a0c 0%,rgba(7,7,10,.25) 22%,rgba(7,7,10,0) 45%)}
+}
+
+.hero-ctas .hero-fine{margin:0;font-size:14px;color:rgba(255,255,255,.6);animation:none}
+
+/* ---------- section intros ---------- */
+.home .sec{padding-left:var(--gl);padding-right:var(--gr)}
+
+/* ---------- glass: a light, translucent material with a bright top edge (Liquid Glass, on the web) ---------- */
+.glass{position:relative;isolation:isolate;color:#fff;background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 45%,rgba(255,255,255,.11));-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(255,255,255,.07),0 24px 60px -24px rgba(0,0,0,.75)}
+@media (prefers-reduced-transparency:reduce){.glass{background:#2a2530;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-contrast:more){.glass{background:#1b181f;border-color:rgba(255,255,255,.7)}}
+
+/* ---------- 2. how it wakes you: the bars grow as you scroll (--ap, 0 to 1, from js/home.js) ---------- */
+.al-card{max-width:var(--page);margin:0 auto;padding:clamp(24px,3.4vw,48px);border-radius:clamp(24px,2.6vw,36px);background:radial-gradient(70% 90% at 50% 125%,rgba(255,157,72,.26),transparent 70%),rgba(22,19,26,.82);box-shadow:var(--lift)}
+.al-bars{display:flex;align-items:flex-end;gap:clamp(4px,.7vw,10px);height:clamp(120px,15vw,200px)}
+.al-bars i{flex:1;height:100%;border-radius:6px;background:linear-gradient(95deg,#6f8cff,#9fb1ff 30%,#ffd2a2 62%,#ffb36b 82%,#ff9d48);background-size:1800% 100%;background-position:calc(var(--i) / 17 * 100%) 0;transform-origin:50% 100%;transform:scaleY(calc(var(--h) * clamp(.035,(var(--ap,1) * 24 - var(--i)) / 5,1)));will-change:transform}
+.al-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:22px;font-size:15px;color:var(--muted)}
+.al-steps b{display:block;margin-bottom:2px;font:700 17px/1.3 var(--f-display);letter-spacing:-.015em;color:var(--cream)}
+.al-steps li{opacity:calc(.35 + clamp(0,(var(--ap,1) * 3 - var(--n,0)),1) * .65);transition:opacity .4s}
+.al-steps li:nth-child(2){--n:1}.al-steps li:nth-child(3){--n:2}
+.al-sounds{margin-top:26px;padding-top:22px;border-top:1px solid var(--line);font-size:15px;color:var(--muted)}
+.al-sounds b{color:var(--cream);font-weight:600}
+.al-talk{display:flex;align-items:center;gap:16px 24px;flex-wrap:wrap;margin-top:22px}
+.al-then{flex:none;font:700 17px/1.3 var(--f-display);letter-spacing:-.015em}
+.al-bubble{flex:1 1 460px;display:flex;align-items:center;gap:16px;padding:18px 24px;border-radius:24px 24px 24px 8px;transform-origin:0 100%}
+.al-bubble .eyes{--s:15px;flex:none}
+.al-bubble p{font:600 clamp(19px,1.9vw,26px)/1.3 var(--f-display);letter-spacing:-.02em}
+/* the bubble materialises from the eyes, then the words arrive the way they are said */
+.reveal:not(.static) .al-bubble{opacity:0;transform:translateY(12px) scale(.92);filter:blur(12px);transition:opacity .6s var(--spring),transform .9s var(--spring),filter .8s var(--spring)}
+.reveal:not(.static) .al-bubble.in{opacity:1;transform:none;filter:none}
+.sw{display:inline-block;opacity:0;transform:translateY(.25em);filter:blur(4px);transition:opacity .5s var(--spring) var(--wd),transform .6s var(--spring) var(--wd),filter .5s var(--spring) var(--wd)}
+.al-bubble.in .sw{opacity:1;transform:none;filter:none}
+
+/* ---------- 3. what it does: tabs on the left, the stage on the right ---------- */
+.ft{max-width:var(--page);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:clamp(28px,4vw,64px);align-items:stretch}
+.ft-side{display:flex;flex-direction:column;align-items:flex-start}
+.ft-tabs{width:100%}
+.ft-tab{position:relative;display:block;width:100%;padding:22px 0 24px;text-align:left;color:var(--faint);border-top:1px solid var(--line);transition:color .4s var(--ease)}
+.ft-tab:hover{color:rgba(245,242,236,.85)}
+.ft-tab.on{color:var(--cream)}
+.ft-tab:focus-visible{outline:2px solid var(--amber);outline-offset:4px;border-radius:6px}
+.ft-row{display:flex;align-items:center;gap:16px}
+.ft-tab.on .ft-k{font:700 clamp(22px,2vw,28px)/1.15 var(--f-display);letter-spacing:-.025em}
+/* the open item's words: the row grows to fit them (grid rows 0fr to 1fr), on the spring */
+.ft-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .7s var(--spring)}
+.ft-body>span{overflow:hidden;font-size:17px;line-height:1.5;color:var(--muted);opacity:0;transition:opacity .35s var(--ease)}
+.ft-tab.on .ft-body{grid-template-rows:1fr}
+.ft-tab.on .ft-body>span{opacity:1;padding-top:12px;transition:opacity .6s var(--ease) .15s}
+/* the line along the top of the open item fills while it plays, then the next one opens */
+.ft-bar{position:absolute;left:0;right:0;top:-1px;height:1px;background:var(--sun-g);transform-origin:0 50%;transform:scaleX(0)}
+.ft-tab.on .ft-bar{transform:scaleX(1);transition:transform .6s var(--spring)}
+.ft.auto .ft-tab.on .ft-bar{transform:scaleX(0);animation:ft-run var(--ft-t,7s) linear forwards;transition:none}
+.ft.auto.hold .ft-tab.on .ft-bar{animation-play-state:paused}
+@keyframes ft-run{to{transform:scaleX(1)}}
+.ft-fine{margin-top:18px;font-size:13px;color:var(--mist)}
+.ft-side .btn{margin-top:24px}
+
+.ft-stage{position:relative;min-height:clamp(460px,44vw,660px);border-radius:clamp(24px,2.6vw,36px);overflow:hidden;background:#000;box-shadow:var(--lift);isolation:isolate}
+.ft-films video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:scale(1.06);transition:opacity .9s var(--ease),transform 1.4s var(--spring)}
+.ft-films video.on{opacity:1;transform:none}
+.ft-films::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.62),transparent 42%),linear-gradient(180deg,rgba(0,0,0,.35),transparent 30%)}
+.ft-set{position:absolute;inset:0;pointer-events:none;visibility:hidden;transition:visibility 0s .4s}
+.ft-set.on{visibility:visible;transition:none}
+.ft-card{position:absolute;top:26px;right:26px;width:min(330px,calc(100% - 52px));padding:20px 22px;border-radius:24px;transform-origin:100% 0}
+.ft-app{font:600 13px/1.2 var(--f-body,Inter,sans-serif);letter-spacing:0;color:#a8a29c}
+.ft-line{margin-top:10px;font-size:17px;font-weight:600;line-height:1.4;letter-spacing:-.01em}
+.ft-tag{display:inline-flex;align-items:center;gap:6px;margin-top:14px;padding:5px 12px 5px 9px;border-radius:99px;background:rgba(255,179,107,.28);border:1px solid rgba(255,210,162,.5);font-size:12px;font-weight:700}
+.ft-tag svg{width:13px;height:13px}
+.ft-says{position:absolute;left:26px;right:26px;bottom:26px;display:flex;align-items:center;gap:14px;padding:18px 22px;border-radius:22px;transform-origin:0 100%}
+.ft-says .eyes{--s:13px;flex:none}
+.ft-says p{font-size:clamp(16px,1.4vw,19px);line-height:1.4}
+/* leaving: a quick fade. arriving: the glass materialises (blur and scale together), card first, then the line */
+.ft-set>*{opacity:0;transform:translateY(14px) scale(.94);filter:blur(12px);transition:opacity .25s var(--ease),transform .4s var(--ease),filter .3s var(--ease)}
+.ft-set.on>*{opacity:1;transform:none;filter:none;transition:opacity .6s var(--spring) var(--d,0s),transform .9s var(--spring) var(--d,0s),filter .7s var(--spring) var(--d,0s)}
+.ft-set.on .ft-card{--d:.15s}.ft-set.on .ft-says{--d:.32s}
+.ft-tag{transform:scale(.6);opacity:0;transition:transform .3s,opacity .2s}
+.ft-set.on .ft-tag{transform:none;opacity:1;transition:transform .7s cubic-bezier(.34,1.4,.64,1) .65s,opacity .3s .65s}
+
+/* ---------- 4. phone vs NOCTIS ---------- */
+.compare .headline{max-width:var(--page);margin:0 auto clamp(32px,4vw,56px)}
+.cmp{max-width:var(--page);margin:0 auto;border-radius:28px;border:1px solid var(--line);overflow:hidden;background:rgba(22,19,26,.6)}
+.cmp-row{display:grid;grid-template-columns:1.1fr 1fr 1fr 1.2fr;gap:16px;padding:22px clamp(20px,2.6vw,32px);border-top:1px solid var(--line);font-size:17px}
+.cmp-row:first-child{border-top:0}
+.cmp-row>:nth-child(2),.cmp-row>:nth-child(3){color:var(--mist)}
+.cmp-row>:nth-child(4){color:var(--cream);font-weight:500}
+.cmp-head{background:rgba(245,242,236,.03);font:600 14px/1.2 var(--f-display);letter-spacing:-.005em}
+.cmp-head>*{color:var(--mist)}
+.cmp-head>:nth-child(4){color:var(--cream)}
+
+/* ---------- 5. reserve: the sunrise, the price and a giant 80 that rises with the scroll (--rp) ---------- */
+.close{position:relative;overflow:hidden;text-align:center;padding-top:clamp(140px,16vw,230px);padding-bottom:clamp(170px,19vw,260px);background:linear-gradient(180deg,rgba(11,10,12,0) 0%,rgba(5,8,26,.7) 30%,#0c1640 60%,#1d3074 82%,#34509e 100%);isolation:isolate}
+.sunrise{position:absolute;inset:0;z-index:-2;pointer-events:none}
+.sunrise::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 0%,transparent 55%,rgba(255,170,90,.16) 76%,rgba(255,160,80,.38) 92%,rgba(255,170,95,.55) 100%);opacity:var(--rp,0)}
+.sun-disc{position:absolute;left:50%;bottom:0;width:min(120vw,1400px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 50% 50%,rgba(255,244,222,.95) 0%,rgba(255,214,160,.7) 7%,rgba(255,180,105,.4) 18%,rgba(255,157,72,.16) 34%,rgba(255,157,72,0) 54%);filter:blur(8px);opacity:calc(.2 + var(--rp,0) * .8);translate:-50% calc(80% - var(--rp,0) * 28%)}
+.sun-haze{position:absolute;inset:auto 0 0 0;height:42%;background:linear-gradient(0deg,rgba(255,180,110,.18),transparent);mix-blend-mode:screen;opacity:calc(.4 + var(--rp,0) * .6)}
+.sun-haze::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,214,160,.7) 50%,transparent);transform:scaleX(calc(.3 + var(--rp,0) * .7))}
+.big80{position:absolute;left:0;right:0;top:50%;z-index:-1;display:flex;justify-content:center;pointer-events:none;-webkit-user-select:none;user-select:none;transform:translateY(calc(-50% + (1 - var(--rp,1)) * 22%)) scale(calc(.82 + var(--rp,1) * .18));opacity:calc(.04 + var(--rp,1) * .14);will-change:transform,opacity}
+.big80 span{font:800 clamp(300px,54vw,860px)/.8 var(--f-display);letter-spacing:-.08em;padding:0 .06em .04em 0;background:radial-gradient(circle at 50% 62%,#fff1dc 0%,#ffd2a2 18%,#ffb36b 34%,#ff9d48 46%,#9fb1ff 70%,#6f8cff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;-webkit-mask-image:linear-gradient(180deg,#000 35%,transparent 95%);mask-image:linear-gradient(180deg,#000 35%,transparent 95%)}
+.close::after{content:"";position:absolute;left:0;right:0;bottom:0;height:clamp(80px,10vw,160px);z-index:-1;background:linear-gradient(180deg,rgba(11,10,12,0),#0b0a0c);pointer-events:none}
+.close-in{position:relative;max-width:980px;margin:0 auto}
+.close .display{font-size:clamp(56px,10.4vw,168px);line-height:.92}
+.close .price{margin-top:28px;font-family:var(--f-display);letter-spacing:-.02em}
+.close .price b{font-size:clamp(34px,3.4vw,48px);font-weight:800}
+.close .price span{font-size:clamp(17px,1.5vw,20px);font-weight:500;color:rgba(245,242,236,.84)}
+.close .lead{margin:12px auto 0;max-width:30em;color:rgba(245,242,236,.84)}
+.close .ctas{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:32px}
+.close-device{position:relative;width:min(48vw,300px);margin:0 auto clamp(20px,3vw,36px);transform:translateY(calc((1 - var(--rp,1)) * 60px)) scale(calc(.9 + var(--rp,1) * .1))}
+.close-device img{width:100%;height:auto;filter:drop-shadow(0 30px 40px rgba(0,0,0,.6))}
+.close-device::after{content:"";position:absolute;left:10%;right:10%;bottom:6%;z-index:-1;height:30%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,179,107,.35),transparent);filter:blur(18px);opacity:var(--rp,0)}
+.home .form-note{margin-top:16px;font-size:14px;color:rgba(245,242,236,.7)}
+
+/* ---------- 6. questions ---------- */
+.home-faq .headline{max-width:var(--w-text);margin:0 auto clamp(28px,3vw,40px)}
+.home-faq .more{max-width:var(--w-text);margin:28px auto 0}
+
+/* ---------- the night-sky footer ---------- */
+.night-foot{background:radial-gradient(60% 40% at 50% 18%,rgba(111,140,255,.2),transparent 70%),radial-gradient(80% 30% at 50% 100%,rgba(255,157,72,.14),transparent 70%),#06060a;border-top:0}
+.stars{position:absolute;inset:0;pointer-events:none}
+.stars i{position:absolute;width:var(--s);height:var(--s);border-radius:50%;background:#f5f2ec;box-shadow:0 0 6px rgba(245,242,236,.6);opacity:.25;animation:twinkle var(--t) ease-in-out var(--d) infinite}
+@keyframes twinkle{0%,100%{opacity:.15;transform:scale(.8)}50%{opacity:1;transform:none}}
+.night-foot .inner{position:relative}
+.night-foot .foot-face{padding:clamp(110px,15vw,220px) 0 clamp(72px,10vw,140px)}
+.night-foot .foot-face .eyes{--s:clamp(84px,12vw,170px)}
+.night-foot .foot-face::before{width:min(1300px,150vw);background:radial-gradient(closest-side,rgba(255,214,160,.16),rgba(111,140,255,.1) 50%,transparent)}
+.night-foot .foot-say{font-size:clamp(36px,5vw,72px);font-weight:700;letter-spacing:-.045em;line-height:1;color:var(--cream)}
+
+/* the dock: preorder follows you on phones */
+.dock{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));z-index:70;display:none;align-items:center;gap:14px;padding:7px 7px 7px 18px;border-radius:99px;background:rgba(16,14,18,.8);border:1px solid rgba(245,242,236,.12);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);translate:-50% 140%;transition:translate .6s var(--spring);white-space:nowrap}
+.dock.show{translate:-50% 0}
+.dock p{font-size:12px;line-height:1.25;white-space:nowrap}
+.dock .btn{flex:none;padding:7px 18px}
+.dock b{display:block;font:700 14px/1.1 var(--f-display);letter-spacing:-.01em}
+.dock span{color:var(--muted)}
+
+/* ---------- responsive ---------- */
+@media (max-width:1068px){
+  .ft{grid-template-columns:minmax(0,1fr)}
+  .ft-side{display:contents}
+  .ft-tabs{order:1;display:flex;flex-wrap:wrap;gap:8px}
+  .ft-tabs::-webkit-scrollbar{display:none}
+  .ft-tab{flex:none;width:auto;padding:10px 18px;border:1px solid rgba(245,235,225,.22);border-radius:99px;color:var(--cream)}
+  .ft-tab.on{background:var(--blue);border-color:transparent;color:#140e0b}
+  .ft-row{gap:0}
+  .ft-bar,.ft-body{display:none}
+  .ft-k,.ft-tab.on .ft-k{font:600 15px/1.2 var(--f-display);letter-spacing:-.01em}
+  .ft-stage{order:2;min-height:0;height:min(calc((100vw - var(--gl) - var(--gr)) * 1.1),640px)}
+  .ft-fine{order:3;margin-top:0}
+  .ft-side .btn{order:4;margin-top:0;justify-self:start}
+}
+@media (max-width:833px){
+  .dock{display:flex}
+  .site-footer{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+@media (max-width:734px){
+  .hero{min-height:560px}
+  .hero-film video{object-position:38% 50%}
+  .hero-ctas{flex-direction:column}
+  .hero-ctas .btn{width:100%}
+  .hero-copy{padding-bottom:max(92px,12vh)}
+  .hero{clip-path:inset(calc(var(--k) * 12px) calc(var(--k) * 12px) 0 round calc(var(--k) * 28px))}
+  .al-steps{grid-template-columns:minmax(0,1fr);gap:12px}
+  .al-bars i:nth-child(even){display:none}
+  .ft-stage{height:calc((100vw - var(--gl) - var(--gr)) * 1.3)}
+  .ft-card{top:14px;right:14px;left:14px;width:auto;padding:16px 18px}
+    .ft-says{left:14px;right:14px;bottom:14px;padding:14px 16px}
+  .cmp-row{grid-template-columns:repeat(3,minmax(0,1fr));font-size:14px;gap:4px 12px}
+  .cmp-row>b{grid-column:1/-1}
+  .cmp-head>:first-child{display:none}
+  .close .ctas .btn{width:100%}
+}
+
+
+/* motion off: the story still reads, nothing moves on its own; changes cross-fade */
+@media (prefers-reduced-motion:reduce){
+  .home{--t0:0s}
+  .home .gnav,.hero-now,.hero-title .w>span,.hero-title .w:nth-of-type(3)>.sun,.hero-film video,.hero-sub,.hero-ctas,.hero-cue,.hero-cue i::after,.stars i{animation:none!important}
+  .ft-set>*,.ft-set.on>*,.ft-films video,.ft-tag,.ft-set.on .ft-tag{transform:none!important;filter:none!important}
+  .ft-films video{transition:opacity .3s}
+  .al-bars i{transform:scaleY(var(--h))}
+  .al-steps li{opacity:1}
+  .reveal:not(.static) .al-bubble,.sw{opacity:1!important;transform:none!important;filter:none!important;transition:none}
+  .big80,.close-device{transform:translateY(-50%);opacity:.16}
+  .close-device{transform:none;opacity:1}
+}
+.static .home .gnav,.static .hero *{animation:none!important}

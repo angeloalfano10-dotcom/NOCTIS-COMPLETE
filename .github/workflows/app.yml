@@ -1,0 +1,254 @@
+name: App
+
+# Checks the app's own Swift code against the iOS SDK on every push (a couple of minutes), without building Firebase.
+# The full build, the tests and the screenshots run when asked for: Actions > App > Run workflow.
+on:
+  push:
+    paths:
+      - "apps/ios/**"
+      - "!apps/ios/Packages/**"
+      - "!apps/ios/README.md"
+      - "!apps/ios/docs/**"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Also build everything with Firebase and run the tests and screenshots"
+        type: boolean
+        default: true
+      device:
+        description: "Simulator for the screenshots. The default, iPhone 17 Pro, is the size the App Store asks for (1206 x 2622)."
+        type: string
+        default: "iPhone 17 Pro"
+      unit:
+        description: "Run the unit tests too (about 2 minutes)"
+        type: boolean
+        default: true
+      tests:
+        description: "Which UI tests to run, comma separated, for example NOCTISUITests/ScreenshotTests/testTonight. Empty runs all of them."
+        type: string
+        default: ""
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: App code against the iOS SDK
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: apps/ios
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build NoctisCore for the simulator
+        working-directory: apps/ios/Packages/NoctisCore
+        run: |
+          xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet
+      - name: Check the app's Swift files
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          FILES=$(find App/NOCTIS -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort)
+          set +e
+          swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 -D DEBUG \
+            -module-name NOCTIS -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES 2>&1 | tee typecheck.log
+          status=${PIPESTATUS[0]}
+          echo "swiftc exit status: $status"
+          exit $status
+      - name: Check them again as a release build sees them (no debug demo code)
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          FILES=$(find App/NOCTIS -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort)
+          set +e
+          swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 \
+            -module-name NOCTIS -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES 2>&1 | tee typecheck-release.log
+          status=${PIPESTATUS[0]}
+          echo "swiftc exit status: $status"
+          exit $status
+
+  build:
+    name: Build, test and screenshots
+    if: github.event_name == 'workflow_dispatch' && inputs.full
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: apps/ios
+    timeout-minutes: 75
+    permissions:
+      contents: write          # to publish the screenshots to the ci-screenshots branch
+    env:
+      DERIVED: ${{ github.workspace }}/build/DerivedData
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Add the Firebase file, if the repository keeps one as a secret
+        env:
+          PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          if [ -n "$PLIST" ]; then
+            echo "$PLIST" | base64 --decode > App/NOCTIS/GoogleService-Info.plist
+            echo "Firebase file added."
+          else
+            echo "No Firebase file: this build says sign-in isn't set up, and the demo needs none."
+          fi
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v5
+        with:
+          path: apps/ios/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}
+
+      - name: Cache what was built last time
+        uses: actions/cache@v5
+        with:
+          path: build/DerivedData
+          key: derived-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            derived-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}-
+
+      - name: Pick a simulator
+        id: sim
+        env:
+          SIM_NAME: ${{ inputs.device || 'iPhone 17 Pro' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          best = None
+          for runtime, devices in data["devices"].items():
+              if "iOS-" not in runtime:
+                  continue
+              version = tuple(int(x) for x in runtime.split("iOS-")[-1].split("-"))
+              for d in devices:
+                  if d["name"] == os.environ["SIM_NAME"] and (best is None or version > best[0]):
+                      best = (version, d["udid"], runtime)
+          if best is None:
+              raise SystemExit("No " + os.environ["SIM_NAME"] + " simulator on this runner")
+          print(f"udid={best[1]}")
+          print(f"runtime={best[2]}")
+          PY
+
+      - name: Start the simulator and tidy its status bar
+        run: |
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl status_bar "${{ steps.sim.outputs.udid }}" override --time 9:41 --batteryState charged --batteryLevel 100 \
+            --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4
+
+      - name: Build the app and its tests
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild build-for-testing \
+            -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath SourcePackages \
+            -resultBundlePath build/build.xcresult \
+            -quiet 2>&1 | tee build/build.log
+
+      - name: What the app is built from (to check the Licences screen against)
+        continue-on-error: true
+        run: |
+          echo "== Packages fetched =="
+          ls SourcePackages/checkouts
+          echo "== Their licence files =="
+          for d in SourcePackages/checkouts/*/; do
+            f=$(ls "$d" | grep -i -E '^(LICENSE|LICENCE|COPYING)' | head -1)
+            first=""
+            [ -n "$f" ] && first=$(sed -n '1,4p' "$d$f" | tr '\n' ' ' | cut -c1-80)
+            echo "$(basename "$d") | ${f:-no licence file} | $first"
+          done
+          echo "== Linked into the app =="
+          find "$DERIVED/Build/Intermediates.noindex" -name 'NOCTIS.LinkFileList' -path '*Debug-iphonesimulator*' -exec cat {} \; \
+            | sed 's#.*/Build/#Build/#' | sort | uniq | head -200
+
+      - name: Unit tests
+        if: inputs.unit
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$DERIVED" -only-testing:NOCTISTests -parallel-testing-enabled NO \
+            -resultBundlePath build/unit.xcresult 2>&1 | tee build/unit.log | grep -E "Test Case|Executed|error:|failed" | tail -80
+
+      - name: Screenshots (UI tests)
+        continue-on-error: true
+        env:
+          UI_TESTS: ${{ inputs.tests }}
+        run: |
+          set -o pipefail
+          ONLY=()
+          if [ -z "$UI_TESTS" ]; then
+            ONLY=(-only-testing:NOCTISUITests)
+          else
+            IFS=',' read -ra NAMES <<< "$UI_TESTS"
+            for name in "${NAMES[@]}"; do ONLY+=("-only-testing:$(echo "$name" | xargs)"); done
+          fi
+          xcodebuild test-without-building \
+            -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$DERIVED" "${ONLY[@]}" -parallel-testing-enabled NO \
+            -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log | grep -E "Test Case|Executed|error:|failed" | tail -120
+
+      - name: Collect the screenshots
+        if: always()
+        run: |
+          mkdir -p shots
+          python3 - <<'PY'
+          import json, os, re, shutil, subprocess
+          # Only real pictures: a failed test also attaches recordings and element trees, which don't belong on the branch.
+          PNG = b"\x89PNG\r\n\x1a\n"
+          for bundle, prefix in (("build/ui.xcresult", ""),):
+              if not os.path.isdir(bundle):
+                  continue
+              src = "build/attachments-" + (prefix or "main").strip("-")
+              subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", src])
+              manifest = os.path.join(src, "manifest.json")
+              count = 0
+              if os.path.exists(manifest):
+                  for test in json.load(open(manifest)):
+                      for a in test.get("attachments", []):
+                          path = os.path.join(src, a["exportedFileName"])
+                          with open(path, "rb") as f:
+                              if f.read(8) != PNG:
+                                  continue
+                          name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                          name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}", "", name)
+                          name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+                          if not name.lower().endswith(".png"):
+                              name += ".png"
+                          shutil.copy(path, os.path.join("shots", prefix + name))
+                          count += 1
+              print(bundle, "screenshots collected:", count)
+          PY
+          ls -la shots | head -80
+
+      - name: Publish the screenshots to the ci-screenshots branch
+        if: always()
+        run: |
+          cd shots
+          [ -n "$(ls -A .)" ] || { echo "nothing to publish"; exit 0; }
+          git init -q
+          git checkout -q -b ci-screenshots
+          git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" \
+            commit -q -m "Screenshots from run ${{ github.run_id }} on ${{ github.sha }}"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -f origin ci-screenshots
+
+      - name: Show where it went wrong
+        if: failure()
+        run: |
+          for f in build/build.log build/unit.log build/ui.log; do
+            [ -f "$f" ] && { echo "=== $f"; grep -E "error:|warning: .*(NOCTIS|App/)|\*\* (BUILD|TEST) FAILED" "$f" | head -60; }
+          done
+          true

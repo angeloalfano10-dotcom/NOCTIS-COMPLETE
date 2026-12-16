@@ -1,0 +1,48 @@
+NOCTIS   /   Studio
+Five original arrangements using recorded single notes, sequenced and mixed
+in software. No live ensemble performance was recorded for this project.
+
+Sampler.mp3 plays the 32-40 second passage of each song in track order.
+Each full track is 48 seconds. The lossless masters are 24-bit stereo FLAC.
+The opus directory has three 7.92 second mono excerpts per title at 16 kHz.
+These are alternate assets for audition. The firmware remains unchanged.
+
+Please retain the following credit when distributing the music.
+
+Piano samples from Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0
+https://archive.org/details/SalamanderGrandPianoV3
+https://creativecommons.org/licenses/by/3.0/
+Yamaha C5 recordings via https://github.com/tambien/Piano
+Velocity layers 3, 6, 9 and 12. Samples have been trimmed, pitch shifted,
+dynamically balanced, arranged, reverberated and mixed with other instruments.
+
+Harp, bowed and pizzicato cellos and violin section from Versilian Studios
+Chamber Orchestra 2 Community Edition, CC0 1.0.
+https://github.com/sgossner/VSCO-2-CE
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Roland Jupiter-4, Petals Piano and Electronic Piano recordings by Modular
+Samples, released into the public domain.
+https://github.com/publicsamples/Roland-Jupiter-4/releases/tag/1.0
+https://github.com/publicsamples/Roland-Jupiter-4/blob/master/LICENSE
+
+Render from the repository with deps/instruments/env/Scripts/python.exe
+tools/studio_wake.py using the local instrument cache in deps/instruments.
+
+Gallery additions 06-09
+Terracotta, Open Road, River Lanterns and Amber Courtyard are original
+arrangements. The last two draw on Vietnamese pentatonic music and the
+Hijaz scale respectively. They are contemporary interpretations.
+
+Classical guitar by quartertone, Freesound pack 11573
+https://freesound.org/people/quartertone/packs/11573/
+Acoustic guitar from the University of Iowa Musical Instrument Samples.
+Both via Nathaniel Brosowsky's Tone.js Instruments sample collection
+https://github.com/nbrosowsky/tonejs-instruments
+https://creativecommons.org/licenses/by/3.0/
+The samples were trimmed, transposed, balanced, sequenced and mixed.
+
+Dan tranh recordings from Versilian Community Sample Library, CC0
+https://github.com/sgossner/VCSL
+Flute from VSCO 2 Community Edition, CC0, credited above.
+Additional renderer is tools/gallery_wake.py.

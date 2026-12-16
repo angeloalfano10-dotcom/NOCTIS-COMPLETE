@@ -1,0 +1,254 @@
+diff --git a/cloud/src/index.js b/cloud/src/index.js
+--- a/cloud/src/index.js
++++ b/cloud/src/index.js
+@@ -9,4 +9,5 @@
+ import { consoleRoute } from "./console.js";
+ import { controlCommand, releaseFor } from "./control.js";
++import { isFirmwareOp, firmwareArgs, readFirmware, requireFirmwareReply, firmwareRequest } from "./firmware.js";
+ import * as C from "./crypto.js";
+ import * as T from "./time.js";
+@@ -662,5 +663,7 @@
+       const owner = await this.isOwner(channel, board.name);
+       if (["pulse","retryUpdate","continue","chat","inspect"].includes(op) && !owner) throw new Error("Owner access required.");
+-      if (op === "retryUpdate") {
++      if (isFirmwareOp(op)) {
++        out.state = await firmwareRequest(this, board, owner, channel, rid, op, args);
++      } else if (op === "retryUpdate") {
+         await this.claim(channel,rid);
+         if (!args.hash || !(out.release=await ownerRelease(this,board.name,args.hash))) throw Error("No queued release.");
+@@ -761,5 +764,5 @@
+         throw new Error(`Unknown request ${op}.`);
+       }
+-      if (owner && out.state && op !== "alarms" && op !== "control") Object.assign(out.state, await this.boardSnapshot(channel, board));
++      if (owner && out.state && !isFirmwareOp(op) && op !== "alarms" && op !== "control") Object.assign(out.state, await this.boardSnapshot(channel, board));
+       return { re: rid, ok: true, ...out };
+     } catch (e) {
+@@ -815,3 +818,4 @@
+     const out = { ...seen[1], confirmed: Math.floor(seen[0] / 1000) };
+     if (Date.now() - seen[0] > BOARD_OFFLINE_MS) out.boardOffline = true;
++    if (out.boardOffline) delete out.fw;
+     return out;
+@@ -857,4 +861,6 @@
+       if (Number.isInteger(reply[k])) state[k] = reply[k];
+     }
++    const fw = readFirmware(reply);
++    if (fw) state.fw = fw;
+     if (reply.build) state.build = reply.build;
+     if (reply.firmware) state.firmware = String(reply.firmware).slice(0,48);
+@@ -880,5 +886,6 @@
+     const background = op === "read";
+     if (!background && this.bedBusy && this.bedOp === "read" && this.bedWait) this.bedWait.resolve(null);
+-    const waitFor = background ? 1000 : 30000;
++    // Software requests have a 30 s client timeout and a 24 s board round trip.
++    const waitFor = background ? 1000 : isFirmwareOp(op) ? 2000 : 30000;
+     for (let t = 0; this.bedBusy; t += 50) {
+       if (t >= waitFor) throw new Error("NOCTIS is syncing. Try again in a moment.");
+@@ -893,4 +900,6 @@
+         if (!Number.isInteger(rev)) throw new Error("Refresh alarms before saving.");
+         Object.assign(cmd, { rows: this.rows(args.list), rev });
++      } else if (isFirmwareOp(op)) {
++        Object.assign(cmd, firmwareArgs(op, args));
+       } else if (op === "control") {
+         Object.assign(cmd, controlCommand(args, zone, releaseFor(this.env,this.bedside.board)));
+@@ -914,5 +923,6 @@
+         result = await this.exchange(cmd, zone);
+       }
+-      if (op === "read" || op === "alarms" || op === "control") {
++      if (isFirmwareOp(op)) requireFirmwareReply(result);
++      if (op === "read" || op === "alarms" || op === "control" || isFirmwareOp(op)) {
+         if (op === "control" && (!Number.isInteger(result.brightness) || !Array.isArray(result.rows)))
+           throw new Error("Update NOCTIS to use remote controls.");
+diff --git a/cloud/src/firmware.js b/cloud/src/firmware.js
+new file mode 100644
+--- /dev/null
++++ b/cloud/src/firmware.js
+@@ -0,0 +1,48 @@
++// The device owns update eligibility, signature checks, scheduling, trial and rollback.
++// The phone can ask about software, not supply a download location, grant or image.
++const actions = new Set(["fwcheck", "fwinstall", "fwcancel", "fwauto"]);
++export const isFirmwareOp = op => actions.has(op);
++
++const version = v => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._+-]{0,15}$/.test(v);
++
++export function firmwareArgs(op, args = {}) {
++  if (!isFirmwareOp(op) || !args || typeof args !== "object" || Array.isArray(args))
++    throw new Error("Invalid software request.");
++  const keys = Object.keys(args);
++  if (!keys.length && (op === "fwcheck" || op === "fwcancel")) return {};
++  if (keys.length === 1 && keys[0] === "v" && (op === "fwinstall" || op === "fwcancel") && version(args.v))
++    return { v: args.v };
++  if (keys.length === 1 && keys[0] === "on" && op === "fwauto" && [true, false, 0, 1].includes(args.on))
++    return { on: args.on };
++  throw new Error("Refresh Software and try again.");
++}
++
++export function readFirmware(reply) {
++  const fw = reply?.fw;
++  // Pass through fields, including future ones; never promote a release or build ID
++  // into proof of installation. Old boards simply omit the capability.
++  if (reply?.boardOffline || reply?.error || !fw || Array.isArray(fw) || !version(fw.v)
++      || typeof fw.state !== "string" || !fw.state) return undefined;
++  return fw;
++}
++
++export function requireFirmwareReply(reply) {
++  if (typeof reply?.error === "string" && reply.error) throw new Error(reply.error.slice(0, 200));
++  if (!readFirmware(reply) || !Number.isInteger(reply.rev) || !Array.isArray(reply.rows))
++    throw new Error("NOCTIS did not confirm the software request. Refresh Software before retrying.");
++}
++
++// This must run inside the authenticated phone channel. Use the existing board
++// command path (owner check, request claim, sealed exchange and matching sequence).
++export async function firmwareRequest(bridge, board, owner, channel, rid, op, args) {
++  if (!owner || !bridge.bedside || bridge.bedside.board !== board.name)
++    throw new Error("Only this NOCTIS's linked owner can update it.");
++  if (!isFirmwareOp(op)) throw new Error("Invalid software request.");
++  const result = await bridge.bedRequest(owner, channel, rid, op, args, board.timezone);
++  if (!readFirmware(result)) throw new Error("Refresh Software to check NOCTIS.");
++  bridge.snap.set(board.name, [Date.now(), result]);
++  // A prior app snapshot must not replace the board's fresh answer.
++  const state = { ...(await bridge.appState(board)), ...result };
++  delete state.boardOffline; // This response came directly from the requested clock.
++  return state;
++}
+diff --git a/cloud/test/firmware.test.mjs b/cloud/test/firmware.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/cloud/test/firmware.test.mjs
+@@ -0,0 +1,80 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { firmwareArgs, readFirmware, requireFirmwareReply, firmwareRequest, isFirmwareOp } from "../src/firmware.js";
++
++const board = { name: "desk", timezone: "Asia/Nicosia" };
++const fw = { v: "1.0.0", state: "available", latest: "1.1.0", can_queue: true, queued: "1.1.0",
++  verified: "1.0.0", rolled_back: "0.9.7", extra: { future: true } };
++const raw = { fw, rev: 0, rows: [] };
++
++test("only known operations and their own arguments pass", () => {
++  assert.deepEqual(firmwareArgs("fwcheck"), {});
++  for (const op of ["fwinstall","fwcancel"])
++    assert.deepEqual(firmwareArgs(op, { v: "1.1.0-rc.1" }), { v: "1.1.0-rc.1" });
++  assert.deepEqual(firmwareArgs("fwcancel", {}), {});
++  assert.equal(isFirmwareOp("fwrestart"), false);
++  assert.throws(() => firmwareArgs("fwrestart"));
++  assert.throws(() => firmwareArgs("fwinstall", {}));
++  for (const v of ["", "1".repeat(17), null, true, "1\n", "../bad", "a/b", { v: "1" }])
++    assert.throws(() => firmwareArgs("fwinstall", { v }));
++  assert.throws(() => firmwareArgs("fwcancel", { v: null }));
++  assert.throws(() => firmwareArgs("fwcheck", { op: "install" }));
++  assert.throws(() => firmwareArgs("fwinstall", { v: "1.1.0", url: "invalid" }));
++});
++
++test("false and zero survive automatic-update controls", () => {
++  for (const on of [true, false, 0, 1]) assert.deepEqual(firmwareArgs("fwauto", { on }), { on });
++  for (const on of [null, 2, "false", "0", {}]) assert.throws(() => firmwareArgs("fwauto", { on }));
++});
++
++test("a release, missing board or old clock is not a firmware acknowledgment", () => {
++  for (const reply of [null, { build: "1.1.0" }, { firmware: "1.1.0" }, { ...raw, boardOffline: true },
++      { ...raw, fw: { v: "1.0.0" } }, { ...raw, fw: null }, { fw }, { ...raw, rev: "1" }])
++    assert.throws(() => requireFirmwareReply(reply), /confirm/);
++  assert.equal(readFirmware({ boardOffline: true, fw }), undefined);
++  assert.equal(readFirmware({ build: "1.0.0" }), undefined);
++  assert.throws(() => requireFirmwareReply({ error: "Alarm due soon." }), /Alarm due soon/);
++});
++
++test("only the device supplies install, trial, verification, queue and rollback status", () => {
++  for (const state of ["idle","checking","available","installing","trial","future"]) {
++    const current = { ...fw, state };
++    const reply = { ...raw, fw: current };
++    requireFirmwareReply(reply);
++    assert.deepEqual(readFirmware(reply), current);
++  }
++  const trial = { v: "1.1.0", state: "trial" };
++  assert.deepEqual(readFirmware({ fw: trial }), trial);
++});
++
++test("reject other boards and non-owners before any dispatch", async () => {
++  const b = { bedside: { board: board.name }, bedRequest() { assert.fail(); } };
++  const ask = (target, owner) => firmwareRequest(b, target, owner, "phone", "r", "fwcheck", {});
++  await assert.rejects(ask(board, false), /owner/);
++  await assert.rejects(ask({ ...board, name: "other" }, true), /owner/);
++  b.bedside = null;
++  await assert.rejects(ask(board, true), /owner/);
++});
++
++test("preserve owner target, channel and request ID; use the new board snapshot", async () => {
++  const b = { bedside: { board: board.name }, snap: new Map(), appState: async () => ({ name: "clock", fw: null, boardOffline: true }),
++    bedRequest: async (...args) => {
++      assert.deepEqual(args, [true, "phone", "r", "fwinstall", { v: "1.1.0" }, board.timezone]);
++      return { fw, alarms: [], revision: 0 };
++    } };
++  const out = await firmwareRequest(b, board, true, "phone", "r", "fwinstall", { v: "1.1.0" });
++  assert.deepEqual(out, { name: "clock", fw, alarms: [], revision: 0 });
++  assert.deepEqual(b.snap.get("desk")[1].fw, fw);
++});
++
++test("lost contact never turns into a cached success or automatic retry", async () => {
++  let sent = 0;
++  const b = { bedside: { board: board.name }, snap: new Map([["desk", [0, { fw }]]]),
++    appState: async () => { assert.fail(); }, bedRequest: async () => { sent++; throw new Error("No reply."); } };
++  const ask = () => firmwareRequest(b, board, true, "phone", "r", "fwinstall", { v: "1.1.0" });
++  await assert.rejects(ask(), /No reply/);
++  assert.equal(sent, 1);
++  b.bedRequest = async () => ({ fw, boardOffline: true });
++  await assert.rejects(ask(), /Refresh/);
++  assert.equal(b.snap.get("desk")[0], 0);
++});
+diff --git a/cloud/test/firmware.integration.mjs b/cloud/test/firmware.integration.mjs
+new file mode 100644
+--- /dev/null
++++ b/cloud/test/firmware.integration.mjs
+@@ -0,0 +1,51 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { Bridge3 } from "../src/index.js";
++import { firmwareRequest } from "../src/firmware.js";
++
++const board = { name: "desk", timezone: "Asia/Nicosia" };
++const fw = { v: "1.0.0", state: "available", latest: "1.1.0", can_queue: true, queued: "1.1.0" };
++function clock() {
++  const sent = [], claimed = [];
++  return Object.assign(Object.create(Bridge3.prototype), {
++    bedside: { board: board.name }, snap: new Map(), sent, claimed, log() {},
++    claim: async (channel, rid) => { claimed.push([channel, rid]); },
++    appState: async () => ({ name: "desk" }),
++    exchange: async cmd => { sent.push(cmd); return { rev: 1, rows: [], fw }; },
++  });
++}
++
++test("phone actions use the real owner-only bedRequest and fresh snapshot path", async () => {
++  const b = clock();
++  for (const [op, args] of [["fwcheck", {}], ["fwinstall", { v:"1.1.0" }], ["fwcancel", { v:"1.1.0" }],
++                          ["fwcancel", {}], ["fwauto", { on:false }]]) {
++    const id = "r" + b.sent.length;
++    const result = await firmwareRequest(b, board, true, "phone", id, op, args);
++    assert.deepEqual(result.fw, fw);
++    assert.deepEqual(b.sent.at(-1), { op, ...args });
++    assert.deepEqual(b.claimed.at(-1), ["phone", id]);
++    assert.equal(b.bedBusy, false);
++    assert.equal(b.sent.length, b.claimed.length);
++  }
++  const normal = await b.bedRequest(true, "phone", "", "read", {}, board.timezone);
++  assert.deepEqual(normal.fw, fw);
++  assert.equal(b.claimed.length, 5);
++});
++
++test("reject invalid requests before exchange and preserve board refusals", async () => {
++  const b = clock();
++  const send = (op, args = {}, owner = true) => b.bedRequest(owner, "phone", "r", op, args, board.timezone);
++  await assert.rejects(send("fwinstall", {}), /Refresh/);
++  await assert.rejects(send("fwcheck", {}, false), /owner/);
++  assert.equal(b.sent.length, 0);
++  assert.equal(b.claimed.length, 0);
++  let attempts = 0;
++  b.exchange = async () => { attempts++; return { error: "Not now: alarm due." }; };
++  await assert.rejects(send("fwinstall", {v:"1.1.0"}), /alarm due/);
++  assert.equal(attempts, 1);
++  b.exchange = async () => ({ rev: 2, rows: [] });
++  await assert.rejects(send("fwcheck"), /confirm/);
++  const old = await send("read");
++  assert.equal("fw" in old, false);
++  assert.equal(b.bedBusy, false);
++});

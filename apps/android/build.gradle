@@ -1,0 +1,16 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.4.21'
+        classpath 'com.google.gms:google-services:4.4.4'
+    }
+}
+
+tasks.register('validateReleaseBundle', JavaExec) {
+    dependsOn ':app:bundleRelease'
+    classpath = buildscript.configurations.classpath
+    mainClass = 'com.android.tools.build.bundletool.BundleToolMain'
+    args 'validate', '--bundle=' + file('app/build/outputs/bundle/release/app-release.aab')
+}

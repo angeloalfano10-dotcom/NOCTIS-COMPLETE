@@ -1,0 +1,29 @@
+name: Android
+
+# Tests and builds the Android app on every change to apps/android/ (Linux, about 5 minutes). The bundle it makes is unsigned:
+# the upload key lives on Angelo's PC. Download it from the run's Artifacts if you want it.
+on:
+  push:
+    paths: ["apps/android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/android } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      # The runner already has the Android SDK (ANDROID_HOME); only make sure platform 36 is there.
+      - run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses >/dev/null || true
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0"
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug bundleRelease validateReleaseBundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noctis-android
+          path: |
+            apps/android/app/build/outputs/bundle/release/app-release.aab
+            apps/android/app/build/outputs/apk/debug/app-debug.apk

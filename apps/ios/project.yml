@@ -1,0 +1,154 @@
+name: NOCTIS
+
+# The Xcode project is made from this file by XcodeGen (https://github.com/yonaskolb/XcodeGen): `xcodegen generate`.
+# Nothing generated is committed, so there is one place to change things: here.
+
+options:
+  bundleIdPrefix: tech.offhours
+  developmentLanguage: en
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+  deploymentTarget:
+    iOS: "17.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    TARGETED_DEVICE_FAMILY: "1"
+
+packages:
+  NoctisCore:
+    path: Packages/NoctisCore
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    exactVersion: 13.3.0
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    exactVersion: 10.1.0
+
+targets:
+  NOCTIS:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/NOCTIS
+    dependencies:
+      - package: NoctisCore
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: GoogleSignIn
+        product: GoogleSignIn
+      - target: NoctisWidgets
+    configFiles:
+      Debug: Config/App.xcconfig
+      Release: Config/App.xcconfig
+    info:
+      path: Config/Generated/NOCTIS-Info.plist
+      properties:
+        CFBundleDisplayName: NOCTIS
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIAppFonts:
+          - Manrope-Regular.ttf
+          - Manrope-Medium.ttf
+          - Manrope-SemiBold.ttf
+          - Manrope-Bold.ttf
+          - Manrope-ExtraBold.ttf
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiredDeviceCapabilities:
+          - arm64
+        ITSAppUsesNonExemptEncryption: false
+        # Asked only when the owner taps Connect on Apple Calendar. Read only: the app never writes to it.
+        NSCalendarsFullAccessUsageDescription: "NOCTIS reads your calendars to show what's first tomorrow, and sends the next two days to your NOCTIS so it can tell you. It never adds, changes or deletes events."
+        # Asked only when the owner taps Connect on Apple Health. Read only: never writes to Health or uploads records.
+        NSHealthShareUsageDescription: "NOCTIS can optionally read sleep analysis from Apple Health to compare alongside your room-sound estimate. It never writes to Health."
+        NoctisSignInWithApple: $(SIGN_IN_WITH_APPLE)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tech.offhours.noctis
+        PRODUCT_NAME: NOCTIS
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+    postBuildScripts:
+      - name: Register the Google sign-in return address
+        script: '"${SRCROOT}/Tools/scripts/google_url_scheme.sh"'
+        basedOnDependencyAnalysis: false
+
+  NOCTISTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/NOCTISTests
+    dependencies:
+      - target: NOCTIS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tech.offhours.noctis.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  NOCTISUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: App/NOCTISUITests
+    dependencies:
+      - target: NOCTIS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tech.offhours.noctis.uitests
+        GENERATE_INFOPLIST_FILE: YES
+
+  NoctisWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/Widgets
+    dependencies:
+      - package: NoctisCore
+    info:
+      path: Config/Generated/NOCTIS-Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: NOCTIS Widget
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tech.offhours.noctis.widgets
+        PRODUCT_NAME: NoctisWidgets
+        CODE_SIGN_ENTITLEMENTS: Config/NOCTIS-Widgets.entitlements
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: NO
+
+schemes:
+  NOCTIS:
+    build:
+      targets:
+        NOCTIS: all
+        NOCTISTests: [test]
+        NOCTISUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - NOCTISTests
+        - NOCTISUITests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

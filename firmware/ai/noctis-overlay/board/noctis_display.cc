@@ -1,0 +1,896 @@
+// NOCTIS display for the Xiaozhi firmware. See noctis_display.h.
+#include "noctis_display.h"
+
+#include "application.h"
+#include "config.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <driver/uart.h>
+#include <cassert>
+#include <esp_async_memcpy.h>
+#include <esp_attr.h>
+#include <esp_cache.h>
+#include <esp_cpu.h>
+#include <hal/cache_ll.h>
+#include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
+#include <esp_lcd_panel_rgb.h>
+#include <esp_log.h>
+#include <esp_lvgl_port.h>
+#include <esp_psram.h>
+#include <esp_timer.h>
+#include <freertos/idf_additions.h>
+#include <freertos/queue.h>
+#include <lvgl_private.h>                 // the display's buffer pointers, for handing back after a slide
+
+extern "C" {
+#include "hal.h"
+#include "noctis.h"
+#include "ui.h"
+#include "nx_bridge.h"
+#include "nx_os.h"
+#include "noctis_hw.h"
+}
+
+#define TAG "NoctisDisplay"
+#define W DISPLAY_WIDTH
+#define H DISPLAY_HEIGHT
+
+/* ---------------------------------------------------------------- driver: our own scan-out */
+// The panel runs with no driver frame buffer: every 20 rows it asks for the next rows (a bounce buffer in internal RAM)
+// and fill_rows copies them from the buffer on screen, as the driver itself would. During a slide the rows come from
+// two pictures at the slide's offset instead, so a slide costs no drawing at all and moves at the panel's full 60 Hz,
+// up, down or sideways. (LVGL needs ~26-40 ms to draw a whole screen here and a CPU copy of one takes ~29 ms, so
+// neither can make 60 fps.) While a slide runs LVGL keeps handling touches and timers but doesn't draw; at its end the
+// new picture is already in the hidden buffer, which becomes the one on screen.
+static esp_lcd_panel_handle_t s_panel;
+static uint16_t* s_fb[2];
+static lv_draw_buf_t s_fbuf[2];           // the same two buffers as LVGL draw buffers, for snapshots
+static int s_front;                       // the buffer on screen
+static SemaphoreHandle_t s_switched;      // given at every frame boundary
+
+enum { SL_NONE, SL_LIFT, SL_DROP, SL_RISE, SL_PUSH_L, SL_PUSH_R };
+static volatile int s_scan, s_scan_next;  // buffer sent to the panel / from the next frame on
+static volatile uint32_t s_frame_no;
+static volatile int s_sl = SL_NONE, s_sl_next = SL_NONE;   // the slide being shown / to start at the next frame
+static const uint16_t* volatile s_sl_old;
+static const uint16_t* volatile s_sl_new;
+static volatile int s_sl_p;               // its progress (0..1000) in the frame being sent
+static volatile int s_sl_dur_us, s_sl_frames;
+static volatile int64_t s_sl_t0;
+static volatile bool s_sl_end, s_sl_stop;
+static volatile uint32_t s_fill_max_cyc;  // the longest row fill (CPU cycles) since the last PERF line
+static volatile uint32_t s_fill_late, s_fill_late_slide, s_fill_n;   // fills over 600 us (normal / in a slide), all fills
+static volatile uint64_t s_fill_cyc;      // all fills' CPU cycles since the last PERF line
+static volatile int s_fill_core = -1;     // the core the panel interrupt runs on
+// devcon "cap N": keep one whole frame exactly as sent to the panel, the first one of a slide at progress >= N/1000
+static uint16_t* s_cap;
+static volatile int s_cap_at = -1;         // armed: the progress to start at
+static volatile bool s_cap_on, s_cap_done;
+static bool s_sl_busy;                     // a slide is on (LVGL's drawing is held off)
+static lv_timer_t* s_sl_timer;
+static int s_slide_frames, s_slide_ms, s_slide_prep_ms;
+static bool s_dbg_magenta;                 // devcon "magenta 1": fill the hidden buffer before a slide's snapshot
+static uint16_t *s_cmp_fb, *s_cmp_lv;      // the last "cmp" that found a difference: screen buffer and fresh drawing
+
+static IRAM_ATTR int ease_out(int p) {
+    int q = 1000 - p;
+    return 1000 - q * q / 1000 * q / 1000;
+}
+
+// the bounce position has just wrapped: the next rows asked for belong to the next frame
+static IRAM_ATTR bool frame_start(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t*, void*) {
+    s_scan = s_scan_next;
+    if (s_sl_stop) { s_sl = SL_NONE; s_sl_stop = false; }
+    if (s_sl_next != SL_NONE) { s_sl = s_sl_next; s_sl_next = SL_NONE; s_sl_t0 = esp_timer_get_time(); s_sl_frames = 0; }
+    if (s_sl != SL_NONE && !s_sl_end) {
+        int64_t el = esp_timer_get_time() - s_sl_t0;
+        int p = el >= s_sl_dur_us ? 1000 : ease_out(static_cast<int>(el * 1000 / s_sl_dur_us));
+        s_sl_p = p;
+        if (p >= 1000) s_sl_end = true; else s_sl_frames = s_sl_frames + 1;
+    }
+    if (s_cap_on) { s_cap_on = false; s_cap_done = true; }
+    else if (s_cap_at >= 0 && s_sl != SL_NONE && s_sl_p >= s_cap_at) { s_cap_on = true; s_cap_at = -1; }
+    s_frame_no = s_frame_no + 1;
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_switched, &woken);
+    return woken == pdTRUE;
+}
+
+// where the rows for chunk starting at row y come from (the larger part, for the cache preload)
+static IRAM_ATTR const uint16_t* chunk_src(int sl, int y, int p) {
+    const uint16_t* o = s_sl_old;
+    const uint16_t* n = s_sl_new;
+    int show = H * p / 1000;
+    switch (sl) {
+        case SL_NONE: return s_fb[s_scan_next] + y * W;
+        case SL_PUSH_L: case SL_PUSH_R: return (p < 500 ? o : n) + y * W;
+        case SL_LIFT: return y < H - show ? o + (y + show) * W : n + y * W;
+        case SL_DROP: return y < show ? n + y * W : o + (y - show) * W;
+        default: return y < H - show ? o + y * W : n + (y - (H - show)) * W;
+    }
+}
+
+// start pulling the next chunk's rows into the cache while the panel sends this one (as the driver does): a plain
+// copy from PSRAM took up to ~590 us of the 650 us a chunk lasts on the wire
+static IRAM_ATTR void preload_next(int sl, int pos_px, int len) {
+    int next = pos_px + len / 2;
+    int y1 = next >= W * H ? 0 : next / W;
+    const uint16_t* src = chunk_src(sl, y1, s_sl_p);
+    const uint16_t* end = (src >= s_fb[0] && src < s_fb[0] + W * H) ? s_fb[0] + W * H : s_fb[1] + W * H;
+    int n = static_cast<int>(end - src) < len / 2 ? static_cast<int>(end - src) : len / 2;
+    if (n > 0) cache_ll_preload(1, CACHE_TYPE_DATA, CACHE_LL_ID_ALL, reinterpret_cast<uint32_t>(src), n * 2,
+                                CACHE_PRELOAD_ORDER_ASCENDING);
+}
+
+static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, int len, void*) {
+    uint32_t c0 = esp_cpu_get_cycle_count();
+    uint16_t* d = static_cast<uint16_t*>(buf);
+    int sl = s_sl;
+    s_fill_n = s_fill_n + 1;
+    if (sl == SL_NONE) {
+        memcpy(d, s_fb[s_scan] + pos_px, len);
+    } else {
+        const uint16_t* o = s_sl_old;
+        const uint16_t* n = s_sl_new;
+        int p = s_sl_p, y = pos_px / W, rows = len / (W * 2);
+        if (sl == SL_PUSH_L || sl == SL_PUSH_R) {
+            int off = (W * p / 1000) & ~1;              // even, so every copy stays 4-byte aligned
+            for (int r = 0; r < rows; r++, y++, d += W) {
+                const uint16_t* orow = o + y * W;
+                const uint16_t* nrow = n + y * W;
+                if (sl == SL_PUSH_L) {                  // the new page comes in from the right
+                    if (off < W) memcpy(d, orow + off, (W - off) * 2);
+                    if (off) memcpy(d + (W - off), nrow, off * 2);
+                } else {                                // ...from the left
+                    if (off) memcpy(d, nrow + (W - off), off * 2);
+                    if (off < W) memcpy(d + off, orow, (W - off) * 2);
+                }
+            }
+        } else {
+            int show = H * p / 1000;
+            for (int r = 0; r < rows; r++, y++, d += W) {
+                const uint16_t* src;
+                if (sl == SL_LIFT) src = y < H - show ? o + (y + show) * W : n + y * W;            // old page lifts away
+                else if (sl == SL_DROP) src = y < show ? n + y * W : o + (y - show) * W;           // old page drops away
+                else src = y < H - show ? o + y * W : n + (y - (H - show)) * W;                     // new sheet rises over it
+                memcpy(d, src, W * 2);
+            }
+        }
+    }
+    preload_next(sl, pos_px, len);
+    if (s_cap_on && s_cap) memcpy(s_cap + pos_px, buf, len);
+    uint32_t c = esp_cpu_get_cycle_count() - c0;
+    if (c > s_fill_max_cyc) s_fill_max_cyc = c;
+    s_fill_cyc = s_fill_cyc + c;
+    s_fill_core = esp_cpu_get_core_id();
+    if (c > 600u * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {      // close to or past the 650 us a chunk lasts on the wire
+        if (sl != SL_NONE) s_fill_late_slide = s_fill_late_slide + 1;
+        else s_fill_late = s_fill_late + 1;
+    }
+    return false;
+}
+
+// wait for the next frame boundary (at most ~100 ms, should the panel ever stop)
+static void wait_frame() {
+    uint32_t f = s_frame_no;
+    for (int i = 0; i < 5 && s_frame_no == f; i++) xSemaphoreTake(s_switched, pdMS_TO_TICKS(20));
+}
+
+// LVGL draws through the CPU cache, so new pixels can still sit in it, not yet in PSRAM. Write them out before the
+// scan-out reads the buffer: its cache preload otherwise brought back the old pixels and the screen showed a mix of
+// two frames (ghost eyes). The driver's own draw_bitmap does the same write-back.
+static void write_back(int i) {
+    esp_cache_msync(s_fb[i], W * H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+}
+
+// show buffer i from the next frame on, and wait until the panel has switched to it
+static void present(int i) {
+    write_back(i);
+    s_scan_next = i;
+    wait_frame();
+    s_front = i;
+}
+
+static void flush_cb(lv_display_t* d, const lv_area_t*, uint8_t* px) {
+    // never switch buffers in the middle of a slide (LVGL shouldn't draw then at all, see slide_run)
+    if (lv_display_flush_is_last(d) && !s_sl_busy) present(px == reinterpret_cast<uint8_t*>(s_fb[0]) ? 0 : 1);
+    lv_display_flush_ready(d);
+}
+
+static void wake_lvgl(lv_event_t*) { lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, nullptr); }
+
+/* ---------------------------------------------------------------- frame timing (log every 5 s while drawing) */
+// refresh = one LVGL cycle (the NOCTIS UI's frame step, rendering, flush incl. the wait for the panel to switch)
+extern "C" volatile uint32_t nx_os_frame_us, nx_os_frame_n, nx_os_prof_us[10];
+static int64_t s_refr_t0, s_render_t0;
+static uint32_t s_refr_n, s_refr_us, s_refr_max, s_render_us, s_flush_us, s_draw_n;
+static void perf_refr_start(lv_event_t*) { s_refr_t0 = esp_timer_get_time(); }
+static void perf_render_start(lv_event_t*) { s_render_t0 = esp_timer_get_time(); }
+static void perf_render_ready(lv_event_t*) { s_render_us += static_cast<uint32_t>(esp_timer_get_time() - s_render_t0); s_draw_n++; }
+static void perf_refr_ready(lv_event_t*) {
+    uint32_t us = static_cast<uint32_t>(esp_timer_get_time() - s_refr_t0);
+    s_refr_n++; s_refr_us += us; if (us > s_refr_max) s_refr_max = us;
+}
+static void perf_log(lv_timer_t*) {
+    if (s_draw_n) {
+        ESP_LOGI(TAG, "PERF %u frames drawn in 5 s (%.1f fps), %u cycles avg %.1f ms max %.1f ms, render avg %.1f ms; "
+                 "UI step avg %.2f ms (jobs %.2f eyes %.2f render %.2f backlight %.2f)",
+                 static_cast<unsigned>(s_draw_n), s_draw_n / 5.0, static_cast<unsigned>(s_refr_n),
+                 s_refr_n ? s_refr_us / 1000.0 / s_refr_n : 0.0, s_refr_max / 1000.0, s_render_us / 1000.0 / s_draw_n,
+                 nx_os_frame_n ? nx_os_frame_us / 1000.0 / nx_os_frame_n : 0.0,
+                 nx_os_frame_n ? nx_os_prof_us[0] / 1000.0 / nx_os_frame_n : 0.0, nx_os_frame_n ? nx_os_prof_us[1] / 1000.0 / nx_os_frame_n : 0.0,
+                 nx_os_frame_n ? nx_os_prof_us[2] / 1000.0 / nx_os_frame_n : 0.0, nx_os_frame_n ? nx_os_prof_us[3] / 1000.0 / nx_os_frame_n : 0.0);
+        if (nx_os_frame_n) {
+            double n = nx_os_frame_n * 1000.0;
+            ESP_LOGI(TAG, "PERF render parts: eyes %.2f edge+dawn %.2f clock %.2f cards %.2f texts %.2f sheets %.2f ms",
+                     nx_os_prof_us[4] / n, nx_os_prof_us[5] / n, nx_os_prof_us[6] / n, nx_os_prof_us[7] / n,
+                     nx_os_prof_us[8] / n, nx_os_prof_us[9] / n);
+        }
+    }
+    // a row fill must finish within one bounce buffer's time on the wire (20 rows x 520 clocks / 16 MHz = 650 us)
+    ESP_LOGI(TAG, "MEM internal %u KB free (min %u, largest %u KB), DMA-capable %u KB; scan-out fill max %u us, "
+             "%u of %u fills over 600 us (%u in slides), fills use %u%% of core %d",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA) / 1024),
+             static_cast<unsigned>(s_fill_max_cyc / CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ),
+             static_cast<unsigned>(s_fill_late + s_fill_late_slide), static_cast<unsigned>(s_fill_n),
+             static_cast<unsigned>(s_fill_late_slide),
+             static_cast<unsigned>(s_fill_cyc / (5ULL * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 10000ULL)), s_fill_core);
+    s_fill_cyc = 0;
+    s_fill_max_cyc = 0;
+    s_fill_late = 0;
+    s_fill_late_slide = 0;
+    s_fill_n = 0;
+    s_refr_n = s_refr_us = s_refr_max = s_render_us = s_flush_us = s_draw_n = 0;
+    nx_os_frame_us = 0;
+    nx_os_frame_n = 0;
+    for (int i = 0; i < 10; i++) nx_os_prof_us[i] = 0;
+}
+
+/* ---------------------------------------------------------------- 60 fps slides */
+// The DMA engine copies the finished picture into the other buffer at the end of a slide (~8 ms; a CPU copy takes
+// ~29 ms with PSRAM at 80 MHz), so LVGL carries on from two matching buffers and only draws what changes next.
+static async_memcpy_handle_t s_dma;
+static SemaphoreHandle_t s_dma_done;
+static int s_dma_jobs;
+static struct { void* dst; size_t n; } s_dma_dst[4];
+
+static IRAM_ATTR bool dma_done(async_memcpy_handle_t, async_memcpy_event_t*, void*) {
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_dma_done, &woken);
+    return woken == pdTRUE;
+}
+
+static void copy_wait();
+
+// Each DMA copy needs a descriptor list from internal RAM, ~1.4 KB for a whole screen. Copying in 64 KB pieces keeps
+// every list small (~200 B), so it fits even when internal RAM is low and fragmented.
+#define DMA_PIECE (64 * W * 2 / 2)                // 32 rows
+static void copy(void* dst, const void* src, size_t n) {
+    uint8_t* d = static_cast<uint8_t*>(dst);
+    const uint8_t* sp = static_cast<const uint8_t*>(src);
+    while (n) {
+        size_t k = n < DMA_PIECE ? n : DMA_PIECE;
+        bool done = false;
+        if (s_dma) {
+            if (s_dma_jobs == 4) copy_wait();
+            // the source was drawn through the CPU cache: write it out first; drop the destination's cached lines
+            esp_cache_msync(const_cast<uint8_t*>(sp), k, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+            esp_cache_msync(d, k, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+            if (esp_async_memcpy(s_dma, d, const_cast<uint8_t*>(sp), k, dma_done, nullptr) == ESP_OK) {
+                s_dma_dst[s_dma_jobs].dst = d;
+                s_dma_dst[s_dma_jobs].n = k;
+                s_dma_jobs++;
+                done = true;
+            }
+        }
+        if (!done) memcpy(d, sp, k);
+        d += k;
+        sp += k;
+        n -= k;
+    }
+}
+
+// Wait for the DMA copies, then drop those rows from the CPU cache (the DMA writes memory directly).
+static void copy_wait() {
+    for (int i = 0; i < s_dma_jobs; i++) xSemaphoreTake(s_dma_done, pdMS_TO_TICKS(100));
+    for (int i = 0; i < s_dma_jobs; i++) esp_cache_msync(s_dma_dst[i].dst, s_dma_dst[i].n, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+    s_dma_jobs = 0;
+}
+
+// LVGL's next frame goes into the buffer that isn't on screen
+static void hand_back() {
+    lv_display_t* d = lv_display_get_default();
+    if (d->buf_1 && d->buf_2) d->buf_act = (d->buf_1->data == reinterpret_cast<uint8_t*>(s_fb[s_front])) ? d->buf_2 : d->buf_1;
+}
+
+// Hold LVGL's drawing off for a slide. Pausing its refresh timer alone isn't enough: every change on screen (NOCTIS's
+// eyes keep moving) sends a refresh request that resumes it, and LVGL then copied old areas into the picture being
+// slid in and switched buffers mid-slide (the eyes left behind, pages mixed together). With invalidation off nothing
+// is queued and nothing resumes it; what LVGL had queued is already in the snapshot. At the end: one full redraw.
+static void refresh_hold(bool on) {
+    lv_display_t* d = lv_display_get_default();
+    if (!d) return;
+    if (on) {
+        lv_display_enable_invalidation(d, false);
+        d->inv_p = 0;
+        lv_ll_clear(&d->sync_areas);
+        if (d->refr_timer) lv_timer_pause(d->refr_timer);
+    } else {
+        lv_display_enable_invalidation(d, true);
+        lv_obj_invalidate(lv_screen_active());         // resumes the refresh timer
+        if (d->refr_timer) lv_timer_ready(d->refr_timer);
+    }
+}
+
+// The slide has reached its end (or is cut short): the new picture is in the hidden buffer, which goes on screen; the
+// old buffer gets the same picture so LVGL can carry on drawing only what changes. Called with the LVGL lock held.
+static void slide_finish() {
+    if (!s_sl_busy) return;
+    if (!s_sl_end) {                                       // cut short: jump to the end at the next frame
+        s_sl_dur_us = 0;
+        for (int i = 0; i < 4 && !s_sl_end; i++) wait_frame();
+    }
+    int back = s_front ^ 1;
+    s_scan_next = back;
+    s_sl_stop = true;                                      // both take effect at the same frame boundary
+    wait_frame();
+    s_slide_frames = s_sl_frames;
+    s_slide_ms = static_cast<int>((esp_timer_get_time() - s_sl_t0) / 1000);
+    s_front = back;
+    s_sl_busy = false;
+    lv_timer_pause(s_sl_timer);
+    hand_back();
+    // LVGL draws the whole screen into the other buffer from its real state; its double-buffer sync then brings the
+    // shown buffer in step
+    refresh_hold(false);
+}
+
+static void slide_tick(lv_timer_t*) {
+    if (s_sl_busy && s_sl_end) slide_finish();
+}
+
+// Draw `obj` (a full-screen screen or sheet) into the hidden buffer and slide it in. Returns at once; LVGL doesn't
+// draw until the slide has finished (~ dur_ms).
+static bool slide_run(lv_obj_t* obj, int kind, int dur_ms) {
+    if (!s_fb[0] || !obj) return false;
+    lv_obj_update_layout(obj);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    if (a.x1 != 0 || a.y1 != 0 || lv_area_get_width(&a) != W || lv_area_get_height(&a) != H) return false;
+    slide_finish();                                        // one still running: end it first
+    int back = s_front ^ 1;
+    int64_t t0 = esp_timer_get_time();
+    lv_draw_buf_init(&s_fbuf[back], W, H, LV_COLOR_FORMAT_RGB565, W * 2, s_fb[back], W * H * 2);
+    if (s_dbg_magenta) for (int i = 0; i < W * H; i++) s_fb[back][i] = 0xF81F;   // debug: what the snapshot doesn't paint
+    if (lv_snapshot_take_to_draw_buf(obj, LV_COLOR_FORMAT_RGB565, &s_fbuf[back]) != LV_RESULT_OK) {
+        lv_obj_invalidate(lv_screen_active());             // the hidden buffer may be half drawn over: LVGL redraws it
+        return false;
+    }
+    write_back(back);                                      // the scan-out reads it from the next frame on
+    if (s_dbg_magenta) {                                   // debug: keep the picture as the CPU sees it ("snap cmplv")
+        if (!s_cmp_lv) s_cmp_lv = static_cast<uint16_t*>(heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM));
+        if (s_cmp_lv) memcpy(s_cmp_lv, s_fb[back], W * H * 2);
+    }
+    s_slide_prep_ms = static_cast<int>((esp_timer_get_time() - t0) / 1000);
+    s_sl_old = s_fb[s_front];
+    s_sl_new = s_fb[back];
+    s_sl_dur_us = dur_ms * 1000;
+    s_sl_end = false;
+    s_sl_busy = true;
+    refresh_hold(true);
+    s_sl_next = kind;                                      // the scan-out starts it at the next frame
+    lv_timer_resume(s_sl_timer);
+    return true;
+}
+
+/* ---------------------------------------------------------------- slides for the pages and the NOCTIS UI */
+// SleepOS pages: sideways becomes vertical (a deeper page: the old one lifts away; going back: it drops away)
+static bool slide(lv_obj_t* scr, ui_anim_t anim) {
+    if (anim == UI_CUT) return false;
+    if (!slide_run(scr, anim == UI_UP || anim == UI_LEFT ? SL_LIFT : SL_DROP, 230)) return false;
+    lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_NONE, 0, 0, lv_screen_active() != ui_keep_scr);
+    return true;
+}
+
+// the NOCTIS UI's sheets: `obj` rises over the screen, or (obj NULL) the screen is revealed as the sheet drops away
+extern "C" bool nx_display_sheet(lv_obj_t* obj, bool up) {
+    return slide_run(obj ? obj : lv_screen_active(), up ? SL_RISE : SL_DROP, 230);
+}
+
+// the NOCTIS UI's pages (face <-> clock, the clock's pages): the screen as it is now slides in sideways
+extern "C" bool nx_display_page(int dir) {
+    return slide_run(lv_screen_active(), dir > 0 ? SL_PUSH_L : SL_PUSH_R, 260);
+}
+
+/* ---------------------------------------------------------------- assistant state -> face */
+static volatile bool s_release_pending;   // hold-to-talk let go before listening had started
+
+extern "C" bool noctis_take_noise(void);
+extern "C" int board_lcd_reinit(bool hw_reset);   // noctis_board.cc
+
+static void state_timer(lv_timer_t*) {
+    auto& app = Application::GetInstance();
+    DeviceState st = app.GetDeviceState();
+    if (noctis_take_noise() && st == kDeviceStateIdle) noctis_noise();   // a loud sound in the room: NOCTIS reacts
+    noctis_ai_t ai = NOCTIS_AI_IDLE;
+    switch (st) {
+        case kDeviceStateConnecting: ai = NOCTIS_AI_CONNECTING; break;
+        case kDeviceStateListening: ai = NOCTIS_AI_LISTENING; break;
+        case kDeviceStateSpeaking:
+        case kDeviceStateNotifying: ai = NOCTIS_AI_SPEAKING; break;
+        default: break;
+    }
+    if (s_release_pending) {
+        if (st == kDeviceStateListening) {
+            s_release_pending = false;
+            app.StopListening();
+        } else if (st != kDeviceStateConnecting && st != kDeviceStateIdle) {
+            s_release_pending = false;
+        }
+    }
+    noctis_ai_state(ai);
+}
+
+// Only while the assistant is set up: during Wi-Fi setup or activation Xiaozhi uses taps for its
+// own audio test mode, which a tap on the face shouldn't trigger.
+static bool ai_ready() {
+    switch (Application::GetInstance().GetDeviceState()) {
+        case kDeviceStateIdle:
+        case kDeviceStateConnecting:
+        case kDeviceStateListening:
+        case kDeviceStateSpeaking:
+        case kDeviceStateNotifying: return true;
+        default: return false;
+    }
+}
+
+extern "C" void hal_ai_toggle(void) {
+    if (ai_ready()) Application::GetInstance().ToggleChatState();
+}
+
+extern "C" void hal_ai_talk(bool pressed) {
+    auto& app = Application::GetInstance();
+    if (!ai_ready()) return;
+    if (pressed) {
+        s_release_pending = false;
+        app.StartListening();
+        return;
+    }
+    if (app.GetDeviceState() == kDeviceStateListening) app.StopListening();
+    else s_release_pending = true;        // still connecting: send as soon as it listens
+}
+
+/* ---------------------------------------------------------------- dev console */
+// Same commands as the SleepOS firmware (tools/devcon.py): show N [anim], time N, snap.
+// The work runs on the LVGL task (it already has the big stack tiny_ttf needs), so the console
+// task itself stays small: internal RAM is tight next to the assistant.
+#define CON_PORT static_cast<uart_port_t>(CONFIG_ESP_CONSOLE_UART_NUM)
+static SemaphoreHandle_t s_con_done;
+static char s_con_cmd[64], s_con_reply[200];
+static lv_draw_buf_t* s_con_snap;
+
+static void say(const char* s) { uart_write_bytes(CON_PORT, s, strlen(s)); }
+
+static volatile bool s_con_timing;
+static bool s_con_snap_fb;                 // the screenshot is the frame buffer itself (not to be freed)
+static int64_t s_con_t0;
+
+// devcon "tap2 GAP": a double tap at (240, 300) played by the touch task instead of the panel's reading (so through the
+// same queue and LVGL input path as a finger): down 0-80 ms, down again GAP..GAP+80 ms. "tap X Y": one tap at (X, Y).
+extern "C" int nx_os_dbg_touch;
+static volatile int64_t s_vt_t0 = -1;
+static int s_vt_gap, s_vt_x = 240, s_vt_y = 300;
+
+static void con_exec(void*) {             // on the LVGL task, lock held
+    char* cmd = strtok(s_con_cmd, " ");
+    char* a1 = strtok(nullptr, " ");
+    char* a2 = strtok(nullptr, " ");
+    s_con_reply[0] = 0;
+    if (cmd && !strcmp(cmd, "show") && a1) {
+        noctis_debug_show(atoi(a1), a2 && !strcmp(a2, "anim"));
+        ui_load_flush();
+        strcpy(s_con_reply, "OK\n");
+    } else if (cmd && !strcmp(cmd, "time") && a1) {   // the reply is sent by con_task once the slide has ended
+        s_con_t0 = esp_timer_get_time();
+        s_slide_frames = 0;
+        noctis_debug_show(atoi(a1), true);
+        ui_load_flush();
+        s_con_timing = true;
+    } else if (cmd && !strcmp(cmd, "g") && a1) {   // a gesture on the NOCTIS UI: 0 tap 1 left 2 right 3 up 4 down
+        s_con_t0 = esp_timer_get_time();
+        s_slide_frames = 0;
+        nx_os_gesture(static_cast<nx_gesture>(atoi(a1)));
+        s_con_timing = true;
+    } else if (cmd && !strcmp(cmd, "touchlog") && a1) {
+        nx_os_dbg_touch = atoi(a1);
+        strcpy(s_con_reply, "OK\n");
+    } else if (cmd && !strcmp(cmd, "tap2") && a1) {
+        s_vt_gap = atoi(a1);
+        s_vt_x = 240;
+        s_vt_y = 300;
+        s_vt_t0 = esp_timer_get_time();
+        strcpy(s_con_reply, "OK\n");
+    } else if (cmd && !strcmp(cmd, "tap") && a1 && a2) {
+        s_vt_gap = -1;
+        s_vt_x = atoi(a1);
+        s_vt_y = atoi(a2);
+        s_vt_t0 = esp_timer_get_time();
+        strcpy(s_con_reply, "OK\n");
+    } else if (cmd && !strcmp(cmd, "magenta") && a1) {
+        s_dbg_magenta = atoi(a1) != 0;
+        strcpy(s_con_reply, "OK\n");
+    } else if (cmd && !strcmp(cmd, "cap") && a1) {   // keep the first slide frame at progress >= a1 (0..1000)
+        if (!s_cap) s_cap = static_cast<uint16_t*>(heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM));
+        s_cap_done = false;
+        s_cap_at = atoi(a1);
+        strcpy(s_con_reply, s_cap ? "OK\n" : "CAP no memory\n");
+    } else if (cmd && !strcmp(cmd, "cmp")) {   // draw what's pending, then compare the buffer on screen with a fresh drawing
+        if (s_sl_busy) {
+            strcpy(s_con_reply, "CMP busy (slide)\n");
+        } else {
+            lv_refr_now(nullptr);
+            lv_draw_buf_t* d = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+            if (!d) {
+                strcpy(s_con_reply, "CMP no memory\n");
+            } else {
+                const uint16_t* fb = s_fb[s_front];
+                int n = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
+                for (int y = 0; y < H; y++) {
+                    const uint16_t* row = reinterpret_cast<const uint16_t*>(d->data + y * d->header.stride);
+                    for (int x = 0; x < W; x++)
+                        if (row[x] != fb[y * W + x]) {
+                            n++;
+                            if (x < x0) x0 = x;
+                            if (x > x1) x1 = x;
+                            if (y < y0) y0 = y;
+                            if (y > y1) y1 = y;
+                        }
+                }
+                if (n && !s_cmp_fb) {                      // keep both pictures for "snap cmpfb" / "snap cmplv"
+                    s_cmp_fb = static_cast<uint16_t*>(heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM));
+                    s_cmp_lv = static_cast<uint16_t*>(heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM));
+                }
+                if (n && s_cmp_fb && s_cmp_lv) {
+                    memcpy(s_cmp_fb, fb, W * H * 2);
+                    for (int y = 0; y < H; y++) memcpy(s_cmp_lv + y * W, d->data + y * d->header.stride, W * 2);
+                }
+                lv_draw_buf_destroy(d);
+                snprintf(s_con_reply, sizeof s_con_reply, "CMP %d pixels differ (%d,%d)-(%d,%d)\n", n, x0, y0, x1, y1);
+            }
+        }
+    } else if (cmd && !strcmp(cmd, "snap")) {
+        if (a1 && (!strcmp(a1, "fb") || !strcmp(a1, "cmpfb") || !strcmp(a1, "cmplv") || !strcmp(a1, "cap"))) {
+            static lv_draw_buf_t fb;                    // "snap fb": the buffer on screen; "snap cap": the captured frame
+            uint16_t* src = !strcmp(a1, "fb") ? s_fb[s_front] : !strcmp(a1, "cmpfb") ? s_cmp_fb
+                          : !strcmp(a1, "cmplv") ? s_cmp_lv : s_cap;
+            if (!src) src = s_fb[s_front];
+            lv_draw_buf_init(&fb, W, H, LV_COLOR_FORMAT_RGB565, W * 2, src, W * H * 2);
+            s_con_snap = &fb;
+            s_con_snap_fb = true;
+        } else {
+            s_con_snap = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+        }
+        if (!s_con_snap) strcpy(s_con_reply, "SNAP fail\n");
+    } else if (cmd && !strcmp(cmd, "wake")) {    // as if someone said the wake word: the server greets back
+        Application::GetInstance().Schedule([]() { Application::GetInstance().WakeWordInvoke("Hey,Willow"); });
+        strcpy(s_con_reply, "OK\n");
+    } else if (cmd && !strcmp(cmd, "lcd")) {     // "lcd" or "lcd reset": send the panel its setup again
+        snprintf(s_con_reply, sizeof s_con_reply, "LCD %d\n", board_lcd_reinit(a1 && !strcmp(a1, "reset")));
+    } else if (cmd && !strcmp(cmd, "pmic")) {    // the AXP2101: USB / system / battery-socket voltages, charger state
+        uint8_t adc = 0, st0 = 0, st1 = 0, r[6] = {};
+        board_i2c_read_reg(0x34, 0x30, &adc, 1);
+        uint8_t w[2] = {0x30, static_cast<uint8_t>(adc | 0x0D)};   // measure VBAT, VBUS and VSYS
+        board_i2c_write(0x34, w, 2);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        board_i2c_read_reg(0x34, 0x00, &st0, 1);
+        board_i2c_read_reg(0x34, 0x01, &st1, 1);
+        board_i2c_read_reg(0x34, 0x34, r, 2);
+        board_i2c_read_reg(0x34, 0x38, r + 2, 4);
+        static const char* const CHG[] = {"trickle", "pre-charge", "constant current", "constant voltage", "done", "not charging", "?", "?"};
+        snprintf(s_con_reply, sizeof s_con_reply, "PMIC usb %d mV, system %d mV, battery socket %d mV; status %02X/%02X: "
+                 "battery %s, charger %s\n", ((r[2] & 0x3F) << 8) | r[3], ((r[4] & 0x3F) << 8) | r[5], ((r[0] & 0x1F) << 8) | r[1],
+                 st0, st1, (st0 & 0x08) ? "detected" : "none", CHG[st1 & 0x07]);
+    } else if (cmd && !strcmp(cmd, "mem")) {
+        snprintf(s_con_reply, sizeof s_con_reply, "MEM internal %u KB free (min %u KB, largest %u KB), PSRAM %u KB free\n",
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                 static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    } else {
+        strcpy(s_con_reply, "ERR commands: show N [anim] | time N | g N | tap X Y | tap2 GAP | touchlog 0|1 | cpu | snap | wake | mem | pmic | lcd\n");
+    }
+    xSemaphoreGive(s_con_done);
+}
+
+// devcon "cpu": every task's use of its core over 3 s (interrupts count against the task they interrupted)
+static void cpu_report() {
+    const int cap = 64;
+    auto* a = static_cast<TaskStatus_t*>(heap_caps_malloc(sizeof(TaskStatus_t) * cap * 2, MALLOC_CAP_SPIRAM));
+    if (!a) { say("CPU no memory\n"); return; }
+    TaskStatus_t* b = a + cap;
+    configRUN_TIME_COUNTER_TYPE t0, t1;
+    int na = uxTaskGetSystemState(a, cap, &t0);
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    int nb = uxTaskGetSystemState(b, cap, &t1);
+    uint32_t total = t1 - t0;
+    char line[80];
+    for (int j = 0; j < nb; j++) {
+        uint32_t run = b[j].ulRunTimeCounter;
+        for (int i = 0; i < na; i++) if (a[i].xHandle == b[j].xHandle) { run -= a[i].ulRunTimeCounter; break; }
+        unsigned pct = total ? static_cast<unsigned>(run * 1000ULL / total) : 0;
+        if (pct < 5) continue;   // under 0.5 %
+        BaseType_t cid = xTaskGetCoreID(b[j].xHandle);
+        int core = cid == tskNO_AFFINITY ? -1 : static_cast<int>(cid);
+        snprintf(line, sizeof line, "CPU %-16s core %2d prio %2u %3u.%u %%\n", b[j].pcTaskName, core,
+                 static_cast<unsigned>(b[j].uxCurrentPriority), pct / 10, pct % 10);
+        say(line);
+    }
+    heap_caps_free(a);
+    say("CPU end\n");
+}
+
+static void con_task(void*) {
+    int n = 0;
+    for (;;) {
+        uint8_t c;
+        if (uart_read_bytes(CON_PORT, &c, 1, portMAX_DELAY) != 1) continue;
+        if (c != '\r' && c != '\n') {
+            if (n < static_cast<int>(sizeof s_con_cmd) - 1) s_con_cmd[n++] = static_cast<char>(c);
+            continue;
+        }
+        if (!n) continue;
+        s_con_cmd[n] = 0;
+        n = 0;
+        if (!strcmp(s_con_cmd, "cpu")) {   // each task's share of one core over 3 s (runs here: it waits)
+            cpu_report();
+            continue;
+        }
+        if (!strcmp(s_con_cmd, "tasks")) { // every task's stack: internal RAM or PSRAM, and the least it has had free
+            const int cap = 64;
+            auto* a = static_cast<TaskStatus_t*>(heap_caps_malloc(sizeof(TaskStatus_t) * cap, MALLOC_CAP_SPIRAM));
+            int na = a ? uxTaskGetSystemState(a, cap, nullptr) : 0;
+            char line[96];
+            for (int i = 0; i < na; i++) {
+                snprintf(line, sizeof line, "TASK %-16s prio %2u stack %s, least free %u bytes\n", a[i].pcTaskName,
+                         static_cast<unsigned>(a[i].uxCurrentPriority),
+                         esp_ptr_external_ram(a[i].pxStackBase) ? "PSRAM   " : "internal",
+                         static_cast<unsigned>(a[i].usStackHighWaterMark));
+                say(line);
+            }
+            if (a) heap_caps_free(a);
+            snprintf(line, sizeof line, "TASK end; internal free %u, largest block %u\n",
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                     static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+            say(line);
+            continue;
+        }
+        if (!strncmp(s_con_cmd, "snap", 4)) vTaskDelay(pdMS_TO_TICKS(150));   // let pending redraws land
+        lvgl_port_lock(0);
+        lv_async_call(con_exec, nullptr);
+        lvgl_port_unlock();
+        xSemaphoreTake(s_con_done, portMAX_DELAY);
+        if (s_con_timing) {                // "time": wait for the slide to finish, then report it
+            s_con_timing = false;
+            for (int i = 0; i < 200 && s_sl_busy; i++) vTaskDelay(pdMS_TO_TICKS(10));
+            int total = static_cast<int>((esp_timer_get_time() - s_con_t0) / 1000);
+            if (s_slide_frames)
+                snprintf(s_con_reply, sizeof s_con_reply, "PERF slide %d frames in %d ms = %.1f fps (scan-out); "
+                         "page drawn in %d ms, %d ms from command to end\n", s_slide_frames, s_slide_ms,
+                         s_slide_frames * 1000.0 / (s_slide_ms ? s_slide_ms : 1), s_slide_prep_ms, total);
+            else
+                snprintf(s_con_reply, sizeof s_con_reply, "PERF no slide (screen built in %d ms)\n", total);
+        }
+        if (s_con_snap) {                  // send the screenshot from here, not the LVGL task
+            lv_draw_buf_t* b = s_con_snap;
+            s_con_snap = nullptr;
+            esp_log_level_set("*", ESP_LOG_NONE);
+            char hdr[32];
+            snprintf(hdr, sizeof hdr, "SNAP %d %d\n", static_cast<int>(b->header.w), static_cast<int>(b->header.h));
+            say(hdr);
+            for (uint32_t y = 0; y < b->header.h; y++)
+                uart_write_bytes(CON_PORT, reinterpret_cast<const char*>(b->data) + y * b->header.stride, b->header.w * 2);
+            say("\nEND\n");
+            uart_wait_tx_done(CON_PORT, pdMS_TO_TICKS(1000));
+            esp_log_level_set("*", ESP_LOG_INFO);
+            if (!s_con_snap_fb) {
+                lvgl_port_lock(0);
+                lv_draw_buf_destroy(b);
+                lvgl_port_unlock();
+            }
+            s_con_snap_fb = false;
+        }
+        if (s_con_reply[0]) say(s_con_reply);
+    }
+}
+
+static void con_start() {
+    if (!uart_is_driver_installed(CON_PORT) && uart_driver_install(CON_PORT, 512, 0, 0, nullptr, 0) != ESP_OK) return;
+    s_con_done = xSemaphoreCreateBinary();
+    xTaskCreatePinnedToCoreWithCaps(con_task, "devcon", 3072, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);   // internal RAM is scarce
+}
+
+/* ---------------------------------------------------------------- Display */
+NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
+    width_ = W;
+    height_ = H;
+    s_panel = panel;
+    // our two frame buffers (the panel runs without its own, see fill_rows): 64-byte aligned for the DMA engine
+    for (int i = 0; i < 2; i++) {
+        s_fb[i] = static_cast<uint16_t*>(heap_caps_aligned_calloc(64, 1, W * H * 2, MALLOC_CAP_SPIRAM));
+        assert(s_fb[i]);
+        write_back(i);
+    }
+    s_switched = xSemaphoreCreateBinary();
+    s_front = 0;
+    s_scan = 0;
+    s_scan_next = 0;
+    esp_lcd_rgb_panel_event_callbacks_t cbs = {};
+    cbs.on_bounce_empty = fill_rows;
+    cbs.on_frame_buf_complete = frame_start;
+    ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(panel, &cbs, nullptr));
+
+    lv_init();
+#if CONFIG_LV_USE_BUILTIN_MALLOC
+    // one more pool for the font caches. PSRAM is shared with the assistant (the English
+    // wake-word model needs megabytes), so the big buffers live outside LVGL's pool.
+    void* pool = heap_caps_malloc(LV_MEM_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (pool && !lv_mem_add_pool(pool, LV_MEM_SIZE)) heap_caps_free(pool);
+#endif
+
+    lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    // under everything audio: the Opus codec (2) and the wake word's encoder (2) starved behind the voice screen's
+    // drawing (92 % of core 1) - 6.5 s from "Hey Willow" to listening, and dropped microphone frames the server then
+    // misheard. The drawing threads are at 1 too (CONFIG_LV_DRAW_THREAD_PRIO); the screen gets what audio leaves.
+    port_cfg.task_priority = 1;
+    port_cfg.task_stack = 16 * 1024;      // tiny_ttf draws glyphs on this stack
+    port_cfg.task_affinity = 1;
+    lvgl_port_init(&port_cfg);
+
+    lvgl_port_lock(0);
+    disp_ = lv_display_create(W, H);
+    lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(disp_, s_fb[0], s_fb[1], W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(disp_, flush_cb);
+    lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_INVALIDATE_AREA, nullptr);
+    lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_REFR_REQUEST, nullptr);
+    lv_display_add_event_cb(disp_, perf_refr_start, LV_EVENT_REFR_START, nullptr);
+    lv_display_add_event_cb(disp_, perf_render_start, LV_EVENT_RENDER_START, nullptr);
+    lv_display_add_event_cb(disp_, perf_render_ready, LV_EVENT_RENDER_READY, nullptr);
+    lv_display_add_event_cb(disp_, perf_refr_ready, LV_EVENT_REFR_READY, nullptr);
+    lv_timer_create(perf_log, 5000, nullptr);   // PERF/MEM lines in the serial log while drawing
+    // slides need no buffers of their own: the new page is drawn into the hidden frame buffer
+    s_sl_timer = lv_timer_create(slide_tick, 4, nullptr);
+    lv_timer_pause(s_sl_timer);
+    async_memcpy_config_t dma_cfg = ASYNC_MEMCPY_DEFAULT_CONFIG();
+    dma_cfg.backlog = 4;
+    dma_cfg.dma_burst_size = 64;
+    s_dma_done = xSemaphoreCreateCounting(8, 0);
+    if (esp_async_memcpy_install(&dma_cfg, &s_dma) != ESP_OK) {
+        ESP_LOGW(TAG, "no DMA for slides, using memcpy");
+        s_dma = nullptr;
+    }
+    ui_slide_hook = slide;
+    ESP_LOGI(TAG, "PSRAM free after display: %u KB", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    lvgl_port_unlock();
+}
+
+void NoctisDisplay::SetupUI() {
+    Display::SetupUI();
+    {
+        DisplayLockGuard lock(this);
+        noctis_start();
+        lv_timer_create(state_timer, 80, nullptr);
+    }
+    con_start();
+    ESP_LOGI(TAG, "internal RAM free %u KB (largest block %u KB)",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+}
+
+/* ---------------------------------------------------------------- touch */
+// LVGL reads its input between frames, and a frame (or a slide's setup) can take 60-130 ms here: a quick second tap
+// of a double tap fell inside one and was never seen. So a small task reads the touch panel every 10 ms and queues
+// every press and release; LVGL replays them in order (continue_reading), however late it gets to them.
+struct TouchEv { bool down; uint16_t x, y; };
+static esp_lcd_touch_handle_t s_tp;
+static QueueHandle_t s_touch_q;
+static volatile uint32_t s_touch_now;     // the latest reading: bit 31 down, x << 16, y
+
+static void touch_task(void*) {
+    bool was = false;
+    uint16_t x = 0, y = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        bool down;
+        if (s_vt_t0 >= 0) {               // devcon "tap2" / "tap" (gap -1: one tap)
+            int ms = static_cast<int>((esp_timer_get_time() - s_vt_t0) / 1000);
+            down = ms < 80 || (ms >= s_vt_gap && ms < s_vt_gap + 80);
+            x = static_cast<uint16_t>(s_vt_x);
+            y = static_cast<uint16_t>(s_vt_y);
+            if (ms > s_vt_gap + 300) s_vt_t0 = -1;
+        } else {
+            if (esp_lcd_touch_read_data(s_tp) != ESP_OK) continue;
+            esp_lcd_touch_point_data_t pt[1] = {};
+            uint8_t n = 0;
+            if (esp_lcd_touch_get_data(s_tp, pt, &n, 1) != ESP_OK) continue;
+            down = n > 0;
+            if (down) {
+                x = pt[0].x;
+                y = pt[0].y;
+            }
+        }
+        if (down != was) {                // queue first, so LVGL never sees the new state without the event
+            TouchEv e = {down, x, y};
+            xQueueSend(s_touch_q, &e, 0);
+            was = down;
+        }
+        s_touch_now = (down ? 0x80000000u : 0u) | static_cast<uint32_t>(x) << 16 | y;
+    }
+}
+
+static void touch_read(lv_indev_t*, lv_indev_data_t* d) {
+    TouchEv e;
+    if (xQueueReceive(s_touch_q, &e, 0) == pdTRUE) {
+        d->state = e.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        d->point.x = e.x;
+        d->point.y = e.y;
+        d->continue_reading = uxQueueMessagesWaiting(s_touch_q) > 0;
+        return;
+    }
+    uint32_t v = s_touch_now;
+    d->state = (v & 0x80000000u) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    d->point.x = static_cast<int32_t>((v >> 16) & 0x7FFF);
+    d->point.y = static_cast<int32_t>(v & 0xFFFF);
+}
+
+void NoctisDisplay::AddTouch(esp_lcd_touch_handle_t tp) {
+    s_tp = tp;
+    s_touch_q = xQueueCreate(16, sizeof(TouchEv));
+    lvgl_port_lock(0);
+    lv_indev_t* in = lv_indev_create();
+    lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(in, touch_read);
+    lv_indev_set_display(in, disp_);
+    lvgl_port_unlock();
+    // stack in PSRAM (internal RAM is what Wi-Fi and TLS need); above the screen and the audio codec, on the screen's core
+    xTaskCreatePinnedToCoreWithCaps(touch_task, "touch", 3072, nullptr, 5, nullptr, 1, MALLOC_CAP_SPIRAM);
+}
+
+bool NoctisDisplay::Lock(int timeout_ms) { return lvgl_port_lock(timeout_ms); }
+void NoctisDisplay::Unlock() { lvgl_port_unlock(); }
+
+void NoctisDisplay::ShowNotification(const char* notification, int duration_ms) {
+    DisplayLockGuard lock(this);
+    noctis_ai_text("note", notification ? notification : "");
+}
+
+void NoctisDisplay::ShowNotification(const std::string& notification, int duration_ms) {
+    ShowNotification(notification.c_str(), duration_ms);
+}
+
+bool NoctisDisplay::SetEmotion(const char* emotion) {
+    DisplayLockGuard lock(this);
+    noctis_ai_emotion(emotion);
+    return true;
+}
+
+void NoctisDisplay::SetChatMessage(const char* role, const char* content) {
+    // the first system message is the firmware's version string: not for the face
+    if (!ua_skipped_ && role && !strcmp(role, "system")) {
+        ua_skipped_ = true;
+        return;
+    }
+    DisplayLockGuard lock(this);
+    noctis_ai_text(role, content);
+}
+
+void NoctisDisplay::ClearChatMessages() {
+    DisplayLockGuard lock(this);
+    noctis_ai_text("", "");
+}

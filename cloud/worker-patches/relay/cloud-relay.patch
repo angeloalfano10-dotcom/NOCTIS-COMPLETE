@@ -1,0 +1,207 @@
+diff --git a/cloud/src/relay.js b/cloud/src/relay.js
+--- a/cloud/src/relay.js
++++ b/cloud/src/relay.js
+@@ -7,6 +7,9 @@
+ const KEEP_MS = 12 * 3600 * 1000;
+ const PER_TOPIC = 40;
+ const MAX_BODY = 4096;
++const MESSAGE_ID = /^[a-f0-9]{12}$/;  // randomHex(6), sometimes all digits
++const BOARD_POLL_BYTES = 5000;        // night_transport.inc discards larger responses
++const BOARD_POLL_COUNT = 4;
+ const STREAM_MS = 5 * 60 * 1000;     // a stream closes after 5 minutes; clients open it again
+ const KEEPALIVE_MS = 30 * 1000;
+ const enc = new TextEncoder();
+@@ -43,7 +46,8 @@
+     const list = this.topics.get(topic) || [];
+     if (since === "latest") return list.length ? [strip(list[list.length - 1])] : [];
+     if (since === "all" || since === undefined || since === null || since === "") return since === "all" ? list.map(strip) : [];
+-    if (/^\d+$/.test(since)) return list.filter((m) => m.time >= +since).map(strip);
++    // Recognise a cursor even after eviction, when a lookup alone cannot distinguish it from a timestamp.
++    if (!MESSAGE_ID.test(since) && /^\d+$/.test(since)) return list.filter((m) => m.time >= +since).map(strip);
+     const i = list.findIndex((m) => m.id === since);                   // a message id: the ones after it
+     return i < 0 ? list.map(strip) : list.slice(i + 1).map(strip);
+   }
+@@ -83,11 +87,21 @@
+       // that asks this way gets its commands in well under a second instead of at its next visit. Without wait= it
+       // answers at once, as before.
+       const wait = Math.min(25, Math.max(0, parseInt(url.searchParams.get("wait") || "0", 10) || 0));
+-      if (first.length || !wait || since === "latest" || since === "all") return lines(first);
++      const boardPage = topic.endsWith("-in") && MESSAGE_ID.test(since);
++      if (first.length || !wait || since === "latest" || since === "all") return lines(first, boardPage);
++      const signal = request.signal;
+       return new Promise((resolve) => {
+-        let off = () => {};
+-        const timer = setTimeout(() => { off(); resolve(lines([])); }, wait * 1000);
+-        off = this.subscribe(topic, (m) => { clearTimeout(timer); off(); resolve(lines([strip(m)])); });
++        const finish = (messages) => {
++          clearTimeout(timer);
++          off();
++          signal?.removeEventListener("abort", cancel);
++          resolve(lines(messages));
++        };
++        const cancel = () => finish([]);
++        const off = this.subscribe(topic, (m) => finish([strip(m)]));
++        const timer = setTimeout(cancel, wait * 1000);
++        if (signal?.aborted) cancel();
++        else signal?.addEventListener("abort", cancel, { once: true });
+       });
+     }
+ 
+@@ -107,6 +121,8 @@
+       clearTimeout(end);
+       w.close().catch(() => {});
+     }
++    // Cancellation can happen while the stream is idle, long before the next attempted write.
++    w.closed.catch(close);
+     write({ id: randomHex(6), time: Math.floor(Date.now() / 1000), event: "open", topic });
+     for (const m of first) write(m);
+     return new Response(readable, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+@@ -117,8 +133,21 @@
+   return { id: m.id, time: m.time, event: m.event, topic: m.topic, message: m.message };
+ }
+ 
+-function lines(list) {
+-  return new Response(list.map((m) => JSON.stringify(m)).join("\n") + (list.length ? "\n" : ""),
++function lines(list, boardPage = false) {
++  // Only the clock's cursor polls need paging. Return whole lines in order; the clock asks again
++  // using the last ID it handled. A single sealed command fits (MAX_BODY bytes of base64 plus its envelope).
++  let body = "";
++  let bytes = 0;
++  for (const [index, msg] of list.entries()) {
++    if (boardPage && index >= BOARD_POLL_COUNT) break;
++    const line = JSON.stringify(msg) + "\n";
++    if (boardPage) {
++      bytes += enc.encode(line).byteLength;
++      if (body && bytes > BOARD_POLL_BYTES) break;
++    }
++    body += line;
++  }
++  return new Response(body,
+     { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+ }
+ 
+diff --git a/cloud/test/relay.test.mjs b/cloud/test/relay.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/cloud/test/relay.test.mjs
+@@ -0,0 +1,120 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { Relay } from "../src/relay.js";
++import { b64, unb64, seal, unseal } from "../src/crypto.js";
++
++const topic = "bedside-in";
++function http(relay, path, init) {
++  const url = new URL(path, "https://relay.invalid/");
++  return relay.handle(new Request(url, init), url);
++}
++async function post(relay, message, name = topic) {
++  const res = await http(relay, name, { method: "POST", body: message });
++  assert.equal(res.status, 200);
++  return res.json();
++}
++async function poll(relay, since, name = topic) {
++  const res = await http(relay, name + "/json?poll=1&since=" + since);
++  assert.equal(res.status, 200);
++  assert.equal(res.headers.get("cache-control"), "no-store");
++  const body = await res.text();
++  return { bytes: Buffer.byteLength(body), rows: body.split("\n").filter(Boolean).map(JSON.parse) };
++}
++
++test("an all-digit cursor is a relay ID, even after the original entry is gone", async () => {
++  const relay = new Relay();
++  await post(relay, "seen");
++  // Six random bytes occasionally produce a hex ID made up entirely of digits.
++  const cursor = "123456789012";
++  relay.topics.get(topic)[0].id = cursor;
++  const next = await post(relay, "next");
++  assert.deepEqual((await poll(relay, cursor)).rows, [next]);
++  relay.topics.get(topic).shift();
++  assert.deepEqual((await poll(relay, cursor)).rows, [next]);
++  assert.equal((await poll(relay, String(next.time))).rows.length, 1);
++  assert.equal((await poll(relay, String(next.time + 1))).rows.length, 0);
++});
++
++test("the board can catch up after a burst without dropping a command or splitting a line", async () => {
++  const relay = new Relay();
++  const key = crypto.getRandomValues(new Uint8Array(32));
++  let cursor = (await post(relay, "already handled")).id;
++  const expected = [];
++  for (const size of [1800, 1800, 300, 120, 100, 200, 150, 100, 120, 70]) {
++    const text = JSON.stringify({ seq: expected.length + 1, data: "a".repeat(size) });
++    expected.push(text);
++    await post(relay, await seal(key, text, topic));
++  }
++  const received = [];
++  for (let i = 0; i <= expected.length; i++) {
++    const { bytes, rows } = await poll(relay, cursor);
++    assert.ok(bytes <= 5000, "firmware rejects the entire response above 5000 bytes");
++    assert.ok(rows.length <= 4, "firmware processes at most four commands per visit");
++    if (!rows.length) break;
++    for (const row of rows) {
++      received.push(await unseal(key, row.message, topic));
++      cursor = row.id;
++    }
++  }
++  assert.deepEqual(received, expected);
++  assert.equal((await poll(relay, "all")).rows.length, expected.length + 1);
++  assert.equal((await poll(relay, "latest")).rows[0].id, cursor);
++});
++
++test("board paging counts UTF-8 bytes and leaves phone polls alone", async () => {
++  const relay = new Relay();
++  for (const name of [topic, "phone-down"]) {
++    const first = await post(relay, "start", name);
++    for (let i = 0; i < 6; i++) await post(relay, "é".repeat(1300), name);
++    assert.equal((await poll(relay, first.id, name)).rows.length, name === topic ? 1 : 6);
++  }
++});
++
++test("a full 16-hour night preserves missing, quiet and loud intervals byte for byte", async () => {
++  const relay = new Relay();
++  const route = "bedside-out";
++  const key = crypto.getRandomValues(new Uint8Array(32));
++  // One byte per 30 seconds. 0xff is missing, 0x00 is measured quiet, 0xfe is a loud interval.
++  const slices = Uint8Array.from({ length: 1920 }, (_, i) => [0xff, 0x00, 0xfe, 0x21][i % 4]);
++  const reply = { seq: 7, start: 1700000000, wake: 1700057600, data: b64(slices) };
++  const first = await post(relay, "previous", route);
++  const encrypted = await seal(key, JSON.stringify(reply), route);
++  await post(relay, encrypted, route);
++  const { rows } = await poll(relay, first.id, route);
++  assert.equal(rows.length, 1);
++  assert.equal(rows[0].message, encrypted);
++  const result = JSON.parse(await unseal(key, rows[0].message, route));
++  assert.deepEqual(result, reply);
++  assert.deepEqual(unb64(result.data), slices);
++});
++
++test("a cancelled long poll releases only that waiter; the next command still arrives", async () => {
++  const relay = new Relay();
++  const first = await post(relay, "one");
++  const url = topic + "/json?poll=1&wait=1&since=" + first.id;
++  const cancel = new AbortController();
++  const gone = http(relay, url, { signal: cancel.signal });
++  const active = http(relay, url);
++  cancel.abort();
++  assert.equal(relay.subs.get(topic)?.size, 1);
++  const next = await post(relay, "two");
++  assert.equal(await (await gone).text(), "");
++  assert.deepEqual(JSON.parse(await (await active).text()), next);
++  assert.equal(relay.subs.size, 0);
++  const preCancelled = await http(relay, topic + "/json?poll=1&wait=1&since=" + next.id, { signal: cancel.signal });
++  assert.equal(await preCancelled.text(), "");
++  assert.equal(relay.subs.size, 0);
++});
++
++test("closing a phone stream releases it without waiting for another message", async () => {
++  const relay = new Relay();
++  const reader = (await http(relay, "phone-down/json")).body.getReader();
++  const event = await reader.read();
++  assert.equal(JSON.parse(new TextDecoder().decode(event.value)).event, "open");
++  await reader.cancel();
++  await new Promise((resolve) => setImmediate(resolve));
++  // Keep a broken implementation from leaving its five-minute stream timer alive in this test.
++  const subscribed = relay.subs.size;
++  if (subscribed) relay.publish("phone-down", "cleanup");
++  assert.equal(subscribed, 0);
++});
