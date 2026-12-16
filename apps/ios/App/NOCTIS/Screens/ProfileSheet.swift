@@ -203,6 +203,7 @@ struct ProfileSheet: View {
         Tile(padding: 0) {
             VStack(spacing: 0) {
                 RowItem(glyph: .moon, title: "NOCTIS by offhours", detail: "Version \(Self.version)")
+                    .secretDemoUnlock()
                 divider
                 tapRow(.link, "offhours.tech", trailing: true) { openURL(Legal.site) }
                 divider
