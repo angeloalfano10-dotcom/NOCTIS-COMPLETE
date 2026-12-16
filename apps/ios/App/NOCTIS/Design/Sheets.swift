@@ -42,7 +42,7 @@ struct SheetPage<Content: View, Bar: View>: View {
             .background(Ink.page)
             .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(action: onClose) {
@@ -51,6 +51,7 @@ struct SheetPage<Content: View, Bar: View>: View {
                 }
             }
         }
+        .presentationCornerRadius(30)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .toasts()

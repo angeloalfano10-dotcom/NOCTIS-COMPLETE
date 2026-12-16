@@ -7,7 +7,7 @@ struct SetupView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum NameTag: Hashable { case name }
-    private static let steps = 4
+    private var steps: Int { step == 0 || model.linked ? 5 : 3 }
 
     @State private var step = LaunchState.current.setupStep
     @State private var forward = true
@@ -46,7 +46,7 @@ struct SetupView: View {
             if model.linked && step == 0 { step = 1 }
         }
         .onChange(of: model.linked) { _, now in
-            if now { hop += 1 }
+            if now { hop += 1 } else if step > 2 { go(2) }
         }
         .onChange(of: name) { _, now in
             if now.count > AiSettings.nicknameLimit { name = String(now.prefix(AiSettings.nicknameLimit)) }
@@ -69,10 +69,11 @@ struct SetupView: View {
                 .accessibilityLabel("Back")
                 .accessibilityHidden(step == 0)
                 Spacer()
-                Text("Step \(step + 1) of \(Self.steps)").noctis(.small, .secondary, tabular: true)
+                Text("Step \(step + 1) of \(steps)").noctis(.small, .secondary, tabular: true)
+                    .contentTransition(.numericText())
                     .accessibilityHidden(true)
             }
-            StepBar(count: Self.steps, current: step)
+            StepBar(count: steps, current: step)
         }
         .padding(.horizontal, Metric.margin - 8)
         .padding(.trailing, 8)
@@ -84,17 +85,13 @@ struct SetupView: View {
     @ViewBuilder private var content: some View {
         switch step {
         case 0:
-            NightWindow {
-                // Small on purpose: this page also holds the heading, the steps, the six boxes and the way to look around, and
-                // all of it has to end above the buttons at the bottom.
-                DeviceView(hopSignal: hop, bloom: 0.55)
-                    .frame(width: 84)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-            }
+            DeviceView(hopSignal: hop, bloom: 0.55)
+                .frame(width: codeFocus ? 72 : 112)
+                .frame(maxWidth: .infinity)
+                .animation(reduceMotion ? nil : Pace.page, value: codeFocus)
             LinkPanel(flow: flow, focus: $codeFocus, headingSpec: .display) { go(1) }
         case 1:
-            PageHeading("How should it talk to you?", spec: .display)
+            PageHeading("Make NOCTIS yours", spec: .display)
             Text("You can change this any time, or just ask NOCTIS to be calmer.")
                 .noctis(.body, .secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -114,7 +111,7 @@ struct SetupView: View {
                 }
             }
         case 2:
-            PageHeading("Sleep, read gently.", spec: .display)
+            PageHeading("While you sleep", spec: .display)
             Text("Leave your phone outside the bedroom. Swipe down on NOCTIS and tap Start sleep. Return here for your morning room-sound summary.")
                 .noctis(.body, .secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -131,13 +128,16 @@ struct SetupView: View {
                 }
             }
             Footnote("Your phone never needs microphone access. Room sound cannot observe sleep stages.")
-        default:
-            PageHeading("Your day, out loud.", spec: .display)
+        case 3:
+            PageHeading("Your morning briefing", spec: .display)
             Text("Connect your calendar and email so NOCTIS can tell you what’s first and send a quick note when you ask.")
                 .noctis(.body, .secondary)
                 .fixedSize(horizontal: false, vertical: true)
             AccountCard(toolkit: .calendar, why: "What’s first in the morning, and plans added by voice.", glyph: .calendar)
             AccountCard(toolkit: .gmail, why: "Short notes to people you choose, read back before sending.", glyph: .mail)
+        default:
+            PageHeading("When do you want to wake up?", spec: .display)
+            AlarmsSection()
         }
     }
 
@@ -165,16 +165,19 @@ struct SetupView: View {
             PillButton(title: "Continue") {
                 if model.linked { go(3) } else { finish() }
             }
+        case 3:
+            PillButton(title: "Continue") { go(4) }
+            PillButton(title: "Skip for now", kind: .quiet) { go(4) }
         default:
             PillButton(title: "Finish") { finish() }
-            PillButton(title: "Skip for now", kind: .quiet) { finish() }
+                .disabled(model.isSavingAlarms)
         }
     }
 
     // MARK: Moving
 
     private func go(_ target: Int) {
-        let next = min(max(target, 0), Self.steps - 1)
+        let next = min(max(target, 0), steps - 1)
         guard next != step else { return }
         codeFocus = false
         nameFocus = nil

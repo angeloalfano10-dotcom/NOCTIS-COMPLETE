@@ -4,7 +4,7 @@ import NoctisCore
 /// The first screen: NOCTIS waking up, and the ways in.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.noctisNow) private var adjustNow
+    @Environment(\.preview) private var preview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
 
@@ -17,7 +17,7 @@ struct WelcomeView: View {
 
     var body: some View {
         ZStack {
-            NightSky(strength: 2.2).ignoresSafeArea()
+            Color(hex: 0x0B0B0D).ignoresSafeArea()
             GeometryReader { geo in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -27,7 +27,7 @@ struct WelcomeView: View {
                         Spacer(minLength: 12)
                         DeviceView(wakeUp: true, bloom: 0.6)
                             .frame(width: deviceWidth(in: geo.size))
-                            .background { LampGlow().scaleEffect(1.6) }
+                            .background { LampGlow().scaleEffect(1.3).opacity(0.35) }
                             .frame(maxWidth: .infinity)
                             .scaleEffect(arrived || reduceMotion ? 1 : 0.9)
                             .offset(y: arrived || reduceMotion ? 0 : 24)
@@ -55,22 +55,16 @@ struct WelcomeView: View {
     }
 
     private func deviceWidth(in size: CGSize) -> CGFloat {
-        min(max(min(size.width - 72, size.height * 0.36), 190), 340)
+        min(max(min(size.width - 72, size.height * 0.47), 190), 340)
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                EyeDots(color: .white, dot: 7)
-                TimelineView(.everyMinute) { timeline in
-                    Text(Words.nowLine(at: adjustNow(timeline.date))).noctis(.small, .nightSecondary, tabular: true)
-                }
-            }
-            Text("Own your off hours.")
+            Text("An alarm clock that knows your day.")
                 .noctis(.display, .night)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("Set up NOCTIS, choose how it talks to you, connect your calendar, and see how you really sleep.")
+            Text("Wake up gently, then hear your first plan and the forecast before you reach for your phone.")
                 .noctis(.body, .nightSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -91,6 +85,10 @@ struct WelcomeView: View {
                 showEmail = true
             }
             .disabled(busy != nil)
+            Button("Look around with sample data") { preview.start() }
+                .noctis(.small, .secondary)
+                .frame(minHeight: 44)
+                .disabled(busy != nil)
             HStack(spacing: 4) {
                 PillButton(title: "Use without an account", kind: .quiet, fills: false) { model.continueAsGuest() }
                     .disabled(busy != nil)
@@ -103,7 +101,7 @@ struct WelcomeView: View {
         .padding(.top, 12)
         .padding(.bottom, 6)
         .background {
-            LinearGradient(colors: [Ink.night.opacity(0), Ink.night.opacity(0.9)], startPoint: .top, endPoint: .center)
+            LinearGradient(colors: [Color(hex: 0x0B0B0D).opacity(0), Color(hex: 0x0B0B0D).opacity(0.9)], startPoint: .top, endPoint: .center)
                 .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
         }

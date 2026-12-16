@@ -66,12 +66,13 @@ struct LinkPanel: View {
                 if showsHeading || flow.celebrating {
                     PageHeading(flow.celebrating ? "Linked to \(model.boardName)." : "Link your NOCTIS.", spec: headingSpec)
                 }
-                Tile {
-                    VStack(alignment: .leading, spacing: 16) {
+                Group {
+                    VStack(alignment: .leading, spacing: 12) {
                         Instruction(number: 1, title: "Hold NOCTIS’s face and say “Link my phone.”", detail: "Hold, speak, then let go.")
                         Instruction(number: 2, title: "NOCTIS reads out a six-digit code.", detail: "Type it here. It works for 10 minutes.")
                     }
                 }
+                Hairline()
                 CodeInput(code: $flow.code, phase: phase, focus: focus) { _ in flow.submit(model) }
                 if let errorText { Notice(text: errorText, kind: .error) }
                 LookAround()

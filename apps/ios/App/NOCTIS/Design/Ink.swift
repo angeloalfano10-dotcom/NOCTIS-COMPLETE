@@ -32,13 +32,13 @@ enum InkUI {
 
     /// The grey of second lines and small print. The system's own secondary label is only 3.4 to 1 on a white card in Light, which
     /// is too faint for words people have to read; this is 5.7 to 1, and stronger again with Increase Contrast on.
-    static let secondary = dynamic(light: 0x66666C, dark: 0x9D9DA5, lightContrast: 0x48484E, darkContrast: 0xC4C4CC)
+    static let secondary = dynamic(light: 0x66666C, dark: 0xAEAAA6, lightContrast: 0x48484E, darkContrast: 0xC4C4CC)
     /// For what is only a hint: the arrow at the end of a row, the words in an empty field.
     static let tertiary = dynamic(light: 0x7C7C84, dark: 0x7F7F87, lightContrast: 0x626268, darkContrast: 0xA6A6AE)
 
     /// The one colour that says "this does something": amber in the dark, a deeper amber on a light page. Each is at least
     /// 4.5 to 1 against its card, so it can carry words as well as fills.
-    static let accent = dynamic(light: 0xB34A00, dark: 0xFFB36B, lightContrast: 0x8F3A00, darkContrast: 0xFFC58F)
+    static let accent = dynamic(light: 0xB34A00, dark: 0xFFAF52, lightContrast: 0x8F3A00, darkContrast: 0xFFC58F)
     /// Text and icons on an accent fill.
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1B1005)
     /// Errors and the ways to delete: the system's red is under 4.5 to 1 as text on white, so this is a touch deeper in Light.
@@ -52,16 +52,16 @@ enum Ink {
     // MARK: The page and what sits on it
 
     /// The page behind everything, the grouped background Settings and Health use.
-    static let page = Color(uiColor: .systemGroupedBackground)
+    static let page = Color(uiColor: InkUI.dynamic(light: 0xF6F5F2, dark: 0x0B0B0D, darkContrast: 0x000000))
     /// A group of rows or a card, one step above the page.
-    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    static let card = Color(uiColor: InkUI.dynamic(light: 0xFFFFFF, dark: 0x1B1B1F))
     /// A soft chip, a segment, the background of a quiet button.
     static let fill = Color(uiColor: .tertiarySystemFill)
     static let separator = Color(uiColor: .separator)
 
     // MARK: Text
 
-    static let primary = Color(uiColor: .label)
+    static let primary = Color(uiColor: InkUI.dynamic(light: 0x19181A, dark: 0xF6F2EB, darkContrast: 0xFFFFFF))
     static let secondary = Color(uiColor: InkUI.secondary)
     static let tertiary = Color(uiColor: InkUI.tertiary)
 
@@ -114,7 +114,7 @@ enum InkRole {
 enum Metric {
     /// The page's side margins.
     static let margin: CGFloat = 20
-    static let cardRadius: CGFloat = 22
+    static let cardRadius: CGFloat = 18
     static let cardPadding: CGFloat = 18
     /// Inside a card that holds rows.
     static let rowPadding: CGFloat = 16

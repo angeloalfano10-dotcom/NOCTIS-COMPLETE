@@ -3,6 +3,7 @@ import NoctisCore
 
 /// Decides which part of the app to show: welcome, first-time setup, or the app itself.
 struct RootView: View {
+    @AppStorage("offhours.appearance") private var appearance = "Night"
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
 
@@ -15,6 +16,7 @@ struct RootView: View {
         .animation(Pace.page, value: model.loaded)
         .safeAreaInset(edge: .top, spacing: 0) { if model.gate != .main { SampleBanner() } }
         .toasts()
+        .preferredColorScheme(appearance == "Night" ? .dark : nil)
         .task { model.start() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.appBecameActive() }

@@ -49,21 +49,21 @@ struct DeviceTab: View {
 
     /// NOCTIS in the night: its eyes follow a finger, and a tap makes them hop.
     private var hero: some View {
-        NightWindow {
+        Group {
             VStack(spacing: 14) {
                 DeviceView(mood: model.eyesAsleep ? .sleep : .rest, hopSignal: hop, bloom: 0.55)
-                    .frame(maxWidth: isLinking ? 132 : 250)
+                    .frame(maxWidth: isLinking ? 130 : 206)
                     .animation(Pace.page, value: isLinking)
                 if !isLinking {
                     VStack(spacing: 6) {
                         if model.boardName != "NOCTIS" {
-                            Text(model.boardName).noctis(.hero, .night)
+                            Text(model.boardName).noctis(.hero)
                         }
-                        StatusLine(centered: true, onNight: true)
+                        StatusLine(centered: true)
                     }
                 }
             }
-            .padding(.vertical, isLinking ? 12 : 24)
+            .padding(.vertical, isLinking ? 6 : 8)
             .padding(.horizontal, 20)
             .frame(maxWidth: .infinity)
         }

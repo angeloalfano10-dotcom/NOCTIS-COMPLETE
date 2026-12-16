@@ -48,7 +48,7 @@ struct TabPage<Content: View>: View {
             while model.isRefreshing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(150)) }
         }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(title == "Tonight" ? .inline : .large)
     }
 
     @ToolbarContentBuilder private var profileButton: some ToolbarContent {

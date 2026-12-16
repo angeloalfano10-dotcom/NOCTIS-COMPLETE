@@ -39,21 +39,21 @@ struct SleepTab: View {
     // MARK: Before the first night
 
     private var empty: some View {
-        NightWindow {
+        Group {
             VStack(alignment: .leading, spacing: 16) {
                 DeviceView(mood: .sleep, bloom: 0.35)
-                    .frame(width: 120)
+                    .frame(width: 164)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Your first night shows here").noctis(.hero, .night).fixedSize(horizontal: false, vertical: true)
+                    Text("Your first night shows here").noctis(.hero).fixedSize(horizontal: false, vertical: true)
                     Text("Start sleep on NOCTIS tonight, and your room-sound report arrives here in the morning.")
-                        .noctis(.body, .nightSecondary)
+                        .noctis(.body, .secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 PillButton(title: "Go to Tonight") { actions.tab(.tonight) }
             }
-            .padding(20)
+            .padding(.vertical, 8)
         }
     }
 

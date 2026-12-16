@@ -9,10 +9,22 @@ struct TonightTab: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @State private var starting = false
-    @State private var bedtimeFixture = BedtimeSuggestionFixture.sample
+    @Environment(\.preview) private var preview
+    @AppStorage("offhours.goalMinutes") private var savedGoal = 480
+    @State private var sampleGoal = 480
+    private var goal: Int { preview.isOn ? sampleGoal : savedGoal }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var showGoal = false
+    @State private var showPlans = false
+    @State private var showAlarms = false
 
     var body: some View {
-        let now = adjustNow(Date())
+        TimelineView(.everyMinute) { tick in
+            dashboard(now: adjustNow(tick.date))
+        }
+    }
+
+    private func dashboard(now: Date) -> some View {
         let presentation = TonightPresentation.build(
             now: now,
             linked: model.linked,
@@ -28,87 +40,120 @@ struct TonightTab: View {
             latestNight: sleep.book.latest
         )
 
-        TabPage(title: "Tonight") {
-            hero(now: now, presentation: presentation)
-            primaryStatusCard(presentation: presentation)
+        return TabPage(title: "Tonight") {
+            VStack(alignment: .leading, spacing: 14) {
+                DeviceView(mood: presentation.eyeMood, bloom: 0.45)
+                    .frame(width: 188)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHint("Tap to make NOCTIS hop")
+                wakeSummary(presentation)
+                if model.hasPendingChanges { PendingNote() }
+                if let guide = presentation.deviceStartGuide { Notice(text: guide, kind: .info) }
+                if let error = sleep.syncError { Notice(text: error, kind: .error) }
+                VStack(spacing: 0) {
+                    Hairline()
+                    planRow(now: now).padding(.vertical, 12)
+                    if let next = sleep.nextAlarm {
+                        Hairline()
+                        Button { showGoal = true } label: {
+                            HStack {
+                                MorningRow(glyph: .moon, title: "Bedtime for \(goalLabel(goal))",
+                                           detail: bedtime(next.at, goal: goal).formatted(.dateTime.weekday().hour().minute()))
+                                Chevron()
+                            }
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(RowPressStyle())
+                    }
+                    if model.linked {
+                        Hairline()
+                        Button { showAlarms = true } label: {
+                            HStack {
+                                Text("All alarms").noctis(.label)
+                                Spacer()
+                                if let alarms = model.alarms {
+                                    Text("\(alarms.filter { $0.on }.count) on").noctis(.small, .secondary)
+                                }
+                                Chevron()
+                            }
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RowPressStyle())
+                    }
+                    Hairline()
+                }
+                HStack {
+                    StatusLine()
+                    Spacer()
+                    if let confirmed = presentation.lastConfirmedText {
+                        Text(confirmed).noctis(.footnote, .secondary, tabular: true)
+                    }
+                }
+            }
+            LabeledSection("Tomorrow’s forecast") { weatherRow }
             if let last = sleep.book.latest { lastNight(last, now: now) }
-            bedtimePlanPreview
-            LabeledSection("Tomorrow morning") { morningCard(now: now) }
             checklist
             LabeledSection("Try saying") { phrases }
         }
-    }
-
-    // MARK: - Single Next-Wake & Action Card (#02)
-
-    private func primaryStatusCard(presentation: TonightPresentation) -> some View {
-        LabeledSection("Next wake") {
-            Tile {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let timeText = presentation.nextWakeTimeText {
-                            Text(timeText)
-                                .noctis(.big, .primary, tabular: true)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let dateText = presentation.nextWakeDateText {
-                                Text(dateText)
-                                    .noctis(.headline, .secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if let windowText = presentation.wakeWindowText {
-                                Text(windowText)
-                                    .noctis(.small, .secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        } else {
-                            Text(noAlarmHeadline(for: presentation.kind))
-                                .noctis(.headline)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(presentation.accessibilityOverview)
-
-                    if let next = sleep.nextAlarm {
-                        DawnWindow(at: next.at, minutes: next.alarm.window, sunriseMinutes: next.alarm.sunrise)
-                    }
-
-                    if let guide = presentation.deviceStartGuide {
-                        Notice(text: guide, kind: .info)
-                    }
-
-                    if let error = sleep.syncError {
-                        Notice(text: error, kind: .error)
-                    }
-
-                    primaryActionButton(for: presentation)
-
-                    HStack(spacing: 10) {
-                        if presentation.canEditAlarm {
-                            SmallPill(title: sleep.nextAlarm == nil ? "Set alarm (#12)" : "Edit alarm") {
-                                actions.editAlarm(sleep.nextAlarm?.alarm)
-                            }
-                        }
-                        if model.linked && presentation.primaryAction != .refreshDevice {
-                            SmallPill(title: "Refresh") {
-                                model.refresh(force: true)
-                            }
-                        }
-                    }
-
-                    if let confirmedText = presentation.lastConfirmedText {
-                        HStack(spacing: 6) {
-                            Image(systemName: presentation.kind == .disconnected ? "wifi.slash" : "checkmark.circle.fill")
-                                .font(.footnote)
-                                .foregroundStyle(Ink.secondary)
-                                .accessibilityHidden(true)
-                            Text(confirmedText)
-                                .noctis(.footnote, .secondary, tabular: true)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .accessibilityElement(children: .combine)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            primaryActionButton(for: presentation)
+                .padding(.horizontal, Metric.margin)
+                .padding(.vertical, 10)
+                .background(.regularMaterial)
+        }
+        .sheet(isPresented: $showAlarms) {
+            SheetPage(title: "On NOCTIS", onClose: { showAlarms = false }) { AlarmsSection() }
+        }
+        .sheet(isPresented: $showGoal) {
+            if let next = sleep.nextAlarm {
+                GoalSheet(wake: next.at, goal: preview.isOn ? $sampleGoal : $savedGoal)
+            } else {
+                Text("No upcoming alarm").presentationDetents([.medium])
+            }
+        }
+        .sheet(isPresented: $showPlans) {
+            SheetPage(title: "Tomorrow", onClose: { showPlans = false }) {
+                let key = Words.tomorrowKey(from: now)
+                let plans = (model.events ?? []).filter { $0.date == key }.sorted { $0.start < $1.start }
+                ForEach(Array(plans.enumerated()), id: \.offset) { _, event in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(event.time).noctis(.small, .accent, tabular: true)
+                        Text(event.title).noctis(.title)
+                        Hairline().padding(.top, 10)
                     }
                 }
+                if plans.isEmpty { Text("No events available.").noctis(.body, .secondary) }
+            }
+        }
+    }
+
+    private func wakeSummary(_ presentation: TonightPresentation) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let time = presentation.nextWakeTimeText {
+                    Text("Wake at \(time)").noctis(.display, .primary, tabular: true)
+                        .contentTransition(.numericText())
+                        .animation(reduced ? nil : Pace.page, value: time)
+                    if let date = presentation.nextWakeDateText {
+                        Text(date).noctis(.headline, .secondary)
+                    }
+                    if let window = presentation.wakeWindowText {
+                        Text(window).noctis(.small, .secondary)
+                    }
+                } else {
+                    Text(noAlarmHeadline(for: presentation.kind)).noctis(.hero)
+                }
+                if presentation.kind != .evening || presentation.primaryAction == .refreshDevice {
+                    Text(presentation.statusSummary).noctis(.small, .secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(presentation.accessibilityOverview)
+            if presentation.canEditAlarm, let next = sleep.nextAlarm {
+                Button("Change wake time") { actions.editAlarm(next.alarm) }
+                    .foregroundStyle(Ink.accent)
+                    .frame(minHeight: 44)
             }
         }
     }
@@ -161,35 +206,6 @@ struct TonightTab: View {
         }
     }
 
-    // MARK: - Handoff Preview Fixture for #1
-
-    private var bedtimePlanPreview: some View {
-        LabeledSection("Bedtime plan preview", trailing: "Fixture #1") {
-            Tile {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("\(bedtimeFixture.eventTitle) · \(bedtimeFixture.eventStartText)")
-                        .noctis(.label)
-                    Text("Suggested target bedtime \(bedtimeFixture.expectedBedtimeText) (\(bedtimeFixture.previousDayLabel)) for a \(bedtimeFixture.expectedWakeText) wake.")
-                        .noctis(.small, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(bedtimeFixture.explanation)
-                        .noctis(.footnote, .tertiary, tabular: true)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        SmallPill(title: "Accept \(bedtimeFixture.expectedBedtimeText)", prominent: bedtimeFixture.choice == .accepted) {
-                            Haptics.selection()
-                            bedtimeFixture.choice = .accepted
-                        }
-                        SmallPill(title: "Keep current", prominent: bedtimeFixture.choice == .keptCurrent) {
-                            Haptics.selection()
-                            bedtimeFixture.choice = .keptCurrent
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - Last Night (#06 Honest Summary)
 
     private func lastNight(_ night: SleepNight, now: Date) -> some View {
@@ -218,72 +234,6 @@ struct TonightTab: View {
     private func lastNightDetail(_ night: SleepNight) -> String {
         guard night.observedSlotCount > 0 else { return "No quiet time calculated" }
         return "\(night.coveragePercent)% coverage · \(roomTime(night.observedDuration)) with readings"
-    }
-
-    // MARK: - The window onto the night (#11 Visual Identity)
-
-    private func hero(now: Date, presentation: TonightPresentation) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NightWindow {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        EyeDots(color: .white, dot: 6)
-                        Text(now.formatted(date: .omitted, time: .shortened))
-                            .noctis(.small, .nightSecondary, tabular: true)
-                        Spacer()
-                        Text(stateBadge(for: presentation.kind))
-                            .noctis(.footnote, .nightSecondary)
-                    }
-                    DeviceView(mood: presentation.eyeMood, bloom: 0.5)
-                        .frame(width: 152)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(greetingLine(at: now))
-                            .noctis(.hero, .night)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(presentation.statusSummary)
-                            .noctis(.small, .nightSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        StatusLine(onNight: true)
-                    }
-                }
-                .padding(20)
-            }
-            if model.hasPendingChanges { PendingNote().padding(.horizontal, 4) }
-        }
-    }
-
-    private func stateBadge(for kind: TonightStateKind) -> String {
-        switch kind {
-        case .morning: return "Morning"
-        case .evening: return "Ready"
-        case .activeTracking: return "Tracking"
-        case .noAlarm: return "No alarm"
-        case .stale: return "Needs refresh"
-        case .disconnected: return "Offline"
-        }
-    }
-
-    private func greetingLine(at now: Date) -> String {
-        let greeting = Words.greeting(at: now)
-        return model.name.isEmpty ? greeting + "." : greeting + ", " + model.name + "."
-    }
-
-    // MARK: - Tomorrow
-
-    private func morningCard(now: Date) -> some View {
-        Tile {
-            VStack(alignment: .leading, spacing: 0) {
-                weatherRow
-                Hairline().padding(.vertical, 14).padding(.leading, 36)
-                planRow(now: now)
-                Text("NOCTIS reads you this when you wake up.")
-                    .noctis(.footnote, .secondary)
-                    .padding(.top, 14)
-            }
-        }
     }
 
     @ViewBuilder private var weatherRow: some View {
@@ -321,7 +271,13 @@ struct TonightTab: View {
         } else if let events = model.events {
             let tomorrow = Words.tomorrowKey(from: now)
             if let first = Words.firstEvent(on: tomorrow, in: events) {
-                MorningRow(glyph: .calendar, title: "\(first.time) · \(first.title)", detail: "First on your calendar")
+                Button { showPlans = true } label: {
+                    HStack {
+                        MorningRow(glyph: .calendar, title: "First tomorrow", detail: "\(first.title) · \(first.time)")
+                        Chevron()
+                    }
+                }
+                .buttonStyle(RowPressStyle())
             } else {
                 MorningRow(glyph: .calendar, title: "A free morning", detail: "Nothing on your calendar tomorrow.")
             }
@@ -395,41 +351,6 @@ struct TonightTab: View {
     }
 }
 
-/// Earliest possible wake, optional sunrise ramp, and latest ring on one shared capsule gradient.
-private struct DawnWindow: View {
-    let at: Date
-    let minutes: Int
-    var sunriseMinutes: Int?
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(at.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                    .noctis(.small, .secondary)
-                Spacer()
-                Text(minutes == 0 ? "Exact ring" : "\(minutes) min wake window")
-                    .noctis(.small, .secondary)
-            }
-            Capsule()
-                .fill(LinearGradient(colors: Ink.sunriseColors, startPoint: .leading, endPoint: .trailing))
-                .frame(height: 5)
-                .overlay(alignment: .trailing) {
-                    Circle().fill(Ink.lamp).frame(width: 14, height: 14)
-                        .shadow(color: Ink.lamp.opacity(0.55), radius: 5)
-                }
-            HStack {
-                if minutes > 0 {
-                    Text(at.addingTimeInterval(-Double(minutes) * 60), style: .time)
-                        .noctis(.headline, .secondary, tabular: true)
-                }
-                Spacer()
-                Text(at, style: .time).noctis(.title, .primary, tabular: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private struct MorningRow: View {
     let glyph: GlyphData.Name
     let title: String
@@ -464,5 +385,50 @@ struct QuoteCard: View {
         .frame(minHeight: 136, alignment: .topLeading)
         .background(Ink.card, in: RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+func bedtime(_ wake: Date, goal: Int) -> Date {
+    wake.addingTimeInterval(-TimeInterval(goal) * 60)
+}
+
+func goalLabel(_ minutes: Int) -> String {
+    minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h 30 min"
+}
+
+private struct GoalSheet: View {
+    let wake: Date
+    @Binding var goal: Int
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("How long would you like to sleep?").noctis(.headline)
+                    Picker("Sleep goal", selection: $goal) {
+                        ForEach(8...24, id: \.self) { halfHours in
+                            Text(goalLabel(halfHours * 30)).tag(halfHours * 30)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    Hairline()
+                    Text("Go to bed by").noctis(.small, .secondary)
+                    Text(bedtime(wake, goal: goal).formatted(.dateTime.weekday().hour().minute()))
+                        .noctis(.big, .primary, tabular: true)
+                        .contentTransition(.numericText())
+                        .animation(reduced ? nil : Pace.state, value: goal)
+                    Footnote("Based on the scheduled alarm. An early wake can shorten this time. This goal stays on your iPhone.")
+                }
+                .padding(Metric.margin)
+            }
+            .navigationTitle("Bedtime")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }

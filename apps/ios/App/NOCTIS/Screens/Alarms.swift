@@ -329,20 +329,13 @@ struct AlarmSheet: View {
                 Notice(text: staleWarning ? "\(saveError) Keep your edits open and retry when NOCTIS answers." : saveError, kind: .error)
             }
 
-            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
+            WakeTimeControl(time: $time, calendar: alarm.resolvedCalendar())
                 .onChange(of: time) { _, t in
                     let c = alarm.resolvedCalendar().dateComponents([.hour, .minute], from: t)
                     alarm.hour = c.hour ?? alarm.hour
                     alarm.minute = c.minute ?? alarm.minute
                     syncOneOffDateKeyIfNeeded()
                 }
-
-            LabeledSection("Morning timeline") {
-                AlarmTimelineView(timeline: timeline)
-            }
 
             LabeledSection("Schedule", trailing: alarm.daysText) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -383,13 +376,20 @@ struct AlarmSheet: View {
                 }
             }
 
-            LabeledSection("Wake window") {
+            DisclosureGroup {
+                AlarmTimelineView(timeline: timeline).padding(.top, 12)
+            } label: {
+                Label("Morning timeline", systemImage: "sunrise").noctis(.headline)
+            }
+            .tint(Ink.accent)
+
+            LabeledSection("Early wake", trailing: alarm.windowText) {
                 VStack(alignment: .leading, spacing: 10) {
                     Segmented(items: DeviceAlarm.windows.map { $0 == 0 ? "Off" : "\($0) min" }, selection: windowIndex,
                               title: "Wake window")
                     Footnote(alarm.window == 0
                              ? "NOCTIS rings at the exact alarm time."
-                             : "During a tracked night, NOCTIS may ring up to \(alarm.window) minutes early if it hears stirring.")
+                             : "If room sounds change during tracking, NOCTIS may ring up to \(alarm.window) minutes early. Choose Off for an exact time.")
                 }
             }
 
@@ -405,7 +405,7 @@ struct AlarmSheet: View {
                 }
             }
 
-            LabeledSection("Tone & device controls") {
+            LabeledSection("Sound") {
                 VStack(alignment: .leading, spacing: 12) {
                     AlarmTonePicker(tone: $alarm.tone, canKeepClockTone: canKeepClockTone)
 
@@ -650,9 +650,9 @@ private struct DayPicker: View {
                     if on { days.removeAll { $0 == d } } else { days = (days + [d]).sorted() }
                 } label: {
                     Text(String(DeviceAlarm.shortDay(d).prefix(1)))
-                        .noctis(.headline, on ? .onAccent : .primary)
+                        .noctis(.headline, on ? .custom(Ink.page) : .primary)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Circle().fill(on ? Ink.accent : Ink.fill))
+                        .background(Circle().fill(on ? Ink.primary : Ink.fill))
                 }
                 .buttonStyle(PressStyle(scale: 0.92))
                 .accessibilityLabel(Calendar.current.weekdaySymbols[d % 7])
@@ -660,5 +660,64 @@ private struct DayPicker: View {
             }
         }
         .animation(Pace.state, value: days)
+    }
+}
+
+
+private struct WakeTimeControl: View {
+    @Binding var time: Date
+    let calendar: Calendar
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var wheel = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if wheel {
+                DatePicker("Wake time", selection: $time, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                    .environment(\.timeZone, calendar.timeZone)
+                    .frame(maxWidth: .infinity)
+                Button("Hide wheel") { wheel = false }.frame(minHeight: 44)
+            } else {
+                HStack(spacing: 10) {
+                    step(-5)
+                    Button { wheel = true } label: {
+                        Text(time, style: .time)
+                            .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Ink.primary)
+                            .environment(\.timeZone, calendar.timeZone)
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                            .frame(maxWidth: .infinity, minHeight: 66)
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityHint("Opens the time wheel")
+                    step(5)
+                }
+                Text("Five minutes per tap. Tap the time for the wheel.").noctis(.footnote, .secondary)
+            }
+        }
+        .animation(reduced ? nil : Pace.page, value: wheel)
+        .animation(reduced ? nil : Pace.state, value: time)
+        .sensoryFeedback(.selection, trigger: wheel)
+    }
+
+    private func step(_ delta: Int) -> some View {
+        Button {
+            if let date = calendar.date(byAdding: .minute, value: delta, to: time) {
+                time = date
+                Haptics.selection()
+            }
+        } label: {
+            Image(systemName: delta < 0 ? "minus" : "plus")
+                .foregroundStyle(Ink.primary)
+                .frame(width: 44, height: 44)
+                .background(Ink.fill, in: Circle())
+        }
+        .buttonStyle(PressStyle(scale: 0.9))
+        .accessibilityLabel(delta < 0 ? "Five minutes earlier" : "Five minutes later")
     }
 }

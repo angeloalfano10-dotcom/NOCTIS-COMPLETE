@@ -5,14 +5,15 @@ import NoctisCore
 
 /// Every button gives a little under the finger and springs back.
 struct PressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var scale: CGFloat = 0.97
     var haptic = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
+            .scaleEffect(configuration.isPressed && !reduced ? scale : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(Pace.instant, value: configuration.isPressed)
+            .animation(reduced ? nil : .spring(duration: 0.28, bounce: 0.28), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic { Haptics.tap() }
             }
@@ -52,7 +53,7 @@ struct PillButton: View {
 
     private var role: InkRole {
         switch kind {
-        case .primary: return .onAccent
+        case .primary: return .custom(Ink.page)
         case .secondary: return .primary
         case .quiet: return .accent
         case .destructive: return .error
@@ -88,7 +89,7 @@ struct PillButton: View {
     @ViewBuilder private var backdrop: some View {
         switch kind {
         case .primary:
-            Capsule().fill(Ink.accent)
+            Capsule().fill(Ink.primary)
         case .secondary:
             Capsule().fill(Ink.fill)
         case .quiet:

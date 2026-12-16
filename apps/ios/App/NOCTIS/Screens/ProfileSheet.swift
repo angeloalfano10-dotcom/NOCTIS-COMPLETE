@@ -9,6 +9,7 @@ struct ProfileSheet: View {
     @Environment(\.preview) private var preview
     @Environment(SleepSession.self) private var sleep
 
+    @AppStorage("offhours.appearance") private var appearance = "Night"
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
     @State private var confirmErase = false
@@ -24,6 +25,15 @@ struct ProfileSheet: View {
     var body: some View {
         SheetPage(title: "Profile", onClose: { dismiss() }) {
             Tile { header }
+            if !preview.isOn {
+                LabeledSection("Appearance") {
+                    Picker("Appearance", selection: $appearance) {
+                        Text("Night").tag("Night")
+                        Text("Follow iPhone").tag("System")
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
             LabeledSection("Account") { account }
             LabeledSection("Privacy") { privacy }
             LabeledSection("About") { about }

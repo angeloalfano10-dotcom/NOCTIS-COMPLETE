@@ -12,22 +12,40 @@ struct AlarmTonePicker: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var preview = AlarmTonePreview()
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private func soundRow(_ index: Int?, title: String) -> some View {
+        Button {
+            tone = index
+            Haptics.selection()
+        } label: {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title).noctis(.label)
+                    Spacer()
+                    if tone == index {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(Ink.accent)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .frame(minHeight: 44)
+                Hairline()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityAddTraits(tone == index ? .isSelected : [])
+        .animation(reduced ? nil : Pace.state, value: tone)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if canKeepClockTone {
-                // Legacy snapshots omit Studio sounds. Leave the field absent until the owner
-                // explicitly chooses a replacement, and let them undo that choice before saving.
-                Picker("Alarm sound", selection: $tone) {
-                    Text("Keep NOCTIS sound").tag(Int?.none)
-                    ForEach(DeviceAlarm.tones.indices, id: \.self) { i in
-                        Text(DeviceAlarm.tones[i]).tag(Optional(i))
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(minHeight: 44)
-            } else if let selected = tone, DeviceAlarm.tones.indices.contains(selected) {
-                Segmented(items: DeviceAlarm.tones, selection: Binding(
-                    get: { selected }, set: { tone = $0 }), title: "Alarm sound")
+                soundRow(nil, title: "Keep NOCTIS sound")
+            }
+            ForEach(DeviceAlarm.tones.indices, id: \.self) { i in
+                soundRow(i, title: DeviceAlarm.tones[i])
             }
 
             if let index = tone, DeviceAlarm.tones.indices.contains(index) {

@@ -88,10 +88,20 @@ func roomTime(_ seconds: TimeInterval) -> String {
 
 struct NightSummary: View {
     let night: SleepNight
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var appeared = false
 
     var body: some View {
-        Tile {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+            RoomActivityStrip(night: night)
+                .frame(height: 44)
+                .mask(alignment: .leading) {
+                    Rectangle().scaleEffect(x: appeared || reduced ? 1 : 0, anchor: .leading)
+                }
+                .animation(reduced ? nil : .smooth(duration: 0.8), value: appeared)
+                .onAppear { appeared = true }
+                .accessibilityHidden(true)
+            Group {
                 if night.hasObservedData {
                     Text("\(roomTime(night.observedQuietTime)) quiet")
                         .noctis(.big, .primary, tabular: true)
