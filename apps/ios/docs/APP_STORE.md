@@ -97,8 +97,8 @@ Contact: hello@offhours.tech
 
 | Field | Answer |
 | --- | --- |
-| Name | NOCTIS (30 characters at most) |
-| Subtitle | The app for your NOCTIS (30 at most) |
+| Name | NOCTIS by offhours ("NOCTIS" alone was taken). Full listing text: `APP_STORE_LISTING.md` |
+| Subtitle | Wake gently. Know your day. (30 at most) |
 | Primary category | Lifestyle. Not Health & Fitness: it invites medical scrutiny (1.4.1) |
 | Secondary category | Utilities |
 | Price | Free. No in-app purchases |
