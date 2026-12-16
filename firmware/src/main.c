@@ -100,6 +100,7 @@ int main(int argc, char **argv)
     lv_indev_t *mouse = lv_sdl_mouse_create();
     (void)disp; (void)mouse;
 
+    bool wake_test = argc > 1 && !strcmp(argv[1], "--wake");
     bool offline = argc > 2 && !strcmp(argv[1], "--offline");
     bool settings = argc > 2 && !strcmp(argv[1], "--settings");
     bool controls = argc > 2 && !strcmp(argv[1], "--controls");
@@ -108,9 +109,9 @@ int main(int argc, char **argv)
     bool sunset = argc > 2 && !strcmp(argv[1], "--sunset");
     bool capture = argc > 2 && !strcmp(argv[1], "--intro");
     /* The event queue still sees every touch. --flow uses real time unless explicitly requested. */
-    scripted = bedside || motion || sunset || settings || controls || (argc > 2 && !strcmp(argv[1], "--flow") && getenv("NOCTIS_FIXED_TICK") != NULL);
+    scripted = wake_test || bedside || motion || sunset || settings || controls || (argc > 2 && !strcmp(argv[1], "--flow") && getenv("NOCTIS_FIXED_TICK") != NULL);
     if (capture || scripted) { capture_ms = lv_tick_get(); lv_tick_set_cb(capture_tick); }
-    if (bedside || motion || sunset || offline || capture || controls || settings) { uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done); }
+    if (wake_test || bedside || motion || sunset || offline || capture || controls || settings) { uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done); }
     /* The walkthrough and screenshots use an explicitly armed sample alarm. */
     if (argc > 1) {
         noctis_alarm_t sample = { 7, 0, 10, NOCTIS_EVERY_DAY, 0, 0, 0, 1, 1, "" };
@@ -119,6 +120,63 @@ int main(int argc, char **argv)
     noctis_start();
 
 #ifdef NOCTIS_NX
+    if (wake_test) {
+        /* Real SDL events, including the swipe that used to swallow alarm taps. */
+#define WAKE_CHECK(test) do { if (!(test)) { printf("FAIL %s (mode %s, volume %d)\n", #test, nx_os_mode_name(), hal_volume_get()); return 1; } } while (0)
+#define WAKE_MODE(name) (!strcmp(nx_os_mode_name(), name))
+        struct tm d = {.tm_year=126, .tm_mon=11, .tm_mday=14, .tm_hour=2};
+        hal_set_time(&d); run_ms(5500);
+        lv_obj_t *face = lv_screen_active();
+        swipe(240,420,240,100); run_ms(900); WAKE_CHECK(WAKE_MODE("controls"));
+        tap(350,222); run_ms(900); WAKE_CHECK(WAKE_MODE("sleep"));
+        swipe(240,420,240,100); run_ms(900);
+        tap(350,222); run_ms(3500); WAKE_CHECK(WAKE_MODE("idle"));
+        puts("PASS Tap to wake stays awake during night hours");
+
+        swipe(240,70,240,380); run_ms(850); WAKE_CHECK(lv_screen_active() != face);
+        tap(350,434); run_ms(1100); WAKE_CHECK(lv_screen_active() == face && WAKE_MODE("sleep"));
+        swipe(240,70,240,380); run_ms(850); WAKE_CHECK(lv_screen_active() != face);
+        tap(350,434); run_ms(3500); WAKE_CHECK(lv_screen_active() == face && WAKE_MODE("idle"));
+        puts("PASS Tonight starts and ends a night");
+
+        hal_volume_set(10);
+        swipe(380,250,100,250); run_ms(850); WAKE_CHECK(WAKE_MODE("clock"));
+        d.tm_hour=7; d.tm_sec=1; hal_set_time(&d);
+        for (int i=0; i<60 && !WAKE_MODE("alarm"); ++i) run_ms(25);
+        WAKE_CHECK(WAKE_MODE("alarm") && hal_volume_get() >= 60);
+        tap(350,410); run_ms(100);
+        WAKE_CHECK(WAKE_MODE("brief") && hal_volume_get() == 10 && !nx_os_snooze_time());
+        run_ms(5000);
+        WAKE_CHECK(!WAKE_MODE("alarm") && hal_volume_get() == 10);
+        puts("PASS first I'm up tap after a swipe opens the briefing, restores volume and stays dismissed");
+
+        nx_os_ring("Snooze test"); run_ms(80);
+        tap(125,408); run_ms(350);
+        WAKE_CHECK(WAKE_MODE("sleep") && nx_os_snooze_time() && hal_volume_get() == 10);
+        capture_ms += 9 * 60000; run_ms(1300);
+        WAKE_CHECK(WAKE_MODE("alarm"));
+        tap(350,410); run_ms(100);
+        WAKE_CHECK(WAKE_MODE("brief") && !nx_os_snooze_time() && hal_volume_get() == 10);
+        puts("PASS snoozed alarm rings again and accepts I'm up");
+
+        noctis_wake_demo(); run_ms(21100);
+        WAKE_CHECK(WAKE_MODE("alarm"));
+        tap(125,408); run_ms(350);
+        WAKE_CHECK(!WAKE_MODE("alarm") && !WAKE_MODE("brief") && !nx_os_snooze_time() && hal_volume_get() == 10);
+        puts("PASS preview doesn't create a real snooze");
+
+        noctis_alarms_page(); run_ms(800);
+        noctis_alarm_edit_page(0); run_ms(800);
+        lv_obj_t *editor = lv_screen_active();
+        tap(100,440); run_ms(250); tap(240,278); run_ms(450);
+        WAKE_CHECK(lv_screen_active() == editor && noctis_alarm_at(0));
+        tap(100,440); run_ms(250); tap(240,354); run_ms(850);
+        WAKE_CHECK(lv_screen_active() != editor && !noctis_alarm_at(0));
+        puts("PASS alarm deletion requires confirmation and Cancel keeps the alarm");
+#undef WAKE_MODE
+#undef WAKE_CHECK
+        return 0;
+    }
     if (bedside) {
         char file[512];
 #define SCREEN(id) do { run_ms(710); snprintf(file,sizeof file,"%s/%s.bmp",argv[2],id); save_bmp(lv_screen_active(),file); } while (0)
@@ -161,11 +219,10 @@ int main(int argc, char **argv)
         d.tm_hour=15; hal_set_time(&d); run_ms(1500);
         nx_os_force("idle"); VIEW("05_awake","idle");
         nx_os_gesture(NX_G_UP); VIEW("06_controls","controls");
-        uint32_t key=nx_os_controls_key();
-        if (!key || key!=nx_os_controls_key()) return 2;
+        uint8_t bright = nx_os_settings()->bright;
         tap(78,321); run_ms(100);
-        if (key==nx_os_controls_key()) return 3;
-        printf("PASS Controls cache invalidated on brightness change\n");
+        if (nx_os_settings()->bright == bright) return 3;
+        printf("PASS Controls updates brightness\n");
         tap(350,320); run_ms(700);
         snprintf(file,sizeof file,"%s/view_07_settings.bmp",argv[2]); save_bmp(lv_screen_active(),file);
         tap(42,44); run_ms(350);

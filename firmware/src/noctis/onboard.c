@@ -677,7 +677,7 @@ static void show_password(const char *ssid, bool secure)
 }
 
 /* ---------------------------------------------------------------- the first alarm */
-static lv_obj_t *fa_h, *fa_m, *fa_days;
+static lv_obj_t *fa_h, *fa_m, *fa_days, *fa_hint;
 static const char *FA_MAP[] = { "Weekdays", "Every day", "No alarm", "" };
 
 static void finish(void)
@@ -702,7 +702,10 @@ static void first_alarm_next(lv_event_t *e)
     a.days = c == 0 ? 0x3E : NOCTIS_EVERY_DAY;
     a.enabled = c != 2;
     a.label[0] = 0;
-    noctis_alarm_save(0, &a);
+    if (noctis_alarm_save(0, &a) < 0) {
+        lv_label_set_text(fa_hint, "Could not confirm the alarm. Try again.");
+        return;
+    }
     if (calendar_step_wanted()) show_calendar(UI_LEFT);
     else finish();
 }
@@ -715,7 +718,7 @@ static void show_first_alarm(ui_anim_t anim)
     const noctis_alarm_t *a = noctis_alarm_at(0);
     dots(scr, ST_ALARM);
     title(scr, SETUP_TITLE("When should I wake you?", "Your alarm"), 52);
-    wrap(scr, f_small, C_DIM, "I'll light up like a sunrise before it.", 102, false);
+    fa_hint = wrap(scr, f_small, C_DIM, "Your alarm uses sound. Change the tone in Settings.", 102, false);
     ui_time_wheels(scr, 132, 160, a ? a->hour : 7, a ? a->minute : 0, &fa_h, &fa_m);
     int sel = !a || !a->enabled ? 2 : a->days == 0x3E ? 0 : 1;
     if (!a) sel = 0;

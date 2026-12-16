@@ -9,11 +9,9 @@ A NOCTIS can download new software from `https://www.offhours.tech/ota/`, check 
 into its spare half of the flash, and restart into it. If the new software doesn't start properly, the NOCTIS goes back to
 the old one by itself. It never updates while an alarm is near or while it is tracking a night.
 
-You publish an update with one command on your PC (below). Nobody has to touch the NOCTIS.
-
-**Update every NOCTIS on the Wi-Fi from a PC (Angelo's way):** run `tools\ota\update-all.bat`. It finds every NOCTIS on the
-same Wi-Fi as the PC, tells the ones that are behind to update, serves them the image from the PC, and shows progress until each
-is back on the new version. See "Updating from a PC" below. The internet route and the PC route use the same signed release.
+Once the board has been provisioned with the OTA-capable bootloader, slot layout and trusted public key, ordinary app-image
+updates need Wi-Fi, not a cable. Developers can rehearse and verify a release locally without a board or production key.
+The internet route is for owners. The PC/LAN route is a bench tool, not the customer update path.
 
 ## What keeps it safe
 
@@ -57,21 +55,47 @@ need a cable).
    Every NOCTIS must get this one cable flash. From then on it updates itself.
 6. Look at the serial log: it should say `NoctisOta` lines and no "no signing key" warning.
 
+## Rehearse an update without a board
+
+With Python and the existing `cryptography` dependency installed, run:
+
+```shell
+python tools/ota/publish.py --rehearse
+```
+
+That stages a synthetic app image, signs it with an ephemeral key, and checks the resulting files through the same
+release pipeline. To check a real build before asking the signing PC to stage it, add
+`--bin ai/xiaozhi-esp32/build/xiaozhi.bin`. Rehearsal never opens the production signing key, writes to a website
+checkout, contacts a device or produces a file you can deploy.
+
 ## Publishing an update
 
 1. Change the number in `ai/noctis-overlay/board/VERSION` (higher than the last release, like `1.0.1`), copy it to
    `ai/xiaozhi-esp32/main/boards/noctis/VERSION`, and build (`ai\build.bat`).
-2. Test it on a board by cable first.
-3. `python tools/ota/publish.py --bin ai/xiaozhi-esp32/build/xiaozhi.bin --site ..\offhours-website --notes "Smoother sunrise." --rollout 10`
-   It checks the file, reads the version from inside it, signs it and writes `public/ota/noctis.json` and `noctis-1.0.1.bin`.
-4. In the website folder: `git add public/ota`, commit, push. Vercel serves it within a minute. (Use the `build/xiaozhi.bin` app file,
-   not the merged `noctis-firmware.bin`.)
-5. Watch a few boards take it. Then run `publish.py` again with `--rollout 100` (same bin).
-6. Something wrong? Run `publish.py ... --pause` (same bin) to stop everyone, then publish a fixed, higher version.
+2. Rehearse the real app image as above and run the physical acceptance checks on a provisioned test clock before
+   making it available to customers. Use the `build/xiaozhi.bin` app file, not the merged `noctis-firmware.bin`.
+3. On the signing PC, run:
+   ```shell
+   python tools/ota/publish.py --bin ai/xiaozhi-esp32/build/xiaozhi.bin --site ../offhours-website --notes "Smoother sunrise." --rollout 10
+   ```
+   This validates the app and board-compatible manifest, signs the release and verifies the staged files before moving
+   the local announcement into place. The default is 10% of boards. It neither pushes nor deploys.
+4. On that checkout, run `python tools/ota/publish.py --verify ../offhours-website/public/ota` and review the website
+   checkout diff. The verification needs the matching public key, not the private key. Only then commit and publish the
+   site through its normal release process.
+5. Confirm the pilot clocks successfully boot and are marked good, with working alarms and voice. Re-run step 3 with
+   `--rollout 100` and the exact same image only when ready to expand. Reusing a version for different bytes is refused.
+6. Trouble? Stage with `--pause` and the exact same image, then publish the paused announcement. It prevents new
+   website installs; it cannot recall an update a clock has already started. To roll back behavior after launch, rebuild
+   known-good code with a higher version and stage that as a new release. Do not rename an older binary.
 
 Note: use `www.offhours.tech` (the board does not follow the redirect from `offhours.tech`). `publish.py` already does.
 
-## Updating from a PC (all NOCTIS on one Wi-Fi)
+## Updating from a PC (developer builds only)
+
+The production firmware must not enable the LAN update listener. For bench rehearsals, enable
+`NOCTIS_LAN_DEV_UPDATES=1` as a firmware target compile definition on dev builds that include the LAN opt-in change.
+Provisioned customer clocks use the signed internet path instead.
 
 `python tools/ota/update_all.py` (or double-click `tools\ota\update-all.bat`; `--list` only looks). Only Python 3, no packages.
 By default it takes the release the website serves; `--from <folder>` uses `public/ota` on the PC (e.g. before pushing to the site).
@@ -95,7 +119,8 @@ on the network.
 
 ## What the owner sees
 
-The NOCTIS looks for an update by itself about once a day inside the allowed hours, and when the owner asks. The phone shows
+Once the board and bridge support the same update protocol, the owner can check and install from the app. For builds with
+the auto-install opt-in change, automatic installs stay off until the owner enables them. When available, the phone shows
 the version, "Update 1.0.1 is ready" with the one-line notes, and an Install button that says why when it can't ("Not now:
 an alarm rings within 90 minutes."). While it downloads (about 4 MB, a minute or two) Xiaozhi's own "Upgrading" message and progress are shown (how that looks on the NOCTIS screen is not checked yet),
 then it restarts. Nothing in the NOCTIS UI itself has a button yet (see "Open").
@@ -150,6 +175,8 @@ Do these on a board you can reach by cable. None of it has been done.
   the Python side, using Mbed TLS 3.6. Includes a changed field, a wrong key, the empty placeholder key, a flipped bit, broken
   JSON, version ordering, the streamed fingerprint.
 - `publish.py` end to end with a fake image, and its output accepted by the C checker.
+- Dev workflow: `python tools/ota/test/test_publish.py` tests the real CLI against isolated synthetic files and temporary
+  keys, including rehearsal, read-back verification, rollout changes, and rejection of older, changed or tampered images.
 - Compiled with ESP-IDF 6.1 (Mbed TLS 4.1) against the pinned Xiaozhi commit: `noctis_update.cc`, `noctis_ota_verify.c`,
   the patched `ota.cc`, `application.cc`, `mcp_server.cc`, and `noctis_board.cc` (its only errors are the old, unrelated
   `OGG_NOCTIS_*` sound names, which also need `night_transport.inc`, a file that is not in the repo).

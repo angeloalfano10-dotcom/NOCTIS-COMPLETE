@@ -110,15 +110,17 @@ int noctis_alarm_save(int slot, const noctis_alarm_t *a)
     if (slot < 0)
         for (int i = 0; i < NOCTIS_ALARM_MAX && slot < 0; i++)
             if (!alarms[i].used) slot = i;
-    if (slot < 0 || slot >= NOCTIS_ALARM_MAX) return -1;
+    if (slot < 0 || slot >= NOCTIS_ALARM_MAX) return NOCTIS_ALARM_NO_SLOT;
+    alarm_book_t next = book;
+    next.rows[slot] = *a;
+    noctis_alarm_t *draft = &next.rows[slot];
+    draft->used = 1;
+    draft->label[sizeof draft->label - 1] = 0;
+    int s = draft->sunrise_min;
+    draft->sunrise_min = s <= 0 ? 0 : s <= 5 ? 5 : s <= 10 ? 10 : 20;
+    if (!alarm_replace(&next)) return NOCTIS_ALARM_UNCONFIRMED;
     clear_skip(slot);
-    alarms[slot] = *a;
-    alarms[slot].used = 1;
-    alarms[slot].label[sizeof alarms[slot].label - 1] = 0;
-    int s = alarms[slot].sunrise_min;
-    alarms[slot].sunrise_min = s <= 0 ? 0 : s <= 5 ? 5 : s <= 10 ? 10 : 20;
     early[slot] = 0;
-    save_all();
     return slot;
 }
 
@@ -778,7 +780,11 @@ static void nap_start(lv_event_t *e)
             return;
         }
     }
-    if (noctis_alarm_save(-1, &a) < 0) { lv_label_set_text(nap_note, "All eight slots are full"); return; }
+    int slot = noctis_alarm_save(-1, &a);
+    if (slot < 0) {
+        lv_label_set_text(nap_note, slot == NOCTIS_ALARM_NO_SLOT ? "All eight slots are full" : "Could not confirm the nap");
+        return;
+    }
     show_list(UI_RIGHT);
 }
 

@@ -16,7 +16,7 @@ const lv_font_t *nx_font(int weight, int px);        /* TinyTTF, cached, from th
 lv_color_t nx_mix(lv_color_t a, lv_color_t b, float t);
 
 /* icons drawn from primitives so we don't depend on an icon font */
-typedef enum { NX_IC_ALARM, NX_IC_BED, NX_IC_MOON, NX_IC_BELL, NX_IC_OFF, NX_IC_CHECK, NX_IC_SUN, NX_IC_CAL, NX_IC_HOME, NX_IC_DOTS, NX_IC_SPEAKER } nx_icon_kind;
+typedef enum { NX_IC_ALARM, NX_IC_BED, NX_IC_MOON, NX_IC_BELL, NX_IC_OFF, NX_IC_CHECK, NX_IC_SUN, NX_IC_CAL, NX_IC_HOME, NX_IC_DOTS, NX_IC_SPEAKER, NX_IC_WIFI } nx_icon_kind;
 typedef struct { lv_obj_t *root; lv_obj_t *part[10]; lv_point_precise_t pts[8][6]; int n; nx_icon_kind kind; int size; } nx_icon;
 void nx_icon_create(nx_icon *ic, lv_obj_t *parent, nx_icon_kind k, int size);
 void nx_icon_set_kind(nx_icon *ic, nx_icon_kind k);

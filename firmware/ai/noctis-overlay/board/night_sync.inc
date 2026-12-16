@@ -2,6 +2,7 @@
 #include <mbedtls/base64.h>
 #include <esp_random.h>
 #include <cmath>
+#include "noctis_night_meter.h"
 
 namespace bedside {
 #if __has_include("../../../../../server/private-sync/sync.h")
@@ -12,7 +13,7 @@ static constexpr uint8_t secret[32] = {};
 #endif
 
 // Audio task publishes only a peak. No samples, allocations, locks or network calls here.
-static std::atomic<int> peak{0};
+static std::atomic<int> peak{-1};
 static std::atomic<bool> tracking{false};
 static void sample(int value) {
     if (!tracking.load()) return;
@@ -29,37 +30,57 @@ static std::string encode(const uint8_t* bytes, size_t n) {
 }
 
 struct Night {
-    uint8_t slices[1920]; // 16 h. Upper nibble = mean level in 2 dB steps, lower = bursts.
+    uint8_t slices[noctis_night::kSlices]; // Upper nibble = relative level in 2 dB steps, lower = bursts.
     int start, wake, count, sum, samples, bursts, previous;
-    int64_t began;
+    int64_t began, last_second;
     float floor;
-    bool loud;
+    bool floor_ready, loud;
 
     void tick(time_t now) {
         if (!tracking) return;
+        int64_t elapsed = esp_timer_get_time() - began;
+        int completed = noctis_night::completed_slices(elapsed);
         int value = peak.exchange(-1);
-        if (value >= 0) {
-            float db = 20.f * log10f(1.f + value);
-            if (!samples && !count) floor = db;
-            floor += (db - floor) * (db < floor ? .25f : .012f);
-            int above = std::max(0, int(db - floor));
-            if (!loud && above >= 10) bursts++;
-            loud = above >= 6;
-            sum += above;
-            samples++;
+        if (completed > count) {
+            // Finish the elapsed bucket before consuming fresh audio. If tasks
+            // stalled, explicitly insert missing slices rather than stretching
+            // current activity back in time or setting off a late smart wake.
+            uint8_t done = noctis_night::pack(samples, sum, bursts);
+            bool contiguous = completed == count + 1;
+            slices[count++] = done;
+            if (contiguous && !wake && done != noctis_night::kMissing &&
+                bursts + previous >= 2 && alarm_early(nullptr, now))
+                wake = start + count * noctis_night::kSliceSeconds;
+            previous = contiguous && done != noctis_night::kMissing ? bursts : 0;
+            bursts = samples = sum = 0;
+            if (!contiguous || done == noctis_night::kMissing) loud = false;
+            while (count < completed) slices[count++] = noctis_night::kMissing;
+            if (count == noctis_night::kSlices) { tracking = false; return; }
+            // Do not assign a maximum accumulated over two or more buckets to
+            // the newly opened one. Collect fresh samples on the next tick.
+            if (!contiguous) return;
         }
-        if (esp_timer_get_time() - began < (count + 1) * 30000000LL) return;
-        // Reserve FF for missing coverage, never score a missing slice as deep sleep.
-        slices[count++] = samples < 15 ? 255 : (std::min(15, (sum / samples + 1) / 2) << 4) |
-                                               std::min(14, bursts);
-        if (!wake && samples >= 15 && bursts + previous >= 2 && alarm_early(nullptr, now))
-            wake = start + count * 30;
-        previous = samples >= 15 ? bursts : 0;
-        bursts = samples = sum = 0;
-        if (count == 1920) tracking = false;
+        if (value < 0 || !noctis_night::new_second(elapsed, last_second)) return;
+        float db = 20.f * log10f(1.f + value);
+        if (!floor_ready) { floor = db; floor_ready = true; }
+        floor += (db - floor) * (db < floor ? .25f : .012f);
+        int above = std::max(0, int(db - floor));
+        if (!loud && above >= 10) bursts++;
+        loud = above >= 6;
+        sum += above;
+        samples++;
     }
 };
 static Night* night;
+
+static bool room_summary(time_t now, int* observed, int* total, int* quiet) {
+    if (!night || tracking || night->count < 4) return false;
+    *total = night->count * noctis_night::kSliceSeconds;
+    time_t ended = night->start + *total;
+    if (now < ended || now - ended > 6 * 3600) return false;
+    noctis_night::room_summary(night->slices, night->count, *observed, *quiet);
+    return true;
+}
 
 // All starts use board wall time. The bridge converts the session identifier
 // to UTC for the app, even when the owner started offline.
@@ -72,6 +93,7 @@ static bool session(bool on) {
     memset(night,0,sizeof *night);
     night->start = time(nullptr);
     night->began = esp_timer_get_time();
+    night->last_second = -1;
     peak = -1;
     tracking = true;
     return true;
@@ -168,7 +190,7 @@ static void snapshot(cJSON* out, time_t now) {
         if (skip == i || book->rang[i] > now)
             cJSON_AddNumberToObject(r,"omit",skip == i ? skipped : book->rang[i]);
     }
-    noctis_update_snapshot(out);   // "fw": the version, and an update if there is one (docs/OTA.md)
+    noctis_update_snapshot(out);
 }
 
 // One outstanding exchange. Network worker owns both trees except during the LVGL handoff.
@@ -177,7 +199,7 @@ static cJSON* result;
 static int64_t last_seq;
 static void tick(time_t now, bool editable) {
     if (night) night->tick(now);
-    noctis_update_tick(now, editable, tracking.load());   // when an over-the-air update may run (docs/OTA.md)
+    noctis_update_tick(now, editable, tracking.load());
     auto req = pending.load();
     if (!req) return;
     auto out = result = cJSON_CreateObject();
@@ -201,12 +223,20 @@ static void tick(time_t now, bool editable) {
             if (!editable || !replace(req,now))
                 cJSON_AddStringToObject(out,"error","Return NOCTIS to its face and refresh alarms before saving.");
             else snapshot(out,now);
-        } else if (!strcmp(op,"fwcheck") || !strcmp(op,"fwinstall") || !strcmp(op,"fwauto")) {
+        } else if (!strcmp(op,"fwcheck") || !strcmp(op,"fwinstall") || !strcmp(op,"fwcancel") || !strcmp(op,"fwauto")) {
             // over-the-air updates (docs/OTA.md): look for one, install the one the phone saw, switch automatic on/off
             char why[100] = "";
             bool ok = true;
-            if (!strcmp(op,"fwauto")) noctis_update_set_auto(num(req,"on") == 1 || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"on")));
-            else ok = noctis_update_request(op + 2, str(req,"v"), why, sizeof why);
+            if (!strcmp(op,"fwauto")) {
+                const cJSON* on = cJSON_GetObjectItemCaseSensitive(req,"on");
+                if (!cJSON_IsBool(on) && num(req,"on") != 0 && num(req,"on") != 1) {
+                    ok = false;
+                    snprintf(why, sizeof why, "Select whether automatic updates should be on or off.");
+                } else {
+                    ok = noctis_update_set_auto(num(req,"on") == 1 || cJSON_IsTrue(on));
+                    if (!ok) snprintf(why, sizeof why, "Could not save your preference. Try again.");
+                }
+            } else ok = noctis_update_request(op + 2, str(req,"v"), why, sizeof why);
             if (!ok) cJSON_AddStringToObject(out,"error",why);
             else snapshot(out,now);
         } else if (!strcmp(op,"wake")) {

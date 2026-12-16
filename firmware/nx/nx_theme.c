@@ -90,6 +90,12 @@ void nx_icon_set_kind(nx_icon *ic, nx_icon_kind k) {
     case NX_IC_HOME: { lv_obj_t *l = L(); float p[] = {3.5f, 11, 12, 4, 20.5f, 11}; stroke(ic, 0, l, p, 3, s, 2);
       lv_obj_t *b = P(); rect(b, 6, 9.5f, 12, 10.5f, 2, s); lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(b, 2, 0); lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0); break; }
     case NX_IC_DOTS: for (int i = 0; i < 3; i++) { lv_obj_t *a = P(); circ(a, 5 + 7 * i, 12, 2.2f, s, false, 0); } break;
+    case NX_IC_WIFI: {
+      static const float arcs[][10] = {{2,8, 7,5.5f, 12,5, 17,5.5f, 22,8},
+                                       {5,12, 8,10.5f, 12,10, 16,10.5f, 19,12},
+                                       {8,16, 10,15, 12,14.7f, 14,15, 16,16}};
+      for (int i = 0; i < 3; ++i) { lv_obj_t *l = L(); stroke(ic, i, l, arcs[i], 5, s, 2); }
+      lv_obj_t *dot = P(); circ(dot, 12, 19.5f, 1.5f, s, false, 0); break; }
     case NX_IC_SPEAKER: { lv_obj_t *a = P(); rect(a, 3, 9, 5.5f, 6, 1.2f, s);                      /* NOCTIS merge: volume */
       lv_obj_t *c = L(); float cp[] = {8, 9.5f, 12.5f, 5.5f, 12.5f, 18.5f, 8, 14.5f}; stroke(ic, 0, c, cp, 4, s, 2.2f);
       lv_obj_t *w1 = L(); float p1[] = {16, 9, 17.3f, 12, 16, 15}; stroke(ic, 1, w1, p1, 3, s, 2);

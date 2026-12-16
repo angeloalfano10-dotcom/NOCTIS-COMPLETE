@@ -67,11 +67,16 @@ int noctis_tone(int slot) {
 #ifdef ESP_PLATFORM
 extern bool bedside_active(void);
 extern bool bedside_session(bool on);
+extern bool bedside_room_summary(int *observed, int *total, int *quiet);
 #else
 static bool sim_night;
 static bool bedside_active(void) { return sim_night; }
 static bool bedside_session(bool on) { sim_night = on; return true; }
+static bool bedside_room_summary(int *observed, int *total, int *quiet) {
+  (void)observed; (void)total; (void)quiet; return false;
+}
 #endif
+static bool night_start(void) { return bedside_session(true); }
 static void night_end(void) { if (bedside_active()) bedside_session(false); }
 static bool demo;
 static bool is_demo(void) { return demo; }
@@ -577,16 +582,27 @@ static const char *alarm_label(void) {
   return b;
 }
 
-static void alarm_switch(bool on) {
-  time_t when; int slot;
-  if (!on && noctis_alarm_next(now_s(), &when, &slot)) {
-    noctis_alarm_t a = *noctis_alarm_at(slot); a.enabled = 0; noctis_alarm_save(slot, &a); s_switched = slot;
+static bool alarm_switch(bool on) {
+  time_t now = now_s(), when;
+  int slot;
+  bool saved = false;
+  if (!on && noctis_alarm_next(now, &when, &slot)) {
+    noctis_alarm_t a = *noctis_alarm_at(slot);
+    a.enabled = 0;
+    saved = noctis_alarm_save(slot, &a) >= 0;
+    if (saved) s_switched = slot;
   } else if (on) {
     int pick = s_switched >= 0 && noctis_alarm_at(s_switched) ? s_switched : -1;
-    for (int i = 0; pick < 0 && i < NOCTIS_ALARM_MAX; i++) if (noctis_alarm_at(i) && !noctis_alarm_at(i)->enabled) pick = i;
-    if (pick >= 0) { noctis_alarm_t a = *noctis_alarm_at(pick); a.enabled = 1; noctis_alarm_save(pick, &a); }
+    for (int i = 0; pick < 0 && i < NOCTIS_ALARM_MAX; i++)
+      if (noctis_alarm_at(i) && !noctis_alarm_at(i)->enabled) pick = i;
+    if (pick >= 0) {
+      noctis_alarm_t a = *noctis_alarm_at(pick);
+      a.enabled = 1;
+      saved = noctis_alarm_save(pick, &a) >= 0;
+    }
   }
-  mirror_next(now_s());
+  mirror_next(now);
+  return saved;
 }
 
 /* nx_os shows the next alarm from its settings: keep them in step with the alarm list */
@@ -865,13 +881,20 @@ static void alarm_engine(lv_timer_t *t) {
     refresh_tonight();
   }
   static int tidy; if (++tidy >= 60) { tidy = 0; noctis_alarm_tidy(now); }   /* once a minute */
-  /* NX pauses while a settings page covers it. A snooze still has to ring. */
-  if (lv_screen_active() != s_nx_scr && nx_os_snooze_due(now)) {
-    s_onboarding = false; s_from_more = false;
-    nx_show();
-    if (nx_os_snooze_due(now)) nx_os_ring(s_label);
-  }
   int secs = 0, slot = noctis_alarm_poll(now, &secs);
+  /* The platform owns snooze in every screen, including Settings where NX is
+     paused. A separately scheduled alarm due now takes priority. */
+  if ((slot < 0 || secs > 0) && nx_os_snooze_due()) {
+    preview_stop(NULL);
+    preview_sunrise = false;
+    if (s_alarm_tmr) alarm_sound(false, false);
+    demo = false;
+    s_onboarding = false; s_from_more = false;
+    if (lv_screen_active() != s_nx_scr) nx_show();
+    nx_os_ring(s_label);
+    mirror_next(now);
+    return;
+  }
   if (slot >= 0) {
     preview_sunrise = false;
     const noctis_alarm_t *a = noctis_alarm_at(slot);
@@ -944,7 +967,7 @@ void noctis_start(void) {
               .voice_cancel = voice_cancel, .settings_save = save, .wifi_scan = wifi_scan, .wifi_connect = wifi_connect,
               .wifi_closed = wifi_closed, .sheet_slide = nx_display_sheet, .page_slide = nx_display_page,
               .open_tonight = open_tonight, .night_display = night_display,
-              .night_end = night_end, .previewing = is_demo, .next_status = next_status, .boot_complete = boot_complete, .snooze_minutes = snooze_minutes, .external_alarms = true, .alarm_label = alarm_label, .open_alarms = open_alarms,
+              .night_start = night_start, .room_summary = bedside_room_summary, .night_end = night_end, .previewing = is_demo, .next_status = next_status, .boot_complete = boot_complete, .snooze_minutes = snooze_minutes, .external_alarms = true, .alarm_label = alarm_label, .open_alarms = open_alarms,
               .alarm_switch = alarm_switch, .open_more = open_more, .wake_min = wake_min,
               .volume_get = hal_volume_get, .volume_set = volume_set, .brief_hint = noctis_feeds_kick,
               .hello_done = hello_done};
@@ -975,6 +998,8 @@ void noctis_view_other(void) { page_open(); s_sticky = true; }   /* a page the a
 void noctis_wake_demo(void) {   /* 20 s of sunrise, then the alarm */
   if (lv_screen_active() != s_nx_scr) nx_show();
   nx_os_force("sleep");
+  /* Do not let a preview reset the current snooze or replace its sound. */
+  if (nx_os_snooze_time()) { nx_os_toast("Finish snoozing before previewing", 0); return; }
   s_label[0] = 0; s_ring_slot = -1; preview_sunrise = true; demo_start = lv_tick_get();
 }
 

@@ -10,9 +10,10 @@ import re
 import struct
 from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
 
 FORMAT = 1
 BOARD = "noctis-esp32s3"
@@ -34,6 +35,20 @@ def sign(private_key, m: dict) -> str:
     der = private_key.sign(message(m), ec.ECDSA(hashes.SHA256()))
     r, s = decode_dss_signature(der)
     return base64.b64encode(r.to_bytes(32, "big") + s.to_bytes(32, "big")).decode()
+
+
+def verify_signature(public: bytes, m: dict) -> bool:
+    """Check the P-256 manifest signature independently using only the board's public key."""
+    try:
+        raw = base64.b64decode(m["signature"], validate=True)
+        if len(raw) != 64:
+            return False
+        sig = encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
+        key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), public)
+        key.verify(sig, message(m), ec.ECDSA(hashes.SHA256()))
+        return True
+    except (InvalidSignature, KeyError, TypeError, ValueError):
+        return False
 
 
 def load_private_key(path: Path = PRIVATE_KEY):
@@ -61,7 +76,11 @@ def header_public_key(path: Path = KEY_HEADER) -> bytes:
 
 def read_image(path: Path) -> dict:
     """Checks that a file is a NOCTIS app image and reads its version and name. Raises ValueError otherwise."""
-    data = path.read_bytes()
+    return inspect_image(path.read_bytes())
+
+
+def inspect_image(data: bytes) -> dict:
+    """Inspect the exact bytes that will be staged, without rereading a mutable build file."""
     if len(data) < 288 or data[0] != 0xE9:
         raise ValueError("not an ESP32 app image (this must be the app file, e.g. build/xiaozhi.bin, not the merged flash file)")
     chip = struct.unpack_from("<H", data, 12)[0]

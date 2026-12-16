@@ -22,9 +22,9 @@ typedef enum { NOCTIS_UPDATE_AUTO = 0, NOCTIS_UPDATE_CHECK = 1, NOCTIS_UPDATE_IN
 
 void noctis_update_init(void);   // once at start-up, after NVS and the clock chip: rollback bookkeeping + health watch
 void noctis_update_tick(time_t now, bool face_idle, bool tracking);   // LVGL timer, about once a second
-// The owner asked (phone or device): "check" or "install". Returns false and a short reason if it can't be done now.
+// The owner asked (phone or device): "check", version-pinned "install", or "cancel". Returns false and a reason if it could not be saved.
 bool noctis_update_request(const char* op, const char* version, char* why, size_t why_len);
-void noctis_update_set_auto(bool on);
+bool noctis_update_set_auto(bool on);
 void noctis_update_snapshot(cJSON* out);     // adds "fw": {...} for the phone
 const char* noctis_update_version(void);     // the running firmware's version, e.g. "1.0.0"
 

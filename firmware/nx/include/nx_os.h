@@ -28,12 +28,21 @@ typedef struct {
   bool external_alarms;                                       /* the platform rings alarms (nx_os_ring); cfg.alarm_* just shows the next one */
   const char *(*alarm_label)(void);                           /* the Controls alarm tile's caption, e.g. "Next alarm · Wed" */
   void (*open_alarms)(void);                                  /* tap on the alarm tile: the platform's alarm list */
-  void (*alarm_switch)(bool on);                              /* the alarm tile's switch */
+  bool (*alarm_switch)(bool on);                              /* the alarm tile's switch */
   void (*open_more)(void);                                    /* the "More" tile next to Wi-Fi */
   int (*volume_get)(void);                                    /* a volume slider next to brightness (0..100) */
   void (*volume_set)(int v);
-  int (*wake_min)(void);
-  void (*hello_done)(void);                                   /* first start: "Let's begin" was tapped (the platform runs the setup) */                                      /* morning wake-up (minutes) for night/evening; cfg.alarm_* can be any alarm */
+  int (*wake_min)(void);                                     /* morning wake-up, minutes after midnight */
+  void (*hello_done)(void);                                  /* first start: "Let's begin" */
+  void (*open_tonight)(void);                                /* face: swipe down */
+  int (*night_display)(void);                                /* 0 eyes, 1 dim clock, 2 dark */
+  bool (*night_start)(void);                                /* begin room monitoring; false if not ready */
+  bool (*room_summary)(int *observed, int *total, int *quiet); /* recent completed night, in seconds */
+  void (*night_end)(void);                                   /* end a tracked night after a real alarm */
+  bool (*previewing)(void);                                  /* a demo is not a scheduled alarm */
+  void (*next_status)(char *buf, size_t size);                /* render a platform alarm's upcoming date/time */
+  bool (*boot_complete)(void);                               /* true if the platform chose the first screen */
+  int (*snooze_minutes)(void);                               /* 5, 9 or 15; missing/invalid defaults to 9 */
 } nx_hal;
 
 void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code /* NULL: skip first-setup screen */);
@@ -75,6 +84,8 @@ const char *nx_os_mode_name(void);
 
 /* NOCTIS merge: driven by the platform when hal.external_alarms is set */
 void nx_os_ring(const char *label);                     /* ring now (label shown above the time; NULL/"" = "Alarm") */
+time_t nx_os_snooze_time(void);                         /* projected wall time, 0 if not snoozing */
+bool nx_os_snooze_due(void);                            /* elapsed countdown, not wall clock */
 void nx_os_dawn(float p);                               /* sunrise before an alarm: 0..1 brightens the dawn glow and the backlight */
 void nx_os_pause(bool paused);                          /* another LVGL screen is showing: stop frames, timeouts and slides */
 void nx_os_hello(void);                                 /* first start: NOCTIS wakes up, looks around, introduces itself, "Let's begin" */

@@ -5,6 +5,7 @@
 #include "noctis_update.h"
 #include "noctis_ota_verify.h"
 #include "noctis_ota_key.h"
+#include "noctis_ota_queue.h"
 
 #include "application.h"
 #include "board.h"
@@ -28,6 +29,7 @@
 extern "C" {
 #include "hal.h"
 #include "noctis.h"
+#include "nx_os.h"
 }
 
 #define TAG "NoctisOta"
@@ -52,6 +54,14 @@ constexpr long kAutoLeadSeconds = 3 * 3600;        //  ... and none by itself wi
 constexpr long kHardLeadSeconds = 30 * 60;         // an alarm this close stops a download that is under way
 constexpr int kAutoFromHour = 10, kAutoToHour = 18;   // automatic updates only in the daytime, when somebody is around
 constexpr int kMaxTries = 3;
+constexpr time_t kQueueRetrySeconds = 15 * 60;
+// Local push intentionally stays off on customer firmware. Internet OTA
+// uses the signed release; a developer may opt into LAN on dev builds.
+#if defined(NOCTIS_LAN_DEV_UPDATES) && NOCTIS_LAN_DEV_UPDATES
+constexpr bool kLanDevUpdates = true;
+#else
+constexpr bool kLanDevUpdates = false;
+#endif
 
 enum Phase { P_IDLE, P_CHECKING, P_AVAILABLE, P_INSTALLING, P_UPTODATE };
 
@@ -71,9 +81,13 @@ struct State {
     char why[72] = "";        // why an install can't start right now
     time_t checked = 0;
     int progress = 0;
-    bool auto_on = true;
+    bool auto_on = false;
     bool pending_verify = false;
     char requested[NOCTIS_OTA_VER_LEN] = "";
+    char verified[NOCTIS_OTA_VER_LEN] = "";
+    char rolled_back[NOCTIS_OTA_VER_LEN] = "";
+    noctis_ota_queue::Plan queue{};
+    bool try_immediately = false;
 } S;
 
 std::atomic<int> g_request{-1};          // noctis_update_mode_t asked for by the owner, -1 = none
@@ -83,6 +97,10 @@ std::atomic<bool> g_abort{false};
 std::atomic<bool> g_gate_user{false};    // an install the owner asked for may start now
 std::atomic<bool> g_gate_auto{false};    // an automatic install may start now
 std::atomic<time_t> g_next_auto{0};
+std::atomic<time_t> g_next_queue{0};
+std::atomic<bool> g_gate_unattended{false};
+std::atomic<bool> g_queue_run{false};
+std::atomic<bool> g_queue_immediate{false};
 std::atomic<bool> g_lan{false};          // the PC pushed a signed update: S.m already holds it, verified, with a LAN url
 esp_timer_handle_t g_rollback_timer = nullptr;
 
@@ -93,17 +111,41 @@ bool key_set() { return noctis_ota_key_is_set(NOCTIS_OTA_PUBLIC_KEY); }
 // ---- settings (NVS through the board's settings store) ----
 void save_tries() { hal_settings_save("ota_try", &S.tries, sizeof S.tries); }
 
+// Called under S.mu once initialized. Never acknowledge a queued request
+// until storage confirms it: otherwise closing the app could drop it.
+bool save_queue(const noctis_ota_queue::Plan& p) {
+    noctis_ota_queue::Plan check{};
+    hal_settings_save("ota_pending", &p, sizeof p);
+    if (!hal_settings_load("ota_pending", &check, sizeof check) ||
+        memcmp(&check, &p, sizeof p) != 0) return false;
+    S.queue = p;
+    return true;
+}
+
+void block_release(const char* version) {
+    if (!S.bad[0] || noctis_ota_version_cmp(version, S.bad) > 0) {
+        snprintf(S.bad, sizeof S.bad, "%s", version);
+        hal_settings_save("ota_bad", S.bad, sizeof S.bad);
+    }
+}
+
 void rollback_now(void*) {
     ESP_LOGE(TAG, "the new firmware was not marked good in time: going back to the old one");
     esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
 void mark_valid() {
-    if (g_rollback_timer) { esp_timer_stop(g_rollback_timer); esp_timer_delete(g_rollback_timer); g_rollback_timer = nullptr; }
     esp_err_t e = esp_ota_mark_app_valid_cancel_rollback();
-    ESP_LOGI(TAG, "firmware %s marked good (%s)", S.current, esp_err_to_name(e));
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "firmware %s is still on trial (%s)", S.current, esp_err_to_name(e));
+        return;                     // keep the rollback watchdog armed
+    }
+    if (g_rollback_timer) { esp_timer_stop(g_rollback_timer); esp_timer_delete(g_rollback_timer); g_rollback_timer = nullptr; }
+    ESP_LOGI(TAG, "firmware %s marked good", S.current);
     std::lock_guard<std::mutex> l(S.mu);
     S.pending_verify = false;
+    snprintf(S.verified, sizeof S.verified, "%s", S.current);
+    S.rolled_back[0] = 0;
     memset(&S.tries, 0, sizeof S.tries);
     save_tries();
     snprintf(S.last, sizeof S.last, "Updated to %s", S.current);
@@ -134,24 +176,36 @@ extern "C" const char* noctis_update_version(void) { return S.current; }
 
 extern "C" void noctis_update_init(void) {
     snprintf(S.current, sizeof S.current, "%s", esp_app_get_description()->version);
-    uint8_t on = 1;
+    uint8_t on = 0;
     if (hal_settings_load("ota_auto", &on, 1)) S.auto_on = on != 0;
     hal_settings_load("ota_bad", S.bad, sizeof S.bad);
     S.bad[sizeof S.bad - 1] = 0;
     hal_settings_load("ota_try", &S.tries, sizeof S.tries);
     S.tries.version[sizeof S.tries.version - 1] = 0;
+    noctis_ota_queue::Plan p{};
+    if (hal_settings_load("ota_pending", &p, sizeof p) && noctis_ota_queue::valid(p) &&
+        noctis_ota_version_cmp(p.version, S.current) > 0 &&
+        (!S.bad[0] || noctis_ota_version_cmp(p.version, S.bad) > 0))
+        S.queue = p;
     if (!key_set()) ESP_LOGW(TAG, "no signing key in this firmware: over-the-air updates are OFF (tools/ota/make_keys.py)");
 
     const esp_partition_t* running = esp_ota_get_running_partition();
     esp_ota_img_states_t st;
-    if (running && esp_ota_get_state_partition(running, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
+    bool has_state = running && esp_ota_get_state_partition(running, &st) == ESP_OK;
+    if (has_state && st == ESP_OTA_IMG_VALID)
+        snprintf(S.verified, sizeof S.verified, "%s", S.current);
+    if (has_state && st == ESP_OTA_IMG_PENDING_VERIFY) {
         // First start of a freshly installed image. Good after kHealthySeconds of the UI running; thrown out after
         // kRollbackAfterUs if it never gets there (stuck UI). A reset before then makes the bootloader go back by itself.
         S.pending_verify = true;
         esp_timer_create_args_t a = {};
         a.callback = rollback_now;
         a.name = "noctis_rollback";
-        if (esp_timer_create(&a, &g_rollback_timer) == ESP_OK) esp_timer_start_once(g_rollback_timer, kRollbackAfterUs);
+        if (esp_timer_create(&a, &g_rollback_timer) != ESP_OK ||
+            esp_timer_start_once(g_rollback_timer, kRollbackAfterUs) != ESP_OK) {
+            rollback_now(nullptr);   // no trial is allowed without a recovery timer
+            return;
+        }
         ESP_LOGI(TAG, "new firmware %s on trial", S.current);
         return;
     }
@@ -161,9 +215,10 @@ extern "C" void noctis_update_init(void) {
     if (bad && esp_ota_get_partition_description(bad, &d) == ESP_OK) {
         d.version[sizeof d.version - 1] = 0;
         if (strcmp(d.version, S.current) != 0 && noctis_ota_version_cmp(d.version, S.current) > 0) {
-            if (noctis_ota_version_cmp(d.version, S.bad) > 0 || !S.bad[0]) {
-                snprintf(S.bad, sizeof S.bad, "%s", d.version);
-                hal_settings_save("ota_bad", S.bad, sizeof S.bad);
+            block_release(d.version);
+            snprintf(S.rolled_back, sizeof S.rolled_back, "%s", d.version);
+            if (noctis_ota_queue::same_version(S.queue, d.version)) {
+                if (!save_queue({})) S.queue = {};     // don't retry a bad release even if storage is down
             }
             snprintf(S.last, sizeof S.last, "Update %s didn't work, NOCTIS went back to %s", d.version, S.current);
             ESP_LOGW(TAG, "%s", S.last);
@@ -205,6 +260,7 @@ static bool lan_update(const sockaddr_in& from, char* msg, int len, char* refusa
     auto no = [&](const char* s) { snprintf(refusal, refusal_len, "%s", s); return false; };
     if (!key_set()) return no("updates are off on this NOCTIS");
     if (g_busy || g_scheduled) return no("busy with an update");
+    if (noctis_ota_queue::pending(S.queue)) return no("cancel the scheduled app update first");
     char* nl = static_cast<char*>(memchr(msg, '\n', len));
     if (!nl) return no("malformed");
     *nl = 0;
@@ -299,7 +355,8 @@ static void schedule_round(noctis_update_mode_t mode) {
 extern "C" void noctis_update_tick(time_t now, bool face_idle, bool tracking) {
     static int ticks = 0, idle_s = 0;
     ticks++;
-    if (S.pending_verify && ticks >= kHealthySeconds) mark_valid();    // the UI timer has been running all this time
+    if (S.pending_verify && ticks >= kHealthySeconds && ticks % 15 == 0)
+        mark_valid();   // keep retrying if the bootloader couldn't confirm the slot
     if (!key_set()) return;
 
     bool assistant_idle = Application::GetInstance().GetDeviceState() == kDeviceStateIdle;
@@ -310,8 +367,12 @@ extern "C" void noctis_update_tick(time_t now, bool face_idle, bool tracking) {
     bool hard = false;
     long left = -1;
     time_t when = 0;
-    if (now < kClockOk) why = "NOCTIS's clock isn't set";
+    if (S.pending_verify) why = "the clock is checking the new software";
     else if (tracking) { why = "NOCTIS is tracking tonight's sleep"; hard = true; }
+    else if (nx_os_snooze_time() || !strcmp(nx_os_mode_name(), "alarm")) {
+        why = "an alarm is ringing or snoozed"; hard = true;
+    }
+    else if (now < kClockOk) { why = "NOCTIS's clock isn't set"; hard = true; }
     else if (noctis_alarm_next(now, &when, nullptr)) {
         left = static_cast<long>(when - now);
         if (left < kHardLeadSeconds) { why = "an alarm is about to ring"; hard = true; }
@@ -325,23 +386,49 @@ extern "C" void noctis_update_tick(time_t now, bool face_idle, bool tracking) {
         localtime_r(&now, &lt);
         window = lt.tm_hour >= kAutoFromHour && lt.tm_hour < kAutoToHour;
     }
-    bool auto_ok = user_ok && S.auto_on && window && idle_s >= kIdleBeforeAuto && (left < 0 || left >= kAutoLeadSeconds);
+    bool unattended_ok = user_ok && window && idle_s >= kIdleBeforeAuto && (left < 0 || left >= kAutoLeadSeconds);
+    bool auto_ok = unattended_ok && S.auto_on;
     g_gate_user = user_ok;
     g_gate_auto = auto_ok;
+    g_gate_unattended = unattended_ok;
     {
         std::lock_guard<std::mutex> l(S.mu);
         snprintf(S.why, sizeof S.why, "%s", why ? why : "");
     }
-    lan_poll();                                                        // the update tool on the PC (after the gates are known)
-    if (g_busy && hard) g_abort = true;                                // an alarm or the night began mid-download
+    if (kLanDevUpdates) lan_poll();   // dev builds, after the gates are known
+    if (g_busy && hard) g_abort = true;
 
     if (g_busy || g_scheduled) return;
     int req = g_request.exchange(-1);
-    if (req == NOCTIS_UPDATE_CHECK) { schedule_round(NOCTIS_UPDATE_CHECK); return; }
-    if (req == NOCTIS_UPDATE_INSTALL) { if (user_ok) schedule_round(NOCTIS_UPDATE_INSTALL); return; }
-    if (auto_ok && now >= g_next_auto.load()) {
-        g_next_auto = now + 6 * 3600;                                  // round_end moves this to 24 h after a good check
-        schedule_round(NOCTIS_UPDATE_AUTO);
+    if (req == NOCTIS_UPDATE_CHECK && user_ok) { schedule_round(NOCTIS_UPDATE_CHECK); return; }
+    if (req == NOCTIS_UPDATE_CHECK && !user_ok) g_request = req; // defer instead of disrupting sleep/alarms
+    if (req == NOCTIS_UPDATE_INSTALL && g_lan) {
+        if (user_ok) schedule_round(NOCTIS_UPDATE_INSTALL);
+        else g_lan = false;   // the local sender can retry once it is safe
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> l(S.mu);
+        if (noctis_ota_queue::pending(S.queue)) {
+            if (noctis_ota_queue::may_start(S.queue, now, g_next_queue.load(),
+                                           user_ok, unattended_ok, S.try_immediately)) {
+                g_queue_run = true;
+                g_queue_immediate = S.try_immediately;
+                S.try_immediately = false;
+                g_next_queue = now + kQueueRetrySeconds;
+            } else {
+                // A missed immediate slot becomes an unattended daytime update.
+                if (!user_ok) S.try_immediately = false;
+                return;
+            }
+        }
+    }
+    if (g_queue_run) { schedule_round(NOCTIS_UPDATE_INSTALL); return; }
+    // Discover releases in the background even if the owner chose manual
+    // installation. Only opt-in lets a background round actually install.
+    if (unattended_ok && now >= g_next_auto.load()) {
+        g_next_auto = now + 6 * 3600;          // fetch backs off appropriately
+        schedule_round(auto_ok ? NOCTIS_UPDATE_AUTO : NOCTIS_UPDATE_CHECK);
     }
 }
 
@@ -349,28 +436,40 @@ extern "C" void noctis_update_tick(time_t now, bool face_idle, bool tracking) {
 extern "C" bool noctis_update_request(const char* op, const char* version, char* why, size_t n) {
     auto fail = [&](const char* s) { if (why && n) snprintf(why, n, "%s", s); return false; };
     if (!key_set()) return fail("Updates aren't set up on this NOCTIS yet.");
-    if (g_busy || g_scheduled) return fail("NOCTIS is busy with an update.");
+    std::lock_guard<std::mutex> l(S.mu);
+    bool installing = !strcmp(op, "install");
+    if (installing && noctis_ota_queue::same_version(S.queue, version)) return true;
+    if (g_busy || g_scheduled || S.pending_verify) return fail("NOCTIS is busy with an update.");
     if (!strcmp(op, "check")) { g_request = NOCTIS_UPDATE_CHECK; return true; }
-    if (!strcmp(op, "install")) {
-        std::lock_guard<std::mutex> l(S.mu);
-        if (!S.have || !S.eligible) return fail("Check for updates first.");
-        if (version && *version && strcmp(version, S.m.version) != 0) return fail("A different version is available now. Check again.");
-        if (!g_gate_user) {
-            char text[100];
-            snprintf(text, sizeof text, "Not now: %s.", S.why[0] ? S.why : "NOCTIS is busy");
-            return fail(text);
-        }
-        snprintf(S.requested, sizeof S.requested, "%s", S.m.version);
-        g_request = NOCTIS_UPDATE_INSTALL;
+    if (!strcmp(op, "cancel")) {
+        if (!noctis_ota_queue::pending(S.queue)) return true;
+        if (!noctis_ota_queue::can_cancel(S.queue, version)) return fail("The scheduled update has changed.");
+        if (!save_queue({})) return fail("Could not confirm the cancellation. Try again.");
+        S.try_immediately = false;
+        snprintf(S.last, sizeof S.last, "Scheduled update cancelled");
+        return true;
+    }
+    if (installing) {
+        if (noctis_ota_queue::pending(S.queue)) return fail("Cancel the current schedule before picking another version.");
+        if (!version || !*version || !S.have || !S.eligible) return fail("Check for an update and choose its version first.");
+        if (strcmp(version, S.m.version) != 0) return fail("A different version is available now. Check again.");
+        if (!save_queue(noctis_ota_queue::from(S.m))) return fail("Could not save the update schedule. Try again.");
+        S.try_immediately = g_gate_user;
+        g_next_queue = 0;
+        snprintf(S.last, sizeof S.last, "Update %s requested", version);
         return true;
     }
     return fail("Unknown update request.");
 }
 
-extern "C" void noctis_update_set_auto(bool on) {
-    S.auto_on = on;
-    uint8_t v = on;
+extern "C" bool noctis_update_set_auto(bool on) {
+    std::lock_guard<std::mutex> l(S.mu);
+    if (S.auto_on == on) return true;
+    uint8_t v = on, check = 0;
     hal_settings_save("ota_auto", &v, 1);
+    if (!hal_settings_load("ota_auto", &check, 1) || check != v) return false;
+    S.auto_on = on;
+    return true;
 }
 
 extern "C" void noctis_update_snapshot(cJSON* out) {
@@ -378,17 +477,29 @@ extern "C" void noctis_update_snapshot(cJSON* out) {
     std::lock_guard<std::mutex> l(S.mu);
     cJSON* fw = cJSON_AddObjectToObject(out, "fw");
     cJSON_AddStringToObject(fw, "v", S.current);
+    bool queued = noctis_ota_queue::pending(S.queue);
     const char* state = g_busy ? (S.phase == P_INSTALLING ? "installing" : "checking")
-                        : S.pending_verify ? "trial" : (S.have && S.eligible) ? "available" : "idle";
+                        : S.pending_verify ? "trial" : queued ? "queued" :
+                          g_request == NOCTIS_UPDATE_CHECK ? "checking" :
+                          (S.have && S.eligible) ? "available" : "idle";
     cJSON_AddStringToObject(fw, "state", state);
     cJSON_AddBoolToObject(fw, "auto", S.auto_on);
+    cJSON_AddBoolToObject(fw, "can_queue", true);
+    if (queued) cJSON_AddStringToObject(fw, "queued", S.queue.version);
+    if (S.verified[0]) cJSON_AddStringToObject(fw, "verified", S.verified);
+    if (S.rolled_back[0]) cJSON_AddStringToObject(fw, "rolled_back", S.rolled_back);
     if (S.checked) cJSON_AddNumberToObject(fw, "checked", static_cast<double>(S.checked));
     if (S.have && S.eligible) {
         cJSON_AddStringToObject(fw, "latest", S.m.version);
         if (S.m.notes[0]) cJSON_AddStringToObject(fw, "notes", S.m.notes);
         cJSON_AddNumberToObject(fw, "size", S.m.size);
-        if (S.why[0]) cJSON_AddStringToObject(fw, "why", S.why);       // can't install this minute, and why
     }
+    if (queued && S.queue.download_attempts >= noctis_ota_queue::max_downloads)
+        cJSON_AddStringToObject(fw, "why", "Could not install after three attempts. Cancel and check again to retry.");
+    else if (S.why[0] && (queued || (S.have && S.eligible) || g_request == NOCTIS_UPDATE_CHECK))
+        cJSON_AddStringToObject(fw, "why", S.why);
+    else if (queued && !g_busy)
+        cJSON_AddStringToObject(fw, "why", "Waiting for a safe daytime slot. You can close the app.");
     if (S.cable) cJSON_AddBoolToObject(fw, "cable", true);
     if (S.phase == P_INSTALLING) cJSON_AddNumberToObject(fw, "pct", S.progress);
     if (S.last[0]) cJSON_AddStringToObject(fw, "last", S.last);
@@ -414,6 +525,8 @@ extern "C" void noctis_update_round_end(bool installing) {
     }
     g_abort = false;
     g_lan = false;
+    g_queue_run = false;
+    g_queue_immediate = false;
     g_busy = false;
     g_scheduled = false;
 }
@@ -476,7 +589,15 @@ extern "C" bool noctis_update_fetch(noctis_update_mode_t mode, char* url, size_t
         S.eligible = ok;
         S.cable = cable;
         S.phase = ok ? P_AVAILABLE : P_UPTODATE;
-        if (ok) snprintf(S.last, sizeof S.last, "Update %s is ready", m.version);
+        if (noctis_ota_queue::pending(S.queue) && !noctis_ota_queue::matches(S.queue, m)) {
+            // A changed signed release always needs a new owner action instead
+            // of silently substituting a new image for the scheduled one.
+            if (save_queue({})) snprintf(S.last, sizeof S.last, "The release changed. Check and pick an update again.");
+            else snprintf(S.last, sizeof S.last, "The release changed. Could not clear the old schedule.");
+            S.try_immediately = false;
+        } else if (!ok && noctis_ota_queue::pending(S.queue)) {
+            snprintf(S.last, sizeof S.last, "Update %s is waiting: %s", S.queue.version, reason);
+        } else if (ok) snprintf(S.last, sizeof S.last, "Update %s is ready", m.version);
         else if (S.last[0] && strncmp(S.last, "Couldn't", 8) == 0) S.last[0] = 0;
         g_next_auto = S.checked + 24 * 3600;
     }
@@ -485,8 +606,15 @@ extern "C" bool noctis_update_fetch(noctis_update_mode_t mode, char* url, size_t
 
     if (mode == NOCTIS_UPDATE_INSTALL) {
         std::lock_guard<std::mutex> l(S.mu);
-        if (strcmp(S.requested, m.version) != 0) { ESP_LOGW(TAG, "a different version came out meanwhile"); return false; }
-        if (!g_gate_user) return false;
+        if (!g_queue_run || !noctis_ota_queue::matches(S.queue, m) || !g_gate_user ||
+            (!g_queue_immediate && !g_gate_unattended)) return false;
+        auto next = S.queue;
+        if (next.download_attempts >= noctis_ota_queue::max_downloads) return false;
+        ++next.download_attempts;
+        if (!save_queue(next)) {
+            snprintf(S.last, sizeof S.last, "Could not reserve an update attempt. Try again.");
+            return false;
+        }
     } else if (!g_gate_auto) {
         return false;                                                   // the conditions changed during the check
     }
@@ -509,10 +637,17 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
         }
         m = S.m;
     }
-    auto fail = [&](const char* text) {
+    auto fail = [&](const char* text, bool invalid_image = false) {
         ESP_LOGE(TAG, "update failed: %s", text);
         std::lock_guard<std::mutex> l(S.mu);
         snprintf(S.last, sizeof S.last, "Update %s failed (%s)", m.version, text);
+        if (invalid_image) {
+            // Do not have a clock repeatedly download an image which failed its
+            // signed content/target checks. Developer must publish a new version.
+            block_release(m.version);
+            S.eligible = false;
+            if (noctis_ota_queue::matches(S.queue, m) && !save_queue({})) S.queue = {};
+        }
         S.phase = P_AVAILABLE;
         return false;
     };
@@ -547,14 +682,17 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
     for (;;) {
         if (g_abort) { cleanup(); return fail("stopped, an alarm or the night is near"); }
         auto r = http->Read(buf + fill, kPage - fill);
-        if (!r) { cleanup(); return fail("connection lost"); }
+        if (!r || *r < 0 || static_cast<size_t>(*r) > kPage - fill) {
+            cleanup(); return fail("connection lost");
+        }
         size_t n = static_cast<size_t>(*r);
         fill += n;
         total += n;
         recent += n;
         if (total > m.size) { cleanup(); return fail("more data than announced"); }
 
-        if (!begun && total >= 112 && fill >= 112) {
+        constexpr size_t kImageDescription = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
+        if (!begun && fill >= kImageDescription) {
             // what the image says about itself must match what the signed announcement says
             esp_app_desc_t d;
             memcpy(&d, buf + sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t), sizeof d);
@@ -563,7 +701,7 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
             bool good = static_cast<uint8_t>(buf[0]) == 0xE9 && chip == ESP_CHIP_ID_ESP32S3 && d.magic_word == ESP_APP_DESC_MAGIC_WORD &&
                         strncmp(d.version, m.version, sizeof d.version) == 0 &&
                         strncmp(d.project_name, esp_app_get_description()->project_name, sizeof d.project_name) == 0;
-            if (!good) { cleanup(); return fail("image doesn't match its announcement"); }
+            if (!good) { cleanup(); return fail("image doesn't match its announcement", true); }
             if (esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &handle) != ESP_OK) { cleanup(); return fail("can't start writing"); }
             begun = true;
         }
@@ -587,8 +725,8 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
     heap_caps_free(buf);
     http->Close();
     if (total != m.size) { if (begun) esp_ota_abort(handle); noctis_ota_hash_abort(&hash); return fail("short download"); }
-    if (!noctis_ota_hash_matches(&hash, m.sha256)) { if (begun) esp_ota_abort(handle); return fail("checksum differs from the announcement"); }
-    if (esp_ota_end(handle) != ESP_OK) return fail("image not valid");
+    if (!noctis_ota_hash_matches(&hash, m.sha256)) { if (begun) esp_ota_abort(handle); return fail("checksum differs from the announcement", true); }
+    if (esp_ota_end(handle) != ESP_OK) return fail("image not valid", true);
     if (g_abort) return fail("stopped, an alarm or the night is near");
     {   // count the try BEFORE switching, so a version that keeps failing is given up on
         std::lock_guard<std::mutex> l(S.mu);

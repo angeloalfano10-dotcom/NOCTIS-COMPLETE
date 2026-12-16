@@ -61,6 +61,9 @@ lv_obj_t *ui_button_main(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, vo
 lv_obj_t *ui_icon_button(lv_obj_t *parent, const lv_image_dsc_t *icon, lv_event_cb_t cb, void *user);
 lv_obj_t *ui_header(lv_obj_t *scr, const char *title, lv_event_cb_t back, void *user);         /* back + title */
 
+/* Page-local confirmation: cancel returns to the editor; confirm navigates away. */
+void ui_confirm_loss(const char *question, const char *action, lv_event_cb_t confirm);
+
 /* list rows: icon (or NULL), label, value on the right (or NULL); hairline under all but the last */
 lv_obj_t *ui_list(lv_obj_t *parent, int y, int h);
 lv_obj_t *ui_row(lv_obj_t *list, const lv_image_dsc_t *icon, const char *label, const char *value,
