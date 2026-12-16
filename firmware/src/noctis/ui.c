@@ -447,6 +447,35 @@ lv_obj_t *ui_header(lv_obj_t *scr, const char *title, lv_event_cb_t back, void *
     return t;
 }
 
+static void cancel_loss(lv_event_t *e)
+{
+    lv_obj_delete(lv_event_get_user_data(e));
+}
+
+void ui_confirm_loss(const char *question, const char *action, lv_event_cb_t confirm)
+{
+    /* Keep the editor and all its draft values alive underneath. A real alarm
+     * can still replace this page: the prompt must never sit on lv_layer_top. */
+    lv_obj_t *modal = lv_obj_create(lv_screen_active());
+    ui_plain(modal);
+    lv_obj_set_size(modal, W, H);
+    lv_obj_add_flag(modal, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(modal, C_NIGHT, 0);
+    lv_obj_set_style_bg_opa(modal, LV_OPA_COVER, 0);
+
+    lv_obj_t *title = ui_label(modal, f_h2, C_TEXT, question);
+    lv_obj_set_width(title, 412);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, -84);
+    lv_obj_t *cancel = ui_button_main(modal, "Cancel", cancel_loss, modal);
+    lv_obj_set_width(cancel, 412);
+    lv_obj_set_pos(cancel, 34, 248);
+    lv_obj_t *ok = ui_button(modal, action, confirm, NULL);
+    lv_obj_set_width(ok, 412);
+    lv_obj_set_pos(ok, 34, 324);
+    lv_obj_set_style_text_color(lv_obj_get_child(ok, 0), lv_color_hex(0xFFAD92), 0);
+}
+
 /* ---------------------------------------------------------------- lists */
 #define ROW_H 76
 #define ROW_TEXT_X 58

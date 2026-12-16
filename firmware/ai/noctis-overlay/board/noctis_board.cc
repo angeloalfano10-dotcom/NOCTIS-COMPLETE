@@ -209,9 +209,13 @@ static std::atomic<bool> s_noise{false};
 // NOCTIS merge: diagnostic indication from decoded speaker PCM, never microphone data.
 static std::atomic<int> check_wake_output{-1};
 
+#include "noctis_update.h"
 #include "night_sync.inc"
 extern "C" bool bedside_active(void) { return bedside::tracking.load(); }
 extern "C" bool bedside_session(bool on) { return bedside::session(on); }
+extern "C" bool bedside_room_summary(int* observed, int* total, int* quiet) {
+    return bedside::room_summary(time(nullptr), observed, total, quiet);
+}
 extern "C" void bedside_tick(time_t now, bool editable) { bedside::tick(now, editable); }
 
 class NoctisAudioCodec : public BoxAudioCodec {
@@ -219,6 +223,7 @@ public:
     using BoxAudioCodec::BoxAudioCodec;
     bool InputData(std::vector<int16_t>& data) override {
         bool ok = BoxAudioCodec::InputData(data);
+        if (!ok || data.empty()) return ok;
         int ch = input_channels() > 0 ? input_channels() : 1, peak = 0;
         for (size_t i = 0; i < data.size(); i += ch) {      // the microphone channel only (not the speaker reference)
             int v = data[i] < 0 ? -data[i] : data[i];
@@ -227,24 +232,30 @@ public:
         // the room's usual level, followed slowly; a sound has to be loud and far above it
         background_ += (peak - background_) / 64;
         int64_t now = esp_timer_get_time();
-        if (ok && now > quiet_until_) bedside::sample(peak);
-        if (peak > 18000 && peak > background_ * 5 && now - last_ > 4000000 && now > quiet_until_) { last_ = now; s_noise = true; }
+        uint32_t now_ms = static_cast<uint32_t>(now / 1000);
+        bool own_output = noctis_night::own_speaker_active(now_ms, quiet_until_ms_.load(std::memory_order_relaxed));
+        if (!own_output) bedside::sample(peak);
+        if (peak > 18000 && peak > background_ * 5 && now - last_ > 4000000 && !own_output) { last_ = now; s_noise = true; }
         return ok;
     }
     void OutputData(std::vector<int16_t>& data) override {   // its own sounds (chimes, the voice) aren't noises
-        quiet_until_ = esp_timer_get_time() + 1500000;
-        if (check_wake_output.load() >= 0) {
-            for (auto v : data) if (v > 150 || v < -150) {
+        // Ignore audible output, not empty/silent buffers. Input and output
+        // can run in different audio tasks; publish a 32-bit atomic deadline.
+        for (auto v : data) if (v > 150 || v < -150) {
+            uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+            quiet_until_ms_.store(now_ms + 1500u, std::memory_order_relaxed);
+            if (check_wake_output.load() >= 0) {
                 int tone = check_wake_output.exchange(-1);
                 if (tone >= 0) ESP_LOGI(TAG, "Wake output: tone %d decoded", tone);
-                break;
             }
+            break;
         }
         BoxAudioCodec::OutputData(data);
     }
 private:
     int background_ = 800;
-    int64_t last_ = 0, quiet_until_ = 0;
+    int64_t last_ = 0;
+    std::atomic<uint32_t> quiet_until_ms_{0};
 };
 
 extern "C" bool noctis_take_noise(void) { return s_noise.exchange(false); }
@@ -565,7 +576,8 @@ private:
                 char when[32] = "";
                 if (slot >= 0) noctis_alarm_describe(noctis_alarm_at(slot), when, sizeof when);
                 lvgl_port_unlock();
-                if (slot < 0) return std::string("All 8 alarms are in use; remove one first");
+                if (slot == NOCTIS_ALARM_NO_SLOT) return std::string("All 8 alarms are in use; remove one first");
+                if (slot < 0) return std::string("I couldn't confirm that alarm was saved. Check the clock, or try again.");
                 char out[96];
                 snprintf(out, sizeof out, "{\"id\":%d,\"time\":\"%02d:%02d\",\"when\":\"%s\"}", slot, h, m, when);
                 return std::string(out);
@@ -589,14 +601,16 @@ private:
                 int id = p["id"].value<int>();
                 lvgl_port_lock(0);
                 const noctis_alarm_t* cur = noctis_alarm_at(id);
-                bool ok = cur != nullptr;
-                if (ok) {
+                int saved = NOCTIS_ALARM_NO_SLOT;
+                if (cur) {
                     noctis_alarm_t a = *cur;
                     a.enabled = p["on"].value<bool>();
-                    noctis_alarm_save(id, &a);
+                    saved = noctis_alarm_save(id, &a);
                 }
                 lvgl_port_unlock();
-                return ok ? std::string("done") : std::string("no alarm with that id");
+                if (saved == NOCTIS_ALARM_NO_SLOT) return std::string("no alarm with that id");
+                if (saved < 0) return std::string("I couldn't confirm that alarm change. Check the clock.");
+                return std::string("done");
             });
     }
 
@@ -609,6 +623,7 @@ public:
         InitializeTca9554();
         pmic_ = new Pmic(i2c_bus_, 0x34);
         InitializeClock();
+        noctis_update_init();  // rollback bookkeeping and first-boot health watch
         InitializePanel();
         InitializeTouch();
         InitializeButtons();

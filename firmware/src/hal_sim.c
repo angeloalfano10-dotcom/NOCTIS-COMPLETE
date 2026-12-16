@@ -8,6 +8,7 @@
 #include "noctis/ui.h"
 
 static lv_obj_t *shade;
+static uint8_t sim_backlight;
 static time_t offset;                      /* set-time moves the simulator clock by this much */
 
 void hal_get_time(struct tm *out)
@@ -24,6 +25,7 @@ void hal_set_time(const struct tm *t)
 
 void hal_backlight(uint8_t percent)
 {
+    sim_backlight = percent;
     if (!shade) {
         shade = lv_obj_create(lv_layer_top());
         lv_obj_remove_style_all(shade);
@@ -34,19 +36,27 @@ void hal_backlight(uint8_t percent)
     lv_obj_set_style_bg_opa(shade, (lv_opa_t)(255 - percent * 255 / 100), 0);
 }
 
+int hal_sim_backlight(void) { return sim_backlight; }
+
 static int sim_volume = 70;
 int hal_volume_get(void) { return sim_volume; }
 void hal_volume_set(int v) { sim_volume = v; printf("[sim] volume %d\n", v); }
 
 void hal_sound_chime(uint8_t volume) { printf("[sim] chime at volume %u\n", volume); }
 void hal_sound_stop(void) { printf("[sim] sound stop\n"); }
+#ifdef NOCTIS_NX
+void hal_alarm_volume(int volume) { hal_volume_set(volume); }
+void hal_wake_sound(uint8_t tone, uint8_t level) { printf("[sim] tone %u at %u\n", tone, level); }
+#endif
 void hal_vibrate(uint16_t ms) { printf("[sim] vibrate %u ms\n", ms); }
 
-static struct { char key[16]; unsigned char data[320]; size_t len; } store[12];
+/* An eight-alarm blob, including links and ring times, is larger than 320
+ * bytes. Keep simulation's read-back checks faithful to the device. */
+static struct { char key[16]; unsigned char data[sizeof(alarm_book_t) + 512]; size_t len; } store[24];
 
 bool hal_settings_load(const char *key, void *buf, size_t len)
 {
-    for (int i = 0; i < 12; i++)
+    for (size_t i = 0; i < sizeof store / sizeof store[0]; i++)
         if (store[i].len == len && strcmp(store[i].key, key) == 0) {
             memcpy(buf, store[i].data, len);
             return true;
@@ -57,7 +67,7 @@ bool hal_settings_load(const char *key, void *buf, size_t len)
 void hal_settings_save(const char *key, const void *buf, size_t len)
 {
     if (len > sizeof store[0].data) return;
-    for (int i = 0; i < 12; i++)
+    for (size_t i = 0; i < sizeof store / sizeof store[0]; i++)
         if (store[i].len == 0 || strcmp(store[i].key, key) == 0) {
             snprintf(store[i].key, sizeof store[i].key, "%s", key);
             memcpy(store[i].data, buf, len);
@@ -134,12 +144,21 @@ void hal_wifi_setup_mode(bool on)
 /* the NOCTIS UI's Wi-Fi picker and sheet slides */
 #include "nx_os.h"
 #include "nx_bridge.h"
+int sim_wifi_scans, sim_wifi_joins, sim_wifi_result = 1;
 void nxb_wifi_scan(void)
 {
     static const nx_ap AP[] = { { "Home Wi-Fi", -48, 1 }, { "Home Wi-Fi 5G", -61, 1 }, { "Guest", -70, 0 } };
-    nx_os_wifi_scan_result(AP, 3);
+    sim_wifi_scans++;
+    if (sim_wifi_result) nx_os_wifi_scan_result(AP, 3);
 }
-void nxb_wifi_join(const char *ssid, const char *pass) { (void)pass; nx_os_wifi_status("connected", ssid); }
+void nxb_wifi_join(const char *ssid, const char *pass)
+{
+    (void)pass;
+    sim_wifi_joins++;
+    snprintf(wifi_ssid, sizeof wifi_ssid, "%s", ssid);
+    wifi_st = 2;
+    nx_os_wifi_status("connected", ssid);
+}
 void nxb_wifi_closed(void) {}
 bool nxb_wifi_connected(void) { return wifi_st == 2; }
 bool nx_display_sheet(lv_obj_t *obj, bool up) { (void)obj; (void)up; return false; }

@@ -2,6 +2,7 @@
 #include "nx_eyes.h"
 #include "nx_theme.h"
 #include "nx_fast.h"
+#include "nx_snooze.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +27,7 @@ typedef struct { bool valid; float t, h; } room_t;
 
 typedef struct {
   nx_settings cfg; nx_hal hal; bool ready;
-  mode_t_ m; bool manual_sleep; time_t snooze_epoch; int64_t fired_min;
+  mode_t_ m; bool manual_sleep, stay_awake; nx_snooze snooze; int64_t fired_min;
   uint32_t flow, last_touch, last_tick_ms, last_sec;
   int page, brief_i, brief_n, brief_kind[4]; bool opening, show_time, alarm_ready, listening, speaking, follow;
   nx_phase last_phase;
@@ -50,7 +51,7 @@ static nx_sp pg_in;   /* page change: the new page's text fades in (a full-scree
 static nx_sp pageX, sheet, show_d, show_s, show_t, pg_vis, island_a, abar_y, dawn_a, edge_a, vq_a, va_a, brief_a;
 
 /* ============================================================ scheduler */
-enum { EV_NONE, EV_BOOT_OPEN, EV_BOOT_BLINK, EV_BOOT_END, EV_BOOT_LOOK, EV_SHOW_T, EV_SHOW_D, EV_SHOW_S, EV_ALARM_TIME, EV_ALARM_READY,
+enum { EV_NONE, EV_BOOT_OPEN, EV_BOOT_BLINK, EV_BOOT_END, EV_BOOT_LOOK, EV_SHOW_T, EV_SHOW_D, EV_SHOW_S, EV_ALARM_TIME,
        EV_BRIEF_SAY, EV_BRIEF_ADV, EV_BRIEF_NEXT, EV_LID_B, EV_LID_B_OFF, EV_VOICE_THINK, EV_VOICE_ANSWER, EV_VOICE_END, EV_GOCLOCK_BACK,
        EV_TOAST_OFF, EV_STIR_CLOSE, EV_ALARM_SOUND, EV_CL_OPEN, EV_LIFT_OFF, EV_WF_SCAN_TIMEOUT, EV_WF_JOIN_TIMEOUT,
        EV_N_GRUMP, EV_N_DOZE, EV_N_CALM, EV_N_BEH, EV_N_GROGGY, EV_H_BEH,
@@ -68,7 +69,7 @@ static void handle_job(int ev, int arg);
 static lv_obj_t *scr, *touch, *dawn, *pages, *edge[4][4];   /* NOCTIS merge: 4 layers x 4 strips */
 typedef struct { lv_obj_t *halo[2], *body, *arc, *lt, *lb, *ring; } eye_o;
 static eye_o EO[2];
-static lv_obj_t *lbl_date, *lbl_alabel, *lbl_hh, *lbl_mm, *status_row, *lbl_status; static nx_icon ic_status;
+static lv_obj_t *lbl_date, *lbl_alabel, *lbl_hh, *lbl_mm, *lbl_sleep_time, *status_row, *lbl_status; static nx_icon ic_status;
 static lv_obj_t *pdots[4], *homebar;
 typedef struct { lv_obj_t *lab, *big, *t1, *t2; nx_icon ic; bool has_icon; } card_t;
 static card_t *pg_p;  /* weather, next, room pages */
@@ -224,6 +225,8 @@ static void build_ui(void) {
   lbl_alabel = mklabel(pages, NX_W_MEDIUM, 20, k->fg2); set_text(lbl_alabel, "Alarm"); place(lbl_alabel, 0, W, 108);
   lbl_hh = mklabel(pages, NX_W_SEMIBOLD, 140, k->fg); lv_obj_set_style_text_align(lbl_hh, LV_TEXT_ALIGN_RIGHT, 0);
   lbl_mm = mklabel(pages, NX_W_SEMIBOLD, 140, k->fg); lv_obj_set_style_text_align(lbl_mm, LV_TEXT_ALIGN_LEFT, 0);
+  lbl_sleep_time = mklabel(scr, NX_W_MEDIUM, 45, k->night_fg);
+  place(lbl_sleep_time, 0, W, 210); hidden(lbl_sleep_time, true);
   status_row = mk(pages); lv_obj_set_size(status_row, W, 30); lv_obj_set_pos(status_row, 0, 319);
   lv_obj_set_flex_flow(status_row, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(status_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER); lv_obj_set_style_pad_column(status_row, 7, 0);
   nx_icon_create(&ic_status, status_row, NX_IC_ALARM, 17);
@@ -268,7 +271,7 @@ static void build_ui(void) {
   /* alarm buttons */
   alarm_actions = mk(scr); lv_obj_set_size(alarm_actions, W, 80); lv_obj_set_pos(alarm_actions, 0, 372); hidden(alarm_actions, true);
   btn_snooze = lv_obj_create(alarm_actions); btn_stop = lv_obj_create(alarm_actions);
-  lv_obj_t *bs[2] = {btn_snooze, btn_stop}; const char *bt[2] = {"Snooze", "Stop"};
+  lv_obj_t *bs[2] = {btn_snooze, btn_stop}; const char *bt[2] = {"Snooze", "I’m up"};
   for (int i = 0; i < 2; i++) { lv_obj_remove_style_all(bs[i]); lv_obj_set_size(bs[i], 193, 68); lv_obj_set_pos(bs[i], 40 + i * 207, 0); tile_style(bs[i], 34);
     lv_obj_set_style_bg_color(bs[i], i ? k->acc : k->tile, 0); lv_obj_add_event_cb(bs[i], on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)(100 + i));
     lv_obj_t *l = mklabel(bs[i], NX_W_SEMIBOLD, 19, i ? k->acc_ink : k->fg); lv_obj_set_width(l, 193); lv_obj_set_pos(l, 0, 34 - lv_font_get_line_height(nx_font(NX_W_SEMIBOLD, 19)) / 2); lv_label_set_text(l, bt[i]); }
@@ -643,6 +646,7 @@ static void go_idle(void) {
   if (drop) sheet_slide(NULL, false);
 }
 static void go_sleep(void) {
+  S.stay_awake = false;
   bool drop = on_sheet();
   cancel_flows(); S.follow = false; S.page = 0; nx_sp_snap(&pageX, 0);
   eye_color(NX_EYE_NIGHT); set_mode(M_SLEEP); eyes_to(NX_PRE_SLEEP, 60, 15, 80, 1, 40, 13); S.last_phase = NX_PH_NIGHT;
@@ -650,7 +654,13 @@ static void go_sleep(void) {
   update_texts();
   if (drop) sheet_slide(NULL, false);
 }
-static void go_rest(void) { if (cur_phase() == NX_PH_NIGHT) go_sleep(); else go_idle(); }
+static void go_rest(void) { if (cur_phase() == NX_PH_NIGHT && !S.stay_awake) go_sleep(); else go_idle(); }
+static void mark_awake(void) {
+  S.manual_sleep = false; S.sleep_start = 0;
+  /* Night hours can dim the face, but cannot undo an explicit Wake Up. */
+  S.stay_awake = cur_phase() == NX_PH_NIGHT;
+  if (S.hal.night_end) S.hal.night_end();
+}
 static int npages(void) { return S.room.valid ? 4 : 3; }
 static void go_clock(int p) {
   mode_t_ from = S.m;
@@ -706,11 +716,19 @@ static uint32_t boot_t0;
 static uint32_t alarm_t0;   /* NOCTIS merge: when it started ringing */
 static void fire_alarm(void) {
   alarm_t0 = lv_tick_get();
-  cancel_flows(); S.manual_sleep = false; S.snooze_epoch = 0; S.fired_min = (int64_t)(now_epoch() / 60); S.follow = false; S.page = 0; nx_sp_snap(&pageX, 0);
+  cancel_flows(); S.manual_sleep = false; nx_snooze_clear(&S.snooze); S.fired_min = (int64_t)(now_epoch() / 60); S.follow = false; S.page = 0; nx_sp_snap(&pageX, 0);
   eye_color(NX_EYE_DAY); set_mode(M_ALARM); S.opening = true; E.blink_mode = 0;
   eyes_to(NX_PRE_IDLE, 46, 13, 120, 0, 20, 8);
+  /* The alarm sound and its controls start together. Never make the owner
+     wait for the face animation to finish before stopping a ringing alarm. */
+  S.alarm_ready = true;
+  nx_sp_snap(&abar_y, 1);
+  lv_obj_set_y(alarm_actions, 372);
+  lv_obj_set_style_opa(alarm_actions, LV_OPA_COVER, 0);
+  hidden(alarm_actions, false);
+  lv_obj_move_foreground(alarm_actions);
   if (S.hal.alarm_sound && S.cfg.sound) S.hal.alarm_sound(true, S.cfg.ramp);
-  after(2000, EV_ALARM_TIME, 0); after(2600, EV_ALARM_READY, 0); update_texts();
+  after(2000, EV_ALARM_TIME, 0); update_texts();
 }
 static void stop_alarm_sound(void) { if (S.hal.alarm_sound) S.hal.alarm_sound(false, false); }
 
@@ -747,9 +765,6 @@ static void event_texts(const nx_event *ev, int days, int left, char *lab, size_
   else if (days == 0) { char d[24]; nx_fmt_dur(d, sizeof d, left); snprintf(sub, sn, "in %s", d); }
   else snprintf(sub, sn, "First event of the day");
 }
-static int sleep_minutes(void) {
-  if (!S.sleep_start) return 0; int m = (int)((now_epoch() - S.sleep_start) / 60) - 15; return m > 60 ? m : 0;
-}
 static void card_fill(int idx, int kind, char *say, size_t sn) {
   struct tm t; now_tm(&t); char a[48], b[48]; card_t *c = &bc[kind - 1];
   if (kind == 1) {
@@ -767,10 +782,26 @@ static void card_fill(int idx, int kind, char *say, size_t sn) {
     } else { set_text(c->big, "Free"); set_text(c->t1, "Nothing planned"); set_text(c->t2, ""); card_lab(c, 0, "Today"); snprintf(say, sn, "Nothing planned today."); }
     nx_icon_color(&c->ic, S.col->fg2, S.col->scr);
   } else {
-    int m = sleep_minutes(); snprintf(a, sizeof a, "%d h %02d", m / 60, m % 60); set_text(c->big, a); card_lab(c, 0, "Last night · estimate");
-    if (S.snore_min > 0) snprintf(b, sizeof b, "Snoring about %d min", S.snore_min); else snprintf(b, sizeof b, "No snoring heard");
-    set_text(c->t1, b); set_text(c->t2, "Estimated from sound in the room");
-    snprintf(say, sn, "You slept about %d hours %d minutes, by my estimate.", m / 60, m % 60);
+    int observed = 0, total = 0, quiet = 0;
+    bool valid = S.hal.room_summary && S.hal.room_summary(&observed, &total, &quiet);
+    card_lab(c, 0, "Last night · room sound");
+    if (valid && observed >= 120) {
+      /* Quiet is a fraction of measured room time, not a percentage asleep. */
+      snprintf(a, sizeof a, "%d%% quiet", (100 * quiet + observed / 2) / observed);
+      set_text(c->big, a);
+      nx_fmt_dur(b, sizeof b, observed / 60);
+      snprintf(a, sizeof a, "Of %s observed", b); set_text(c->t1, a);
+      int missing_min = (total - observed) / 60;
+      if (missing_min) { nx_fmt_dur(b, sizeof b, missing_min); snprintf(a, sizeof a, "%s not measured", b); }
+      else snprintf(a, sizeof a, "Not a sleep measurement");
+      set_text(c->t2, a);
+      snprintf(say, sn, "The room was quiet for roughly %d percent of the time I could measure. This is room sound, not time asleep.", (100 * quiet + observed / 2) / observed);
+    } else {
+      set_text(c->big, "No reading");
+      set_text(c->t1, "Not enough sound readings");
+      set_text(c->t2, "Unmeasured is not quiet");
+      snprintf(say, sn, "I didn't get enough room sound readings to show an estimate.");
+    }
     nx_icon_set_kind(&c->ic, NX_IC_BED); nx_icon_color(&c->ic, S.col->fg2, S.col->scr);
   }
   (void)idx; (void)BR_NAMES;
@@ -815,7 +846,9 @@ static void briefing(void) {
   cancel_flows(); S.follow = false; eye_color(NX_EYE_DAY); set_mode(M_BRIEF); S.brief_n = 0; S.brief_kind[S.brief_n++] = 0;
   if (S.wx.valid) S.brief_kind[S.brief_n++] = 1;
   { struct tm t; now_tm(&t); nx_event ev; int dd, l; if (next_event(&t, &ev, &dd, &l) && dd <= 1) S.brief_kind[S.brief_n++] = 2; }   /* NOCTIS merge: today's or tomorrow's */
-  if (S.cfg.record && sleep_minutes() > 0 && S.brief_n < 4) S.brief_kind[S.brief_n++] = 3;
+  int observed = 0, total = 0, quiet = 0;
+  if (S.hal.room_summary && S.brief_n < 4 && S.hal.room_summary(&observed, &total, &quiet))
+    S.brief_kind[S.brief_n++] = 3;
   S.brief_i = -1; if (S.hal.brief_hint) S.hal.brief_hint();
   next_brief();
 }
@@ -938,14 +971,17 @@ static void handle_job(int ev, int arg) {
       for (int i = 0; i < 2; i++) nx_sp_set(&E.op[i], 1, 70, 17); break; }
     case EV_BOOT_BLINK: nx_sp_set(&E.cl[0], 0, 70, 13); after(60, EV_CL_OPEN, 1); break;
     case EV_CL_OPEN: nx_sp_set(&E.cl[arg], 0, 70, 13); break;
-    case EV_BOOT_END: if (S.pair_code[0]) go_pair(); else { go_rest(); if (S.m == M_IDLE) { nx_eyes_reset_timers(&E, lv_tick_get(), 600); E.prev_beh = NX_B_NONE; after(700, EV_BOOT_LOOK, 0); } } break;
+    case EV_BOOT_END:
+      if (S.hal.boot_complete && S.hal.boot_complete()) break;
+      if (S.pair_code[0]) go_pair();
+      else { go_rest(); if (S.m == M_IDLE) { nx_eyes_reset_timers(&E, lv_tick_get(), 600); E.prev_beh = NX_B_NONE; after(700, EV_BOOT_LOOK, 0); } }
+      break;
     case EV_BOOT_LOOK: if (S.m == M_IDLE && !E.beh_on) nx_eyes_run(&E, NX_B_LOOK, lv_tick_get()); break;
     case EV_SHOW_T: nx_sp_set(&show_t, 1, 170, 22); break;
     case EV_SHOW_D: nx_sp_set(&show_d, 1, 170, 22); break;
     case EV_SHOW_S: nx_sp_set(&show_s, 1, 170, 22); break;
     case EV_ALARM_TIME: S.opening = false; E.blink_mode = 1; eye_color(NX_EYE_DIGIT); S.follow = true; E.face = false; S.show_time = true;
       eyes_to(NX_PRE_COLON, 190, 22, 50, 0, 120, 20); nx_sp_set(&show_t, 1, 170, 22); nx_sp_set(&show_d, 1, 170, 22); break;
-    case EV_ALARM_READY: S.alarm_ready = true; hidden(alarm_actions, false); nx_sp_set(&abar_y, 1, 140, 20); break;
     case EV_BRIEF_SAY:
       if (arg != S.brief_i) break;
       if (S.cfg.sound && S.hal.speak) { S.speaking = true; E.speaking = true; S.hal.speak(brief_say); }
@@ -1065,9 +1101,16 @@ static void update_texts(void) {
   if (S.cfg.clock24) snprintf(b, sizeof b, "%02d", t.tm_hour); else { int h = t.tm_hour % 12; snprintf(b, sizeof b, "%d", h ? h : 12); }
   set_text(lbl_hh, b); snprintf(b, sizeof b, "%02d", t.tm_min); set_text(lbl_mm, b);
   nx_long_date(b, sizeof b, &t); set_text(lbl_date, b);
+  if (S.m == M_SLEEP && S.hal.night_display && S.hal.night_display() == 1) {
+    nx_fmt_min(b, sizeof b, nx_minutes(&t), S.cfg.clock24);
+    set_text(lbl_sleep_time, b);
+  }
   nx_phase ph = phase_at(&t); int icon = 0; int sn = -1;
-  if (S.snooze_epoch) { struct tm s2; time_t se = S.snooze_epoch; localtime_r(&se, &s2); sn = nx_minutes(&s2); }
-  nx_status(&S.cfg, &t, ph, sn, b, sizeof b, &icon); set_text(lbl_status, b);
+  time_t se = nx_os_snooze_time();
+  if (se) { struct tm s2; if (localtime_r(&se, &s2)) sn = nx_minutes(&s2); }
+  nx_status(&S.cfg, &t, ph, sn, b, sizeof b, &icon);
+  if (!se && icon == 0 && S.hal.next_status) S.hal.next_status(b, sizeof b);
+  set_text(lbl_status, b);
   static const nx_icon_kind IK[] = {NX_IC_ALARM, NX_IC_BED, NX_IC_MOON, NX_IC_OFF}; static int last_ik = -1;
   if (last_ik != icon) { nx_icon_set_kind(&ic_status, IK[icon]); last_ik = icon; }
   /* weather page */
@@ -1099,10 +1142,16 @@ static void on_gesture(nx_gesture g) {
   if (g == NX_G_TAP) tick_snd();
   switch (S.m) {
     case M_IDLE: case M_SLEEP:
-      if (g == NX_G_TAP || g == NX_G_LEFT) go_clock(0); else if (g == NX_G_UP) open_controls(); else if (g == NX_G_HOLD) ask(); break;
+      if (g == NX_G_TAP || g == NX_G_LEFT) go_clock(0);
+      else if (g == NX_G_UP) open_controls();
+      else if (g == NX_G_DOWN && S.hal.open_tonight) S.hal.open_tonight();
+      else if (g == NX_G_HOLD) ask();
+      break;
     case M_CLOCK:
       if (g == NX_G_TAP) { go_rest(); page_slide(-1); }   /* NOCTIS merge: the face slides back in from the left */
-      else if (g == NX_G_LEFT) go_page(1); else if (g == NX_G_RIGHT) go_page(-1); else if (g == NX_G_UP) open_controls(); else if (g == NX_G_HOLD) ask();
+      else if (g == NX_G_LEFT) go_page(1); else if (g == NX_G_RIGHT) go_page(-1); else if (g == NX_G_UP) open_controls();
+      else if (g == NX_G_DOWN && S.hal.open_tonight) S.hal.open_tonight();
+      else if (g == NX_G_HOLD) ask();
       break;
     case M_CONTROLS: if (g == NX_G_DOWN) go_rest(); break;
     case M_VOICE: if (g == NX_G_TAP) go_rest(); break;
@@ -1156,7 +1205,10 @@ static void on_touch(lv_event_t *e) {
 static bool wifi_long;   /* the Wi-Fi row was long-pressed: its release isn't a tap */
 static void on_ctl(lv_event_t *e) {
   int id = (int)(intptr_t)lv_event_get_user_data(e); lv_event_code_t c = lv_event_get_code(e);
-  if (c == LV_EVENT_CLICKED && swiped && id != 9) return;   /* 9 lives on the first-setup screen, which doesn't reset `swiped` */
+  if ((id == 100 || id == 101) && S.m != M_ALARM) return;
+  /* Alarm controls are a separate top-layer target from the previous page's
+     swipe. Neither the first alarm tap nor 9 (the setup button) inherits it. */
+  if (c == LV_EVENT_CLICKED && swiped && id != 9 && id < 100) return;
   S.last_touch = lv_tick_get();
   switch (id) {
     case 1: tick_snd(); if (S.hal.open_alarms) S.hal.open_alarms(); else open_picker(); break;   /* NOCTIS merge: the alarm list */
@@ -1167,19 +1219,41 @@ static void on_ctl(lv_event_t *e) {
     case 10: if (S.hal.black_level) { wifi_long = true; tick_snd(); S.hal.black_level(); } break;
     case 9: tick_snd(); open_wifi(M_PAIR); break;
     case 2: { bool on = lv_obj_has_state(c_switch, LV_STATE_CHECKED); if (on == S.cfg.alarm_on) break;
-      if (S.hal.alarm_switch) { S.hal.alarm_switch(on); ctl_refresh(); tick_snd(); toast(on ? "Alarm on" : "Alarm off", on ? NX_IC_ALARM : NX_IC_OFF); break; }   /* NOCTIS merge */
+      if (S.hal.alarm_switch) {
+        bool saved = S.hal.alarm_switch(on);
+        ctl_refresh(); tick_snd();
+        toast(saved ? (on ? "Alarm on" : "Alarm off") : "Could not confirm alarm", on ? NX_IC_ALARM : NX_IC_OFF);
+        break;
+      }
       S.cfg.alarm_on = on; S.fired_min = -1; ctl_refresh(); tick_snd(); save_soon();
       char b[40], t[16]; nx_fmt_min(t, sizeof t, nx_alarm_min(&S.cfg), S.cfg.clock24); snprintf(b, sizeof b, on ? "Alarm on · %s" : "Alarm off", t); toast(b, on ? NX_IC_ALARM : NX_IC_OFF); break; }
     case 12: { int v = lv_slider_get_value(c_vol_slider); char b[8]; snprintf(b, sizeof b, "%d%%", v); set_text(c_vol, b); break; }   /* NOCTIS merge: volume (set on release: it's saved) */
     case 13: if (S.hal.volume_set) S.hal.volume_set(lv_slider_get_value(c_vol_slider)); break;
     case 3: { int v = lv_slider_get_value(c_slider); if (v == S.cfg.bright) break; S.cfg.bright = (uint8_t)v; char b[8]; snprintf(b, sizeof b, "%d%%", v); set_text(c_bright, b); save_soon(); break; }
-    case 4: if (S.manual_sleep) { S.manual_sleep = false; S.sleep_start = 0; tick_snd(); go_rest(); toast("Good morning", NX_IC_SUN); break; }   /* NOCTIS merge: end it */
+    case 4:
+      if (S.manual_sleep) { mark_awake(); tick_snd(); go_idle(); toast("Good morning", NX_IC_SUN); break; }
+      if (S.hal.night_start && !S.hal.night_start()) { toast("Set the clock first", NX_IC_MOON); break; }
       S.manual_sleep = true; tick_snd(); go_sleep(); { char b[40], t[16]; nx_fmt_min(t, sizeof t, nx_alarm_min(&S.cfg), S.cfg.clock24); snprintf(b, sizeof b, S.cfg.alarm_on ? "Good night · %s" : "Good night", t); toast(b, NX_IC_MOON); } break;
     case 6: tick_snd(); set_mode(M_CONTROLS); break;
     case 7: { S.cfg.alarm_h = (uint8_t)lv_roller_get_selected(roller_h); S.cfg.alarm_m = (uint8_t)(lv_roller_get_selected(roller_m) * 5); S.cfg.alarm_on = true; S.fired_min = -1;
       ctl_refresh(); tick_snd(); set_mode(M_CONTROLS); save_soon(); char b[40], t[16]; nx_fmt_min(t, sizeof t, nx_alarm_min(&S.cfg), S.cfg.clock24); snprintf(b, sizeof b, "Alarm set for %s", t); toast(b, NX_IC_ALARM); break; }
-    case 100: stop_alarm_sound(); S.manual_sleep = true; go_sleep(); S.snooze_epoch = now_epoch() + 9 * 60; update_texts(); toast("Snoozing for 9 minutes", NX_IC_MOON); tick_snd(); break;
-    case 101: stop_alarm_sound(); S.manual_sleep = false; S.snooze_epoch = 0; tick_snd(); hidden(alarm_actions, true); briefing(); break;
+    case 100: {
+      bool preview = S.hal.previewing && S.hal.previewing();
+      stop_alarm_sound();
+      if (preview) { go_rest(); break; }
+      int minutes = nx_snooze_minutes(S.hal.snooze_minutes ? S.hal.snooze_minutes() : 9);
+      nx_snooze_start(&S.snooze, lv_tick_get(), minutes);
+      S.manual_sleep = true; go_sleep();
+      char msg[32]; snprintf(msg, sizeof msg, "Snoozing for %d minutes", minutes);
+      toast(msg, NX_IC_MOON); tick_snd(); break;
+    }
+    case 101: {
+      bool preview = S.hal.previewing && S.hal.previewing();
+      stop_alarm_sound(); S.manual_sleep = false; nx_snooze_clear(&S.snooze);
+      if (preview) { go_rest(); break; }
+      mark_awake();
+      tick_snd(); hidden(alarm_actions, true); briefing(); break;
+    }
   }
 }
 
@@ -1189,12 +1263,13 @@ static void housekeeping(void) {
   if (S.m != M_ALARM && S.m != M_BRIEF && S.m != M_BOOT && S.m != M_PAIR) {
     int64_t key = (int64_t)(ne / 60);
     if (!S.hal.external_alarms && nx_alarm_due_today(&S.cfg, &t) && t.tm_hour == S.cfg.alarm_h && t.tm_min == S.cfg.alarm_m && S.fired_min != key) { fire_alarm(); return; }
-    if (S.snooze_epoch && ne >= S.snooze_epoch) { fire_alarm(); return; }
+    if (!S.hal.external_alarms && nx_os_snooze_due()) { fire_alarm(); return; }
   }
   /* NOCTIS merge: nobody home: an alarm rang (chime, buzz, full backlight) until someone came back. Half an hour is enough. */
-  if (S.m == M_ALARM && lv_tick_elaps(alarm_t0) > 30u * 60 * 1000) { stop_alarm_sound(); S.manual_sleep = false; S.snooze_epoch = 0; hidden(alarm_actions, true); go_rest(); }
+  if (S.m == M_ALARM && lv_tick_elaps(alarm_t0) > 30u * 60 * 1000) { stop_alarm_sound(); S.manual_sleep = false; nx_snooze_clear(&S.snooze); hidden(alarm_actions, true); go_rest(); }
   update_texts();
-  if (S.m == M_IDLE && ph == NX_PH_NIGHT) go_sleep();
+  if (ph != NX_PH_NIGHT) S.stay_awake = false;
+  if (S.m == M_IDLE && ph == NX_PH_NIGHT && !S.stay_awake) go_sleep();
   else if (S.m == M_SLEEP && ph != NX_PH_NIGHT) { S.sleep_start = 0; go_idle(); }
   else if (S.m == M_IDLE && ph != S.last_phase) go_idle();
   if (lv_display_get_inactive_time(NULL) < 1500) S.last_touch = lv_tick_get();   /* any touch counts, also on overlays (calibration) */
@@ -1216,6 +1291,11 @@ static void backlight_update(float dt) {
   if (S.m == M_IDLE || S.m == M_CLOCK || S.m == M_SLEEP) f *= .8f;
   if (dawn_pre > 0 && f < dawn_pre) f = dawn_pre;   /* NOCTIS merge: sunrise before an alarm */
   float tgt = f * (.3f + .7f * S.cfg.bright / 100.f) * 100.f; if (tgt < 3) tgt = 3;
+  if (S.m == M_SLEEP && dawn_pre <= 0 && S.hal.night_display) {
+    int display = S.hal.night_display();
+    if (display == 2) tgt = 0;
+    else if (display == 1) tgt = 5;
+  }
   S.bl_cur += (tgt - S.bl_cur) * (1 - expf(-dt / .6f));
   int v = (int)(S.bl_cur + .5f); if (v != S.bl_set) { S.bl_set = v; if (S.hal.backlight) S.hal.backlight(v); }
 }
@@ -1242,6 +1322,9 @@ static void render(float dt, uint32_t now) {
   /* eyes */
   int64_t pe0 = PROF_NOW(); (void)pe0;
   E.page_off = pageX.v; nx_eye_draw d[2]; nx_eyes_draw(&E, now, d);
+  bool dim_clock = S.m == M_SLEEP && S.hal.night_display && S.hal.night_display() == 1;
+  hidden(lbl_sleep_time, !dim_clock);
+  if (dim_clock) { d[0].body_a = d[1].body_a = d[0].arc_a = d[1].arc_a = 0; }
   float pulse = fmodf(now / 1500.f, 1.f);
   for (int i = 0; i < 2; i++) {
     eye_o *o = &EO[i]; nx_eye_draw *e = &d[i]; int w = (int)(e->w + .5f), h = (int)(e->h + .5f);
@@ -1433,14 +1516,18 @@ void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code) 
 }
 nx_settings *nx_os_settings(void) { return &S.cfg; }
 void nx_os_settings_changed(bool alarm_changed) {
-  if (!S.ready) return; if (alarm_changed) { S.fired_min = -1; S.snooze_epoch = 0; }
+  if (!S.ready) return;
+  if (alarm_changed) {
+    S.fired_min = -1;
+    if (!S.hal.external_alarms) nx_snooze_clear(&S.snooze);
+  }
   if (S.cfg.theme != S.theme) { mode_t_ m = S.m; build_all(); S.eye_col = S.col->eye[S.eye_key]; if (m == M_CONTROLS) set_mode(M_CONTROLS); }
   ctl_refresh(); update_texts();
 }
 void nx_os_set_weather(bool v, float t, const char *c, float hi, float lo) { S.wx.valid = v; S.wx.t = t; S.wx.hi = hi; S.wx.lo = lo; snprintf(S.wx.cond, sizeof S.wx.cond, "%s", c ? c : ""); if (S.ready) update_texts(); }
 void nx_os_set_events(const nx_event *ev, int n) { S.nev = n > 8 ? 8 : n; memcpy(S.ev, ev, sizeof(nx_event) * (size_t)S.nev); if (S.ready) update_texts(); }
 void nx_os_set_room(bool v, float t, float h) { if (!S_p) return; S.room.valid = v; S.room.t = t; S.room.h = h; if (S.ready) update_texts(); }
-void nx_os_set_snore(int m) { S.snore_min = m; }
+void nx_os_set_snore(int m) { (void)m; } /* Legacy callback: room sound cannot identify snoring. */
 void nx_os_set_brief_override(const nx_brief *b) { if (b) S.over = *b; else memset(&S.over, 0, sizeof S.over); }
 void nx_os_set_conn(bool ble, bool wifi) { S.ble = ble; S.wifi = wifi; }
 void nx_os_pair_done(void) { if (S.m == M_PAIR) { S.pair_code[0] = 0; go_rest(); } }
@@ -1485,6 +1572,7 @@ void nx_os_stir(void) { if (S.m != M_SLEEP) return; for (int i = 0; i < 2; i++) 
 void nx_os_force(const char *w) {
   if (!strcmp(w, "idle")) go_idle(); else if (!strcmp(w, "sleep")) { S.manual_sleep = true; go_sleep(); } else if (!strcmp(w, "clock")) go_clock(0);
   else if (!strcmp(w, "controls")) open_controls(); else if (!strcmp(w, "picker")) { open_controls(); open_picker(); } else if (!strcmp(w, "alarm")) fire_alarm();
+  else if (!strcmp(w, "end_night")) { mark_awake(); go_idle(); }
   else if (!strcmp(w, "brief")) briefing(); else if (!strcmp(w, "voice")) ask(); else if (!strcmp(w, "pair")) go_pair(); else if (!strcmp(w, "wifi")) open_wifi(M_CONTROLS);
   else if (!strcmp(w, "weather")) { go_clock(1); } else if (!strcmp(w, "next")) { go_clock(2); }
   else if (!strcmp(w, "wifi_pass") && S.m == M_WIFI && wf_n > 0) wf_pick(0);   /* NOCTIS merge: screenshots */
@@ -1496,6 +1584,14 @@ void nx_os_ring(const char *label) {
   if (!S.ready) return;
   dawn_pre = 0; fire_alarm();
   set_text(lbl_alabel, label && label[0] ? label : "Alarm");
+}
+time_t nx_os_snooze_time(void) {
+  if (!S_p || !S.ready || !S.snooze.duration_ms) return 0;
+  uint32_t remaining_ms = nx_snooze_remaining_ms(&S.snooze, lv_tick_get());
+  return now_epoch() + (remaining_ms + 999u) / 1000u;
+}
+bool nx_os_snooze_due(void) {
+  return S_p && S.ready && nx_snooze_due(&S.snooze, lv_tick_get());
 }
 void nx_os_dawn(float p) { dawn_pre = clampf(p, 0, 1); }
 void nx_os_noise(void) {

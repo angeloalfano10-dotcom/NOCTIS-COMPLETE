@@ -14,6 +14,10 @@ void hal_backlight(uint8_t percent);        /* 0..100 */
 int hal_volume_get(void);                   /* speaker volume 0..100 (the assistant's voice and chimes) */
 void hal_volume_set(int volume);            /* saved */
 void hal_sound_chime(uint8_t volume);       /* one soft two-note chime, volume 0..100 */
+#ifdef NOCTIS_NX
+void hal_alarm_volume(int volume);          /* temporary override; must not change the stored setting */
+void hal_wake_sound(uint8_t tone, uint8_t level); /* tone ID and volume/phrase selector */
+#endif
 void hal_sound_stop(void);
 void hal_vibrate(uint16_t ms);              /* pulse the hub's vibration motor, if fitted */
 bool hal_settings_load(const char *key, void *buf, size_t len);
