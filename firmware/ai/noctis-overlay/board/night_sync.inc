@@ -168,6 +168,7 @@ static void snapshot(cJSON* out, time_t now) {
         if (skip == i || book->rang[i] > now)
             cJSON_AddNumberToObject(r,"omit",skip == i ? skipped : book->rang[i]);
     }
+    noctis_update_snapshot(out);   // "fw": the version, and an update if there is one (docs/OTA.md)
 }
 
 // One outstanding exchange. Network worker owns both trees except during the LVGL handoff.
@@ -176,6 +177,7 @@ static cJSON* result;
 static int64_t last_seq;
 static void tick(time_t now, bool editable) {
     if (night) night->tick(now);
+    noctis_update_tick(now, editable, tracking.load());   // when an over-the-air update may run (docs/OTA.md)
     auto req = pending.load();
     if (!req) return;
     auto out = result = cJSON_CreateObject();
@@ -198,6 +200,14 @@ static void tick(time_t now, bool editable) {
         else if (!strcmp(op,"alarms")) {
             if (!editable || !replace(req,now))
                 cJSON_AddStringToObject(out,"error","Return NOCTIS to its face and refresh alarms before saving.");
+            else snapshot(out,now);
+        } else if (!strcmp(op,"fwcheck") || !strcmp(op,"fwinstall") || !strcmp(op,"fwauto")) {
+            // over-the-air updates (docs/OTA.md): look for one, install the one the phone saw, switch automatic on/off
+            char why[100] = "";
+            bool ok = true;
+            if (!strcmp(op,"fwauto")) noctis_update_set_auto(num(req,"on") == 1 || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"on")));
+            else ok = noctis_update_request(op + 2, str(req,"v"), why, sizeof why);
+            if (!ok) cJSON_AddStringToObject(out,"error",why);
             else snapshot(out,now);
         } else if (!strcmp(op,"wake")) {
             if (llabs(now - num(req,"wall")) <= 10) alarm_early(str(req,"id"),now);

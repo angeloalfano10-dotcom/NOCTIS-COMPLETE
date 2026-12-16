@@ -1,0 +1,149 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 35096932..6fdab244 100755
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -10,6 +10,12 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+ idf_build_set_property(MINIMAL_BUILD ON)
+ 
+ set(PROJECT_VER "2.5.3")
++# NOCTIS: the firmware's own version (the number the update system compares) lives in the board's VERSION file.
++# Bump it for every release you publish (docs/OTA.md).
++if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/main/boards/noctis/VERSION")
++    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/main/boards/noctis/VERSION" PROJECT_VER LIMIT_COUNT 1)
++    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/main/boards/noctis/VERSION")
++endif()
+ project(xiaozhi)
+ 
+ # Only the reconnect path should consume the station scan results. The
+diff --git a/main/application.cc b/main/application.cc
+index 58abcab3..36b2fc73 100644
+--- a/main/application.cc
++++ b/main/application.cc
+@@ -1,4 +1,7 @@
+ #include "application.h"
++#if CONFIG_BOARD_TYPE_NOCTIS
++#include "boards/noctis/noctis_update.h"
++#endif
+ #include "assets.h"
+ #include "assets/lang_config.h"
+ #include "audio_codec.h"
+@@ -1372,6 +1375,38 @@ bool Application::UpgradeFirmware(const std::string& url, const std::string& ver
+     }
+ }
+ 
++#if CONFIG_BOARD_TYPE_NOCTIS
++// NOCTIS: one update round (docs/OTA.md). Runs in the main task, only when the device is idle. Quiets the audio like
++// UpgradeFirmware does (TLS and the download need the memory the audio uses), asks the update server what is new,
++// and installs only what noctis_update.cc accepts (signed, newer, allowed right now).
++void Application::NoctisUpdateRound(int mode) {
++    auto m = static_cast<noctis_update_mode_t>(mode);
++    if (GetDeviceState() != kDeviceStateIdle || !noctis_update_round_begin(&m)) {
++        noctis_update_round_end(false);
++        return;
++    }
++    if (protocol_ && protocol_->IsAudioChannelOpened()) {
++        protocol_->CloseAudioChannel();
++    }
++    audio_service_.Stop();
++    vTaskDelay(pdMS_TO_TICKS(1000));
++
++    char url[192], version[16];
++    bool install = noctis_update_fetch(m, url, sizeof(url), version, sizeof(version));
++    bool installed = false;
++    if (install) {
++        installed = UpgradeFirmware(url, version);   // reboots when it worked; Starts the audio again when it didn't
++        if (!installed) {
++            DismissAlert();
++            SetDeviceState(kDeviceStateIdle);        // UpgradeFirmware leaves the state on "upgrading" after a failure
++        }
++    } else {
++        audio_service_.Start();
++    }
++    noctis_update_round_end(installed);
++}
++#endif
++
+ void Application::WakeWordInvoke(const std::string& wake_word) {
+     if (!protocol_) {
+         return;
+diff --git a/main/application.h b/main/application.h
+index 1fa825ef..097e617a 100644
+--- a/main/application.h
++++ b/main/application.h
+@@ -111,6 +111,7 @@ public:
+     void Reboot();
+     void WakeWordInvoke(const std::string& wake_word);
+     bool UpgradeFirmware(const std::string& url, const std::string& version = "");
++    void NoctisUpdateRound(int mode);   // NOCTIS: one over-the-air update round, in the main task (docs/OTA.md)
+     bool CanEnterSleepMode();
+     void SendMcpMessage(const std::string& payload);
+     void RegisterMcpBroadcastCallback(std::function<void(const std::string&)> callback);
+diff --git a/main/mcp_server.cc b/main/mcp_server.cc
+index 75e67473..f1a34fbd 100644
+--- a/main/mcp_server.cc
++++ b/main/mcp_server.cc
+@@ -142,6 +142,7 @@ void McpServer::AddUserOnlyTools() {
+                     });
+ 
+     // Firmware upgrade
++#if !CONFIG_BOARD_TYPE_NOCTIS   // NOCTIS: the assistant must never be able to flash software (docs/OTA.md)
+     AddUserOnlyTool(
+         "self.upgrade_firmware",
+         "Upgrade firmware from a specific URL. This will download and install the firmware, then "
+@@ -162,6 +163,7 @@ void McpServer::AddUserOnlyTools() {
+ 
+             return true;
+         });
++#endif
+ 
+     // Display control
+ #ifdef HAVE_LVGL
+diff --git a/main/ota.cc b/main/ota.cc
+index 278789da..8d0ac307 100644
+--- a/main/ota.cc
++++ b/main/ota.cc
+@@ -2,6 +2,9 @@
+ #include "system_info.h"
+ #include "settings.h"
+ #include "assets/lang_config.h"
++#if CONFIG_BOARD_TYPE_NOCTIS
++#include "boards/noctis/noctis_update.h"
++#endif
+ 
+ #include <freertos/FreeRTOS.h>
+ #include <freertos/task.h>
+@@ -258,11 +261,22 @@ NetworkResult<> Ota::CheckVersion() {
+         ESP_LOGW(TAG, "No firmware section found!");
+     }
+ 
++#if CONFIG_BOARD_TYPE_NOCTIS
++    // NOCTIS: the Xiaozhi server never decides what runs on a NOCTIS (not even with "force"). Updates come only from
++    // noctis_update.cc: a manifest signed with NOCTIS's own key (docs/OTA.md).
++    has_new_version_ = false;
++#endif
++
+     cJSON_Delete(root);
+     return {};
+ }
+ 
+ void Ota::MarkCurrentVersionValid() {
++#if CONFIG_BOARD_TYPE_NOCTIS
++    // NOCTIS: a new image is marked good by the health watch in noctis_update.cc (3 minutes of the UI running),
++    // not by "the network answered" (a NOCTIS without Wi-Fi is still a good alarm clock).
++    return;
++#endif
+     auto partition = esp_ota_get_running_partition();
+     if (strcmp(partition->label, "factory") == 0) {
+         ESP_LOGI(TAG, "Running from factory partition, skipping");
+@@ -283,6 +297,11 @@ void Ota::MarkCurrentVersionValid() {
+ }
+ 
+ bool Ota::Upgrade(const std::string& firmware_url, std::function<void(int progress, size_t speed)> callback) {
++#if CONFIG_BOARD_TYPE_NOCTIS
++    // NOCTIS: every way in (the Xiaozhi server, the assistant's tool, a typo) ends here, and only the image named by
++    // a verified, signed manifest gets through. The code below is Xiaozhi's own, kept for the other boards.
++    return noctis_update_download(firmware_url, callback);
++#endif
+     ESP_LOGI(TAG, "Upgrading firmware from %s", firmware_url.c_str());
+     esp_ota_handle_t update_handle = 0;
+     auto update_partition = esp_ota_get_next_update_partition(NULL);
