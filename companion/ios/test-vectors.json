@@ -1,0 +1,32 @@
+{
+  "note": "TEST KEYS ONLY. Made with server/noctis_bridge.py. Match these byte for byte before touching the network.",
+  "pair_topic": {
+    "code": "481293",
+    "topic": "noctis-pair-c1cd3fcc9829a5491af4bc4c"
+  },
+  "nonce": "00112233445566778899aabb",
+  "app_private_key_raw_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+  "app_public_key_spki_der_base64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAhfmF/C2RDkoJ4+WmZ5pojpPLBUr321s32bluAKC1O0ZSn3ry5dxLS3aPKhaqHZaVvRfx1hZllLyiXxlMG5XlA==",
+  "bridge_private_key_raw_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+  "bridge_public_key_spki_der_base64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1lqTl3yqPRsIGFL/V6eeRl8WYFdzBLrq1QXdOkhYnPNQGF6JU3LfYiHqOhN1V+Rz/dtnVfBb1QfDxTP86ckShQ==",
+  "ecdh_shared_secret_hex": "ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6",
+  "channel_key_hex": "161ee5f84d2068d7baab7ab52c04cd82e5c29bfa0b6814830e5e8b0c2e0bcd15",
+  "pair_reply_box": {
+    "iv_hex": "a0a0a0a0a0a0a0a0a0a0a0a0",
+    "aad": "pair:00112233445566778899aabb",
+    "plaintext": "{\"channel\": \"0123456789abcdef0123456789abcdef\", \"board\": \"NOCTIS\"}",
+    "box_base64": "oKCgoKCgoKCgoKCghin90TRvfFED05JxF2NZ2v72GfhWR53aSvwjWmWKYhkFLU9mhB9Feq5RtKsJE+u146DG8jjhYJAQIA7/mLbTSSjKspRbo4pR+tRDrmmDwFFC2g=="
+  },
+  "request_box": {
+    "iv_hex": "b1b1b1b1b1b1b1b1b1b1b1b1",
+    "aad": "noctis-app-0123456789abcdef0123456789abcdef-up",
+    "plaintext": "{\"id\":\"r1\",\"op\":\"hello\",\"args\":{}}",
+    "box_base64": "sbGxsbGxsbGxsbGxXms+hkYzW6QaVFLv8fjPx6G/JNaf7o21DhVEtOcpOQSQ/ca43of/NINeCO9e0Tii/48="
+  },
+  "reply_box": {
+    "iv_hex": "c2c2c2c2c2c2c2c2c2c2c2c2",
+    "aad": "noctis-app-0123456789abcdef0123456789abcdef-dn",
+    "plaintext": "{\"re\":\"r1\",\"ok\":true,\"events\":[]}",
+    "box_base64": "wsLCwsLCwsLCwsLCw35GzBm7Lmx4fc113GLH9/f5RN0eTwpfEwFvr2ek5ligeZPxL/I5i26GGEhJC3ruyA=="
+  }
+}

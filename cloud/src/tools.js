@@ -1,0 +1,122 @@
+// The tools NOCTIS's assistant can call, described exactly as the PC bridge (server/noctis_bridge.py) described them.
+const obj = (props, req) => ({ type: "object", properties: props, required: req });
+const LOCAL = "Local time as YYYY-MM-DD HH:MM (24-hour, no time zone).";
+
+export function calendarTools() {
+  // no date in here: the assistant fetches these once per connection, which can last days
+  return [
+    { name: "calendar.list_events",
+      description: "List the owner's Google Calendar events between two dates (inclusive), in their local time. " +
+        "Each event has an id, used to update or delete it. To find one event by name, pass query " +
+        "and no dates: it searches the next 60 days. The reply's 'now' is the owner's current date " +
+        "and time.",
+      inputSchema: obj({ date_from: { type: "string", description: "YYYY-MM-DD, default today" },
+        date_to: { type: "string", description: "YYYY-MM-DD, default date_from" },
+        query: { type: "string", description: "only events matching these words" } }, []) },
+    { name: "calendar.create_event",
+      description: "Add an event to the owner's Google Calendar. Work out the date from today's date (the " +
+        "'now' of self.noctis.get_preferences or calendar.list_events). Read back the day and time " +
+        "from the reply.",
+      inputSchema: obj({ title: { type: "string" }, start: { type: "string", description: LOCAL },
+        duration_minutes: { type: "integer", description: "default 60" }, location: { type: "string" },
+        description: { type: "string" } }, ["title", "start"]) },
+    { name: "calendar.update_event",
+      description: "Change an event in the owner's Google Calendar: rename it, move it, change its length, " +
+        "location or notes. Find its id with calendar.list_events first. Give only what changes. " +
+        "The reply is the event as Google now has it: say that back. Only say it changed if the " +
+        "reply says updated.",
+      inputSchema: obj({ event_id: { type: "string" }, title: { type: "string", description: "new title" },
+        start: { type: "string", description: "new start. " + LOCAL },
+        duration_minutes: { type: "integer", description: "new length" }, location: { type: "string" },
+        description: { type: "string", description: "new notes" } }, ["event_id"]) },
+    { name: "calendar.delete_event",
+      description: "Delete an event from the owner's Google Calendar (get its id from " +
+        "calendar.list_events). Confirm with the user first which event they mean.",
+      inputSchema: obj({ event_id: { type: "string" } }, ["event_id"]) },
+    { name: "calendar.disconnect",
+      description: "Unlink the owner's Google Calendar from NOCTIS, when they ask to disconnect, unlink or " +
+        "remove their calendar or Google account, or to link a different account. Ask them to " +
+        "confirm first. Afterwards NOCTIS can't see or change their calendar until they connect " +
+        "again (calendar.connect, or Settings > Google Calendar on NOCTIS).",
+      inputSchema: obj({}, []) },
+  ];
+}
+
+export function appTools(withEmail) {
+  const tools = [
+    { name: "noctis.get_owner_settings",
+      description: "The owner's own settings from the offhours phone app: what to call them, their personality " +
+        "and how to speak in it, how long answers should be, things to keep in mind about them, and " +
+        "the people NOCTIS may email. Call it at the start of every conversation, together with " +
+        "self.noctis.get_preferences. Where both say something, these settings win.",
+      inputSchema: obj({}, []) },
+    { name: "noctis.remember_setting",
+      description: "Save a change the owner asked for by voice, so their offhours app shows it too. setting is " +
+        "personality (value Warm, Calm or Professional; call self.noctis.set_personality as well) or " +
+        "nickname (what they want to be called).",
+      inputSchema: obj({ setting: { type: "string", enum: ["personality", "nickname"] }, value: { type: "string" } }, ["setting", "value"]) },
+    { name: "noctis.link_phone",
+      description: "Link the owner's phone (the offhours app) to this NOCTIS, when they ask to link, pair or " +
+        "connect their phone or the app. Returns a six-digit code: read it slowly in two groups of " +
+        "three (for example 'four eight one, two nine three') and tell them to type it into the " +
+        "offhours app. It works for 10 minutes.",
+      inputSchema: obj({}, []) },
+  ];
+  if (withEmail) {
+    tools.push({ name: "email.send",
+      description: "Send a short note from the owner's Gmail, only to someone in their people list (see " +
+        "noctis.get_owner_settings). First write the note in the owner's voice, read it back and " +
+        "ask 'Send it?'. Call this only after a clear yes. to is the person's name as listed.",
+      inputSchema: obj({ to: { type: "string" }, subject: { type: "string", description: "a few words" }, body: { type: "string" } }, ["to", "body"]) });
+  }
+  return tools;
+}
+
+export function toolList(withCalendar) {
+  const tools = [
+    { name: "noctis.apply_voice",
+      description: "Switch the speaking voice of NOCTIS. voice is one of: Emily, Smith, Sarah, " +
+        "Dryw, Skye, Alvin. After it succeeds call self.noctis.voice_applied.",
+      inputSchema: { type: "object", properties: { voice: { type: "string" } }, required: ["voice"] } },
+    ...appTools(withCalendar),
+  ];
+  if (withCalendar) {
+    tools.push({ name: "calendar.connect",
+      description: "Link the owner's Google Calendar. Returns a link to show as a QR " +
+        "code, or says it is already connected (and which account).",
+      inputSchema: { type: "object", properties: {} } });
+    tools.push(...calendarTools());
+  }
+  return tools;
+}
+
+// the voices the board offers (src/noctis/onboard.c), by name
+export const VOICES = {
+  emily: "en_female_emily_mars_bigtts", smith: "en_male_smith_mars_bigtts", sarah: "en_female_sarah_mars_bigtts",
+  dryw: "en_male_dryw_mars_bigtts", skye: "zh_female_shuangkuaisisi_moon_bigtts", alvin: "zh_male_wennuanahu_moon_bigtts",
+};
+
+export const STYLE_GUIDE = {
+  Warm: "Warm: speak kindly and warmly, like a caring friend. A little gentle humour is welcome. Keep replies short and natural.",
+  Calm: "Calm: speak softly and slowly with a soothing, peaceful tone. Use short, simple sentences. " +
+    "No jokes and no exclamation marks; help the listener relax.",
+  Professional: "Professional: be concise, precise and neutral, like a professional assistant. Give the " +
+    "answer first. No small talk, no filler, no emojis and no pet names.",
+};
+export const LENGTH_GUIDE = {
+  brief: "Answer in one sentence unless they ask for more.",
+  short: "Keep answers to two or three sentences.",
+  detail: "Give fuller answers when the question needs it, still without filler.",
+};
+export const SETTINGS_DEFAULT = { nickname: "", personality: "", voice: "", length: "brief", about: "" };
+export const title = (s) => String(s).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+export function cleanSettings(a) {
+  const out = {};
+  if (typeof a.nickname === "string") out.nickname = a.nickname.trim().slice(0, 40);
+  if (a.personality in STYLE_GUIDE) out.personality = a.personality;
+  if (String(a.voice || "").toLowerCase() in VOICES) out.voice = title(a.voice);
+  if (a.length in LENGTH_GUIDE) out.length = a.length;
+  if (typeof a.about === "string") out.about = a.about.trim().slice(0, 500);
+  return out;
+}

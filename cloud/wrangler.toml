@@ -1,0 +1,45 @@
+# NOCTIS bridge on Cloudflare Workers (free plan). Secrets are set with `npx wrangler secret put NAME`:
+#   COMPOSIO_API_KEY, XIAOZHI_CONSOLE_TOKEN, COMPOSIO_AUTH_CONFIG_GOOGLECALENDAR, COMPOSIO_AUTH_CONFIG_GMAIL,
+#   BOARDS_JSON (server/boards.json), ADMIN_TOKEN (any long random string, for /admin/*),
+#   SEED_APP_STATE and SEED_BEDSIDE (server/app_state.json and server/private-sync/owner.json, read once at first start)
+name = "noctis-bridge"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+DEFAULT_TZ = "Europe/Chisinau"
+PUBLIC_URL = "https://noctis-bridge.noctis-bridge.workers.dev"
+
+[[durable_objects.bindings]]
+name = "BRIDGE"
+class_name = "Bridge3"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Bridge"]
+
+# v2: the same object under a new class name (keeps its storage); forced the running copy onto new code
+[[migrations]]
+tag = "v2"
+renamed_classes = [{ from = "Bridge", to = "Bridge2" }]
+
+# v3: a running object never picked up new code (it is never idle: agent line, open app streams), so the old class is
+# deleted (which stops it) and a fresh one starts from SEED_APP_STATE / SEED_BEDSIDE. From now on: POST /admin/restart.
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Bridge3"]
+
+[[migrations]]
+tag = "v4"
+deleted_classes = ["Bridge2"]
+
+# wakes the bridge every minute should Cloudflare ever stop it
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true
