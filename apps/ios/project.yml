@@ -72,6 +72,8 @@ targets:
         NSCalendarsFullAccessUsageDescription: "NOCTIS reads your calendars to show what's first tomorrow, and sends the next two days to your NOCTIS so it can tell you. It never adds, changes or deletes events."
         # Asked only when the owner taps Connect on Apple Health. Read only: never writes to Health or uploads records.
         NSHealthShareUsageDescription: "NOCTIS can optionally read sleep analysis from Apple Health to compare alongside your room-sound estimate. It never writes to Health."
+        # Apple requires this key whenever the app has the HealthKit entitlement, even though the app only reads.
+        NSHealthUpdateUsageDescription: "NOCTIS only reads sleep from Apple Health. It never adds, changes or deletes anything in Health."
         NoctisSignInWithApple: $(SIGN_IN_WITH_APPLE)
     settings:
       base:
