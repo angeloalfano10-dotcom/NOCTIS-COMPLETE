@@ -1,0 +1,18 @@
+{
+  "name": "noctis-bridge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/crypto.test.mjs && node test/control.test.mjs && node test/fleet.test.mjs && node test/console.test.mjs && node test/reliability.test.mjs && node test/angelo.test.mjs && node --test test/relay.test.mjs test/firmware.test.mjs test/firmware.integration.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "allowScripts": {
+    "workerd@1.20261208.1": true,
+    "esbuild@0.28.2": true,
+    "sharp@0.35.5": true
+  }
+}
