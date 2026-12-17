@@ -110,6 +110,14 @@ public enum StageWords {
         return "in \(Int((Double(minutes) / 60).rounded())) h"
     }
 
+    /// "7 h 4 min", "45 min", "8 h": how long something lasted.
+    public static func length(_ seconds: TimeInterval) -> String {
+        let minutes = Int((max(0, seconds) / 60).rounded())
+        if minutes < 60 { return "\(minutes) min" }
+        let h = minutes / 60, m = minutes % 60
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+    }
+
     /// "Today", "Tomorrow", or the day's name.
     public static func day(of date: Date, from now: Date, calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return "Today" }
@@ -129,55 +137,127 @@ public struct TonightPanel: Equatable, Sendable {
         public var value: String
     }
 
+    /// What the card's button does: the state's own action, or, by day and in the first minutes of the morning, the
+    /// mockup's "Change wake time" and "Done".
+    public enum Button: Equatable, Sendable {
+        case primary
+        case changeWakeTime
+        case done
+    }
+
+    /// Last night, for the morning card: how long NOCTIS heard quiet sleep and when the night ended.
+    public struct LastNight: Equatable, Sendable {
+        public var slept: TimeInterval
+        public var woke: Date
+        public init(slept: TimeInterval, woke: Date) {
+            self.slept = slept
+            self.woke = woke
+        }
+    }
+
     public var strong: String
     public var soft: String?
     public var rows: [Row]
     public var button: String
+    public var does: Button = .primary
 
     /// How long before the alarm NOCTIS suggests going to bed.
     public static let sleepGoal: TimeInterval = 8 * 3600
+    /// How long after waking the card stays a good-morning card (unless Done is tapped sooner).
+    public static let morningCard: TimeInterval = 40 * 60
 
     /// - Parameters:
-    ///   - firstEvent: tomorrow's first plan, already in words ("Microeconomics 8:30 AM").
+    ///   - firstEvent: tomorrow's first plan, already in words ("Microeconomics · 8:30 AM").
+    ///   - nextUp: today's next plan, in words ("Football · 5:30 PM"), and its short form ("Football at 5:30.").
+    ///   - name: what NOCTIS calls the person, for "Good morning, Maya."
+    ///   - lastNight: the night that just ended, for the morning card; nil once it was dismissed.
+    ///   - lowSun: the sun is low in the late afternoon (the golden hour).
     ///   - time: how the phone writes a time of day.
     public static func build(presentation: TonightPresentation, now: Date, alarmAt: Date?, firstEvent: String?,
-                             weather: CurrentWeather?, linked: Bool, time: (Date) -> String) -> TonightPanel {
+                             nextUp: (line: String, short: String)? = nil, name: String? = nil, lastNight: LastNight? = nil,
+                             lowSun: Bool = false, weather: CurrentWeather?, linked: Bool,
+                             calendar: Calendar = .current, time: (Date) -> String) -> TonightPanel {
         let action = buttonTitle(presentation.primaryAction)
-        var rows: [Row] = []
-        if let firstEvent { rows.append(Row(label: "Tomorrow", value: firstEvent)) }
+        let comma = name.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : ", " + $0 } ?? ""
+        var tomorrow: [Row] = []
+        if let firstEvent { tomorrow.append(Row(label: "Tomorrow", value: firstEvent)) }
         let bedBy = alarmAt.map { $0.addingTimeInterval(-sleepGoal) }
+        let hour = calendar.component(.hour, from: now)
 
         switch presentation.kind {
         case .activeTracking:
-            return TonightPanel(strong: "Sleep well.", soft: "NOCTIS is keeping track of the night.", rows: rows, button: action)
+            return TonightPanel(strong: "Sleep well.", soft: "NOCTIS is keeping track of the night.", rows: tomorrow, button: action)
         case .disconnected:
             if !linked {
                 return TonightPanel(strong: "NOCTIS isn’t linked.", soft: "Link it to set your alarms.", rows: [], button: action)
             }
-            return TonightPanel(strong: "NOCTIS is offline.", soft: "Its alarms still ring.", rows: rows, button: action)
+            return TonightPanel(strong: "NOCTIS is offline.", soft: "Its alarms still ring.", rows: tomorrow, button: action)
         case .stale:
-            return TonightPanel(strong: "Checking NOCTIS.", soft: "Your alarms aren’t confirmed yet.", rows: rows, button: action)
+            return TonightPanel(strong: "Checking NOCTIS.", soft: "Your alarms aren’t confirmed yet.", rows: tomorrow, button: action)
         case .noAlarm:
-            return TonightPanel(strong: "No alarm set.", soft: "NOCTIS stays quiet in the morning.", rows: rows, button: action)
-        case .morning:
-            return TonightPanel(strong: "Good morning.", soft: weather.map(morningLine), rows: rows, button: action)
-        case .evening:
-            if let bedBy {
-                let left = bedBy.timeIntervalSince(now)
-                let value = left > 0 && left < 3 * 3600 ? "\(time(bedBy)) · \(StageWords.until(left))" : time(bedBy)
-                rows.append(Row(label: "Bed by", value: value))
-                if left <= 0 && left > -4 * 3600 {
-                    return TonightPanel(strong: "Past bedtime.", soft: "Start sleep when you lie down.", rows: rows, button: action)
-                }
-                if left < 90 * 60 {
-                    return TonightPanel(strong: "Time to wind down.", soft: nil, rows: rows, button: action)
-                }
+            return TonightPanel(strong: "No alarm set.", soft: "NOCTIS stays quiet in the morning.", rows: tomorrow, button: action)
+        case .morning, .evening:
+            break
+        }
+
+        // The first minutes after waking: how the night went.
+        if presentation.kind == .morning, let lastNight, now >= lastNight.woke.addingTimeInterval(-15 * 60),
+           now < lastNight.woke.addingTimeInterval(morningCard) {
+            var rows: [Row] = []
+            if lastNight.slept >= 30 * 60 { rows.append(Row(label: "You slept", value: StageWords.length(lastNight.slept))) }
+            rows.append(Row(label: "Woke gently at", value: time(lastNight.woke)))
+            return TonightPanel(strong: "Good morning\(comma).", soft: nil, rows: rows, button: "Done", does: .done)
+        }
+
+        guard let bedBy else {
+            return TonightPanel(strong: hour < 12 ? "Good morning\(comma)." : "Good evening\(comma).", soft: nil, rows: tomorrow,
+                                button: action)
+        }
+        let left = bedBy.timeIntervalSince(now)
+        let night = hour >= 17 || hour < 5
+
+        // Late: the wake time matters now, not the bedtime.
+        if left <= 0 && left > -4 * 3600 {
+            var rows = tomorrow
+            if let alarmAt { rows.append(Row(label: "Wake time", value: time(alarmAt))) }
+            switch weather?.condition {
+            case .storm: return TonightPanel(strong: "Stormy night.", soft: "Sleep well\(comma).", rows: rows, button: action)
+            case .rain: return TonightPanel(strong: "Rainy night.", soft: "Sleep well\(comma).", rows: rows, button: action)
+            case .snow: return TonightPanel(strong: "Snowy night.", soft: "Sleep well\(comma).", rows: rows, button: action)
+            default: return TonightPanel(strong: "Past bedtime.", soft: "Start sleep when you lie down.", rows: rows, button: action)
             }
-            let hour = Calendar.current.component(.hour, from: now)
-            if hour >= 6 && hour < 17 {
-                return TonightPanel(strong: daytimeLine(weather), soft: "NOCTIS is resting.", rows: rows, button: action)
-            }
-            return TonightPanel(strong: "Your alarm is set.", soft: "NOCTIS has it.", rows: rows, button: action)
+        }
+        if left > 0 && left < 90 * 60 {
+            let rows = tomorrow + [Row(label: "Bed by", value: "\(time(bedBy)) · \(StageWords.until(left))")]
+            return TonightPanel(strong: "Time to wind down.", soft: nil, rows: rows, button: action)
+        }
+        let bedRow = Row(label: "Bed by", value: time(bedBy))
+        if hour < 5 {
+            return TonightPanel(strong: "Late night.", soft: "Start sleep when you lie down.", rows: tomorrow + [bedRow], button: action)
+        }
+        if night {
+            return TonightPanel(strong: "Good evening\(comma).", soft: nil, rows: tomorrow + [bedRow], button: action)
+        }
+
+        // By day: what is next today, the bedtime, and the wake time to change.
+        let rows = (nextUp.map { [Row(label: "Next up", value: $0.line)] } ?? tomorrow) + [bedRow]
+        let (strong, soft) = daytime(weather?.condition, hour: hour, lowSun: lowSun, next: nextUp?.short, comma: comma)
+        return TonightPanel(strong: strong, soft: soft, rows: rows, button: "Change wake time", does: .changeWakeTime)
+    }
+
+    /// The day's headline, as the mockup wrote it for each sky.
+    static func daytime(_ c: SkyCondition?, hour: Int, lowSun: Bool, next: String?, comma: String) -> (String, String?) {
+        let morning = hour < 12
+        switch c {
+        case .fog: return morning ? ("Foggy start.", "Leave a bit early.") : ("Foggy day.", next ?? "Take it slow out there.")
+        case .snow: return (morning ? "Snowy morning." : "Snowy day.", "Wrap up warm.")
+        case .rain: return (morning ? "Rainy morning." : "Rainy afternoon.", next ?? "Take a jacket.")
+        case .storm: return ("Stormy out.", next ?? "A good day to stay in.")
+        case .cloudy: return (morning ? "Grey morning." : "Grey afternoon.", next ?? "NOCTIS is resting.")
+        default:
+            if morning { return ("Enjoy your day\(comma).", nil) }
+            if lowSun { return ("Golden hour.", next ?? "NOCTIS is resting.") }
+            return ("Quiet day.", "NOCTIS is resting.")
         }
     }
 
@@ -189,26 +269,6 @@ public struct TonightPanel: Equatable, Sendable {
         case .refreshDevice: return "Refresh NOCTIS"
         case .linkDevice: return "Link NOCTIS"
         case .reviewLastNight: return "See last night"
-        }
-    }
-
-    static func daytimeLine(_ weather: CurrentWeather?) -> String {
-        switch weather?.condition {
-        case .fog: return "Foggy out."
-        case .rain: return "Rainy day."
-        case .storm: return "Stormy out."
-        case .snow: return "Snow today."
-        case .cloudy: return "Grey day."
-        default: return "Quiet day."
-        }
-    }
-
-    static func morningLine(_ weather: CurrentWeather) -> String {
-        switch weather.condition {
-        case .fog: return "Foggy, \(weather.temperature)°. Leave a bit early."
-        case .rain, .storm: return "\(weather.condition.words), \(weather.temperature)°. Take a jacket."
-        case .snow: return "Snow, \(weather.temperature)°. Go slowly."
-        default: return "\(weather.condition.words) and \(weather.temperature)° in \(weather.place)."
         }
     }
 }

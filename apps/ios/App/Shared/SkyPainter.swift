@@ -427,7 +427,8 @@ struct SkyPainter {
                         alpha: 0.3 * weight * (0.4 + 0.6 * Sky.smooth((l.sunElevation + 6) / 12)), bottom: true)
         case .storm:
             let c = CGPoint(x: X(-60) + X(560) * 0.86, y: Y(20) + Y(420) * 0.3)
-            g.fill(Path(ellipseIn: CGRect(x: X(-60), y: Y(20), width: X(560), height: Y(420))), with: .radialGradient(
+            // Filled over the whole sky, not clipped to the mockup's ellipse, so it fades out with no edge.
+            g.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
                 Gradient(stops: [.init(color: Color(red: 190 / 255, green: 205 / 255, blue: 1).opacity(0.55 * weight), location: 0),
                                  .init(color: Color(red: 150 / 255, green: 165 / 255, blue: 1).opacity(0.22 * weight), location: 0.32),
                                  .init(color: .clear, location: 0.66)]),
@@ -636,10 +637,12 @@ struct SkyPainter {
             let q = CGPoint(x: X(352 + p.0 * 1.4), y: Y(138 + p.1 * 1.4))
             if i == 0 { bolt.move(to: q) } else { bolt.addLine(to: q) }
         }
-        var glow = g
-        glow.addFilter(.blur(radius: 5 * s))
-        glow.stroke(bolt, with: .color(Color(red: 170 / 255, green: 190 / 255, blue: 1).opacity(0.85 * flash * storm)),
-                    style: StrokeStyle(lineWidth: 8 * s, lineCap: .round, lineJoin: .round))
+        // The glow in a layer of its own: a blur added to the sky's own context also blurred the numbers set over it.
+        g.drawLayer { glow in
+            glow.addFilter(.blur(radius: 5 * s))
+            glow.stroke(bolt, with: .color(Color(red: 170 / 255, green: 190 / 255, blue: 1).opacity(0.85 * flash * storm)),
+                        style: StrokeStyle(lineWidth: 8 * s, lineCap: .round, lineJoin: .round))
+        }
         g.stroke(bolt, with: .color(Color(skyHex: 0xF2F6FF).opacity(flash * storm)),
                  style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round, lineJoin: .round))
     }

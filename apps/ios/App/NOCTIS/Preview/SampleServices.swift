@@ -299,7 +299,10 @@ final class SampleBridge: BridgeAPI, FirmwareControl, @unchecked Sendable {
         try await gate()
         let tomorrow = Words.tomorrowKey(from: now)
         let later = Words.tomorrowKey(from: Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now)
-        return [CalendarEvent(title: "Standup with the team", start: tomorrow + " 08:30", allDay: false),
+        let today = Words.tomorrowKey(from: Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
+        return [CalendarEvent(title: "Lunch", start: today + " 13:00", allDay: false),
+                CalendarEvent(title: "Football", start: today + " 17:30", allDay: false),
+                CalendarEvent(title: "Microeconomics", start: tomorrow + " 08:30", allDay: false),
                 CalendarEvent(title: "Lunch with Maya", start: tomorrow + " 13:00", allDay: false),
                 CalendarEvent(title: "Dentist", start: later + " 10:00", allDay: false)]
     }

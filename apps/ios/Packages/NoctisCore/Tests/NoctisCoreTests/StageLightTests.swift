@@ -35,14 +35,21 @@ final class StageLightTests: XCTestCase {
         XCTAssertEqual(t.softAlpha, 0.60, accuracy: 1e-9)
     }
 
-    func testDawnTurnsTheGlassLightWithoutAJump() {
-        var previous = StageTone.at(elevation: -8, evening: 0, condition: .clear)
-        for i in 1...200 {
-            let t = StageTone.at(elevation: -8 + Double(i) * 0.1, evening: 0, condition: .clear)
-            XCTAssertLessThan(abs(t.light - previous.light), 0.05, "the glass jumped at \(i)")
-            XCTAssertLessThan(abs(t.ink.luminance - previous.ink.luminance), 0.06, "the words jumped at \(i)")
-            previous = t
+    func testTheGlassIsLightOrDarkNeverGrey() {
+        // Every height of the sun gives one glass or the other: no grey card in between.
+        for i in 0...300 {
+            let elevation = -30 + Double(i) * 0.25
+            for c in [SkyCondition.clear, .partlyCloudy, .fog, .snow, .cloudy, .rain, .storm] {
+                let t = StageTone.at(elevation: elevation, evening: 0, condition: c)
+                XCTAssertTrue(t.light == 0 || t.light == 1, "grey glass at \(elevation) for \(c)")
+            }
         }
+        // The mockup's sunrise (sun on the horizon) is already the light glass; its blue hour is still dark.
+        XCTAssertEqual(StageTone.at(elevation: 0, evening: 0, condition: .clear).light, 1)
+        XCTAssertEqual(StageTone.at(elevation: -10, evening: 0, condition: .clear).light, 0)
+        // Rain and grey cloud keep the dark glass all day.
+        XCTAssertEqual(StageTone.at(elevation: 30, evening: 0.5, condition: .rain).light, 0)
+        XCTAssertEqual(StageTone.at(elevation: 30, evening: 0.5, condition: .cloudy).light, 0)
     }
 
     func testTheKeyLightFollowsTheMockupPresets() {

@@ -11,13 +11,21 @@ struct TonightTab: View {
     @Environment(\.noctisActions) private var actions
     @Environment(\.activePage) private var active
     @State private var starting = false
+    /// The night whose good-morning card was put away with Done.
+    @AppStorage("noctis.morningDone") private var morningDone = ""
 
     var body: some View {
         let now = adjustNow(Date())
         let presentation = presentation(now: now)
         let next = sleep.nextAlarm
+        let latest = sleep.book.latest
+        let lastNight = latest.flatMap { night in
+            night.id.uuidString == morningDone ? nil : TonightPanel.LastNight(slept: night.asleep, woke: night.end)
+        }
+        let sky = stage.look(at: Date(), adjust: adjustNow)
         let panel = TonightPanel.build(presentation: presentation, now: now, alarmAt: next?.at, firstEvent: firstEventLine(now: now),
-                                       weather: model.current, linked: model.linked,
+                                       nextUp: nextUpLine(now: now), name: model.local.ai.nickname, lastNight: lastNight,
+                                       lowSun: sky.phase == .golden, weather: model.current, linked: model.linked,
                                        time: { $0.formatted(date: .omitted, time: .shortened) })
 
         StagePage(
@@ -31,7 +39,16 @@ struct TonightTab: View {
         ) {
             StagePanel(panel.strong, soft: panel.soft) {
                 ForEach(panel.rows, id: \.label) { PanelRow(label: $0.label, value: $0.value) }
-                primaryAction(presentation, title: panel.button)
+                switch panel.does {
+                case .primary:
+                    primaryAction(presentation, title: panel.button)
+                case .changeWakeTime:
+                    StageButton(title: panel.button) { actions.editAlarm(next?.alarm) }
+                case .done:
+                    StageButton(title: panel.button) {
+                        withAnimation(Pace.state) { morningDone = latest?.id.uuidString ?? "" }
+                    }
+                }
             }
         } details: {
             wakeDetails(presentation)
@@ -99,7 +116,28 @@ struct TonightTab: View {
 
     private func firstEventLine(now: Date) -> String? {
         guard let events = model.events, let first = Words.firstEvent(on: Words.tomorrowKey(from: now), in: events) else { return nil }
-        return first.allDay ? first.title : "\(first.title) \(Self.clock(first.time))"
+        return first.allDay ? first.title : "\(first.title) · \(Self.clock(first.time))"
+    }
+
+    /// Today's next timed plan: "Football · 5:30 PM", and "Football at 5:30." for the headline.
+    private func nextUpLine(now: Date) -> (line: String, short: String)? {
+        guard let events = model.events else { return nil }
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
+        let today = Words.tomorrowKey(from: yesterday)
+        let next = events
+            .filter { $0.date == today && !$0.allDay }
+            .compactMap { event -> (CalendarEvent, Date)? in
+                let parts = event.time.split(separator: ":").compactMap { Int($0) }
+                guard parts.count == 2,
+                      let at = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: now), at > now
+                else { return nil }
+                return (event, at)
+            }
+            .min { $0.1 < $1.1 }
+        guard let next else { return nil }
+        let (event, at) = next
+        let short = at.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        return ("\(event.title) · \(at.formatted(date: .omitted, time: .shortened))", "\(event.title) at \(short).")
     }
 
     /// "08:30" from the calendar, the way the phone writes times ("8:30 AM").

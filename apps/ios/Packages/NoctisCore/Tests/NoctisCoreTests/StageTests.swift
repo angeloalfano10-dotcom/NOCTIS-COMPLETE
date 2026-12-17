@@ -106,11 +106,61 @@ final class TonightPanelTests: XCTestCase {
         XCTAssertEqual(panel.button, "Start sleep")
     }
 
-    func testPastBedtime() {
+    func testPastBedtimeShowsTheWakeTime() {
         let alarm = now.addingTimeInterval(7 * 3600)
         let panel = TonightPanel.build(presentation: presentation(.evening, .startSleep), now: now, alarmAt: alarm,
-                                       firstEvent: nil, weather: nil, linked: true, time: time)
+                                       firstEvent: nil, weather: nil, linked: true, calendar: at(23), time: time)
         XCTAssertEqual(panel.strong, "Past bedtime.")
+        XCTAssertEqual(panel.rows, [.init(label: "Wake time", value: "T420")])
+        let storm = CurrentWeather(place: "Limassol", condition: .storm, temperature: 13)
+        let stormy = TonightPanel.build(presentation: presentation(.evening, .startSleep), now: now, alarmAt: alarm,
+                                        firstEvent: "Microeconomics · 8:30 AM", name: "Maya", weather: storm, linked: true,
+                                        calendar: at(23), time: time)
+        XCTAssertEqual(stormy.strong, "Stormy night.")
+        XCTAssertEqual(stormy.soft, "Sleep well, Maya.")
+        XCTAssertEqual(stormy.rows.map(\.label), ["Tomorrow", "Wake time"])
+        XCTAssertEqual(stormy.button, "Start sleep")
+    }
+
+    /// A calendar whose clock reads `hour` at `now`.
+    private func at(_ hour: Int) -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        let utcHour = Calendar(identifier: .gregorian).dateComponents(in: TimeZone(identifier: "UTC")!, from: now).hour ?? 0
+        cal.timeZone = TimeZone(secondsFromGMT: ((hour - utcHour + 36) % 24 - 12) * 3600)!
+        return cal
+    }
+
+    func testByDayTheCardSaysWhatIsNextAndOffersTheWakeTime() {
+        let alarm = now.addingTimeInterval(15 * 3600)
+        let rain = CurrentWeather(place: "Limassol", condition: .rain, temperature: 14)
+        let panel = TonightPanel.build(presentation: presentation(.evening, .startSleep), now: now, alarmAt: alarm,
+                                       firstEvent: "Microeconomics · 8:30 AM", nextUp: ("Football · 5:30 PM", "Football at 5:30."),
+                                       weather: rain, linked: true, calendar: at(15), time: time)
+        XCTAssertEqual(panel.strong, "Rainy afternoon.")
+        XCTAssertEqual(panel.soft, "Football at 5:30.")
+        XCTAssertEqual(panel.rows, [.init(label: "Next up", value: "Football · 5:30 PM"), .init(label: "Bed by", value: "T420")])
+        XCTAssertEqual(panel.button, "Change wake time")
+        XCTAssertEqual(panel.does, .changeWakeTime)
+        let clear = CurrentWeather(place: "Limassol", condition: .clear, temperature: 20)
+        let quiet = TonightPanel.build(presentation: presentation(.evening, .startSleep), now: now, alarmAt: alarm, firstEvent: nil,
+                                       weather: clear, linked: true, calendar: at(12), time: time)
+        XCTAssertEqual(quiet.strong, "Quiet day.")
+        let fog = CurrentWeather(place: "Limassol", condition: .fog, temperature: 11)
+        let foggy = TonightPanel.build(presentation: presentation(.morning, .reviewLastNight), now: now, alarmAt: alarm,
+                                       firstEvent: nil, weather: fog, linked: true, calendar: at(7), time: time)
+        XCTAssertEqual(foggy.strong, "Foggy start.")
+        XCTAssertEqual(foggy.soft, "Leave a bit early.")
+        XCTAssertEqual(foggy.button, "Change wake time")
+    }
+
+    func testEveningGreetsByName() {
+        let alarm = now.addingTimeInterval(11 * 3600)
+        let panel = TonightPanel.build(presentation: presentation(.evening, .startSleep), now: now, alarmAt: alarm,
+                                       firstEvent: "Lecture 8:30 AM", name: " Maya ", weather: nil, linked: true,
+                                       calendar: at(19), time: time)
+        XCTAssertEqual(panel.strong, "Good evening, Maya.")
+        XCTAssertNil(panel.soft)
+        XCTAssertEqual(panel.button, "Start sleep")
     }
 
     func testOfflineAndUnlinked() {
@@ -124,13 +174,20 @@ final class TonightPanelTests: XCTestCase {
         XCTAssertTrue(unlinked.rows.isEmpty)
     }
 
-    func testMorningFollowsTheWeather() {
-        let fog = CurrentWeather(place: "Limassol", condition: .fog, temperature: 9)
-        let panel = TonightPanel.build(presentation: presentation(.morning, .reviewLastNight), now: now, alarmAt: nil,
-                                       firstEvent: nil, weather: fog, linked: true, time: time)
-        XCTAssertEqual(panel.strong, "Good morning.")
-        XCTAssertEqual(panel.soft, "Foggy, 9°. Leave a bit early.")
-        XCTAssertEqual(panel.button, "See last night")
+    func testTheMorningCardShowsTheNightThenGivesWayToTheDay() {
+        let night = TonightPanel.LastNight(slept: 7 * 3600 + 4 * 60, woke: now.addingTimeInterval(-4 * 60))
+        let panel = TonightPanel.build(presentation: presentation(.morning, .reviewLastNight), now: now,
+                                       alarmAt: now.addingTimeInterval(24 * 3600), firstEvent: nil, name: "Maya", lastNight: night,
+                                       weather: nil, linked: true, calendar: at(6), time: time)
+        XCTAssertEqual(panel.strong, "Good morning, Maya.")
+        XCTAssertEqual(panel.rows, [.init(label: "You slept", value: "7 h 4 min"), .init(label: "Woke gently at", value: "T-4")])
+        XCTAssertEqual(panel.button, "Done")
+        XCTAssertEqual(panel.does, .done)
+        let later = TonightPanel.build(presentation: presentation(.morning, .reviewLastNight), now: now.addingTimeInterval(50 * 60),
+                                       alarmAt: now.addingTimeInterval(24 * 3600), firstEvent: nil, name: "Maya", lastNight: night,
+                                       weather: nil, linked: true, calendar: at(6), time: time)
+        XCTAssertEqual(later.strong, "Enjoy your day, Maya.")
+        XCTAssertEqual(later.does, .changeWakeTime)
     }
 
     func testEveryKindHasWords() {

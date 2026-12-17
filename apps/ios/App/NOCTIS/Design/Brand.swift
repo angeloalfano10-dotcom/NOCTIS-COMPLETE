@@ -344,12 +344,13 @@ struct WeatherPill: View {
 
     private var symbol: String {
         switch weather?.condition ?? .clear {
-        case .clear: return isDay ? "sun.max" : "moon.stars"
+        // The mockup's icons: a filled sun or moon on a clear sky, line drawings for the weather, three lines for fog.
+        case .clear: return isDay ? "sun.max.fill" : "moon.fill"
         case .partlyCloudy: return isDay ? "cloud.sun" : "cloud.moon"
         case .cloudy: return "cloud"
-        case .fog: return "cloud.fog"
+        case .fog: return "line.3.horizontal"
         case .rain: return "cloud.rain"
-        case .storm: return "cloud.bolt.rain"
+        case .storm: return "cloud.bolt"
         case .snow: return "cloud.snow"
         }
     }

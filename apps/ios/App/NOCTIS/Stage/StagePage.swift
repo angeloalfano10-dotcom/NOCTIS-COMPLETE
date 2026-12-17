@@ -145,7 +145,7 @@ struct StagePage<Panel: View, Details: View>: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metric.margin)
-                    .padding(.top, 30)
+                    .padding(.top, 56)
                     .padding(.bottom, 40 + layout.roomForBar)
                     .background(alignment: .top) { detailsBackdrop }
                     .environment(\.colorScheme, .dark)
@@ -161,7 +161,7 @@ struct StagePage<Panel: View, Details: View>: View {
         }
         .environment(\.stageInk, ink)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: active) {
+        .task(id: InkKey(active: active, weather: stage.fade.weather?.condition, lat: stage.lat, lon: stage.lon)) {
             guard active else { return }
             // The glass and its words follow the sky, slowly, and the tab bar with them.
             ink = StageInk(stage.look(at: Date(), adjust: adjustNow, fixed: skyTime).tone)
@@ -177,6 +177,15 @@ struct StagePage<Panel: View, Details: View>: View {
                 }
             }
         }
+    }
+
+    /// What the glass's colours depend on: the page being on screen, the weather and the place. A change starts the work out
+    /// again, so the card never keeps the colours of the sky it had before the forecast came in.
+    private struct InkKey: Equatable {
+        var active: Bool
+        var weather: SkyCondition?
+        var lat: Double?
+        var lon: Double?
     }
 
     /// The demo holds everything still, so the screenshot tests find the app idle between steps.
@@ -316,13 +325,14 @@ struct StagePage<Panel: View, Details: View>: View {
     /// The page under the first screen: the night, with a soft edge where it meets the sky. It runs on past the end, so
     /// pulling the page up never shows the sill behind it.
     private var detailsBackdrop: some View {
-        Brand.night
-            .padding(.bottom, -1200)
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [Brand.night.opacity(0), Brand.night], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 70)
-                    .offset(y: -70)
-            }
+        // The soft edge sits inside the page below the first screen: drawn above it, it made a dark band over the sill
+        // at the foot of the first screen.
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Brand.night.opacity(0), Brand.night], startPoint: .top, endPoint: .bottom)
+                .frame(height: 44)
+            Brand.night
+        }
+        .padding(.bottom, -1200)
     }
 }
 
@@ -343,8 +353,11 @@ struct StageLayout {
         height = page.height + insets.top + insets.bottom
         safeTop = insets.top
         u = max(page.width, 300) / 402
-        // The bar measured where it is, or where it will be: 26 points above the bottom, 62 tall.
-        barTop = measured > 0 ? measured - (pageTop - insets.top) : height - 88 * u
+        // Where MainView puts the bar: its foot 26 points above the bottom of the screen, 62 tall. (Measuring it from here
+        // came out 8 points low, which dropped the card and NOCTIS under the mockup's places.)
+        _ = measured
+        _ = pageTop
+        barTop = height - 26 - 62
     }
 
     func top(_ y: CGFloat) -> CGFloat { safeTop + (y - 62) * u }
@@ -355,11 +368,12 @@ struct StageLayout {
     /// How much more (or less) height this phone has than the mockup between its top and the card.
     var slack: CGFloat { panelBottom - top(756) }
 
-    /// NOCTIS's middle and size: 24.85 points to the centimetre on the mockup's screen.
+    /// NOCTIS's middle and size: 24.85 points to the centimetre on the mockup's screen. The middle is 4.7 points right of
+    /// the screen's: measured against the mockup on the Mac's pictures, where 25.7 put NOCTIS 21 points too far right.
     var framing: NoctisScene.Framing {
         let shrink = slack < 0 ? max(0.72, 1 + slack / 420) : 1
         let y = top(377.4) + (slack < 0 ? slack * 0.7 : slack * 0.5)
-        return .init(screenHeight: Double(height), centre: (Double(width / 2 + 25.7 * u * shrink), Double(y)),
+        return .init(screenHeight: Double(height), centre: (Double(width / 2 + 4.7 * u * shrink), Double(y)),
                      pointsPerCentimetre: Double(24.85 * u * shrink), width: Double(width))
     }
 

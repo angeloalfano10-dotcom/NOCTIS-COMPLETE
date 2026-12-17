@@ -583,9 +583,10 @@ final class NoctisScene {
     }
 
     /// The mockup's lights are in its render page's units; SceneKit's are lumens. 1 there is about 318 here before the
-    /// render page's filmic tone curve, which softens bright light: strong lights are scaled down a little more.
+    /// render page's filmic tone curve, which softens bright light: strong lights are scaled down a little more. Set against the
+    /// mockup's pictures on the Mac: at 0.78 NOCTIS came out a fifth darker than the mockup in every weather.
     private static func lumens(_ v: Double) -> CGFloat {
-        CGFloat(v * 318 * 0.78 / (1 + max(0, v - 2.5) * 0.06))
+        CGFloat(v * 318 * 0.92 / (1 + max(0, v - 2.5) * 0.06))
     }
 
     /// Lights NOCTIS and its sill for the sky, moving there over `duration` seconds so the change is never seen as a jump.
@@ -609,13 +610,17 @@ final class NoctisScene {
 
         sillTopMaterial.multiply.contents = l.sillTop.uiColor
         sillFrontMaterial.multiply.contents = l.sillFront.uiColor
+        // The mockup drew its sill flat in its own colours; lit only by the scene it came out half as bright under a low
+        // or grey sky. A little of its own colour keeps it near the mockup's while the shadow still falls on it.
+        sillTopMaterial.emission.contents = l.sillTop.mixed(with: SkyColor(0x000000), 0.72).uiColor
+        sillFrontMaterial.emission.contents = l.sillFront.mixed(with: SkyColor(0x000000), 0.72).uiColor
         sillTopMaterial.roughness.contents = l.sillRoughness
         lipMaterial.diffuse.contents = l.sillLip.uiColor
         // The footprint only matters when the light is wide and the shadow soft.
         contact.opacity = CGFloat(0.18 + 0.22 * min(l.spread / 14, 1))
         glow.opacity = CGFloat(l.glow) * (mood == .closed ? 0.4 : 1)
         SCNTransaction.commit()
-        scene.lightingEnvironment.intensity = CGFloat(l.environment * 1.6)
+        scene.lightingEnvironment.intensity = CGFloat(l.environment * 2.3)
         if abs(glowLevel - l.glow) > 0.01 {
             glowLevel = l.glow
             if let face { Self.showRims(in: face, glow: glowLevel) }

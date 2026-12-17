@@ -29,6 +29,8 @@ final class ScreenshotTests: XCTestCase {
         app.launchArguments = arguments
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "The app didn't start for \(scenario)", file: file, line: line)
+        // On a cold simulator the first screen can still be fading in after the settle time: wait for the tab bar first.
+        if sky != nil { _ = app.buttons["tab.tonight"].waitForExistence(timeout: 20) }
         Thread.sleep(forTimeInterval: settle)          // let the first animations finish
         let name = scenario + (dark ? "-dark" : "") + (text == nil ? "" : "-bigtext")
             + (sky.map { "-sky-\($0)" } ?? "") + (time.map { "-at-" + $0.replacingOccurrences(of: ":", with: "") } ?? "")
@@ -82,16 +84,17 @@ final class ScreenshotTests: XCTestCase {
     func testTonightDisconnectedState() { capture("tonightDisconnected") }
     func testTonightLargestDynamicType() { capture("tonightDisconnected", pages: 2, text: "UICTContentSizeCategoryAccessibilityXXXL") }
 
-    // The sky through the day and in every weather: the time of day follows the demo's clock, the weather `-NOCTIS_SKY`.
-    func testSkySunrise() { capture("tonight", settle: 4, sky: "clear", time: "07:05") }
-    func testSkyFog() { capture("tonight", settle: 4, sky: "fog", time: "08:20") }
-    func testSkySnow() { capture("tonight", settle: 4, sky: "snow", time: "10:40") }
-    func testSkyPartlyCloudy() { capture("tonight", settle: 4, sky: "partlyCloudy", time: "11:30") }
+    // The sky through the day and in every weather, at the mockup's own times: the time of day follows the demo's clock, the
+    // weather `-NOCTIS_SKY`.
+    func testSkySunrise() { capture("tonight", settle: 4, sky: "clear", time: "06:45") }
+    func testSkyFog() { capture("tonight", settle: 4, sky: "fog", time: "07:30") }
+    func testSkySnow() { capture("tonight", settle: 4, sky: "snow", time: "08:10") }
+    func testSkyPartlyCloudy() { capture("tonight", settle: 4, sky: "partlyCloudy", time: "09:30") }
     func testSkyClearDay() { capture("tonight", settle: 4, sky: "clear", time: "12:30") }
-    func testSkyOvercast() { capture("tonight", settle: 4, sky: "cloudy", time: "13:40") }
-    func testSkyRain() { capture("tonight", settle: 4, sky: "rain", time: "15:10") }
-    func testSkyGoldenHour() { capture("tonight", settle: 4, sky: "clear", time: "16:15") }
-    func testSkyStorm() { capture("tonight", settle: 4, sky: "storm", time: "19:30") }
+    func testSkyOvercast() { capture("tonight", settle: 4, sky: "cloudy", time: "14:15") }
+    func testSkyRain() { capture("tonight", settle: 4, sky: "rain", time: "15:40") }
+    func testSkyGoldenHour() { capture("tonight", settle: 4, sky: "clear", time: "16:45") }
+    func testSkyStorm() { capture("tonight", settle: 4, sky: "storm", time: "23:20") }
     func testSkyClearNight() { capture("tonight", settle: 4, sky: "clear", time: "22:30") }
 
     // Task #12 (Alarm editor + conflict banner)

@@ -167,7 +167,9 @@ public struct StageTone: Equatable, Sendable {
         case .clear, .partlyCloudy, .fog, .snow: bright = 1
         case .cloudy, .rain, .storm: bright = 0
         }
-        let light = bright * Sky.smooth((elevation + 1) / 5)
+        // Light or dark, never the grey in between: the glass turns once, as the sun clears the horizon (the mockup's sunrise
+        // is already white glass), and the page animates the change.
+        let light = bright * (elevation >= -1.5 ? 1 : 0)
         let dayness = Sky.smooth((elevation + 6) / 12)
         let high = Sky.smooth((elevation - 4) / 16)
         // Dark words for the light glass.
