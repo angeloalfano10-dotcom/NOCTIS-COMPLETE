@@ -210,7 +210,9 @@ static std::atomic<bool> s_noise{false};
 static std::atomic<int> check_wake_output{-1};
 
 #include "noctis_update.h"
+#include "alarm_storage.inc"
 #include "night_sync.inc"
+extern "C" bool bedside_pending(void) { return bedside::pending.load() != nullptr; }
 extern "C" bool bedside_active(void) { return bedside::tracking.load(); }
 extern "C" bool bedside_session(bool on) { return bedside::session(on); }
 extern "C" bool bedside_room_summary(int* observed, int* total, int* quiet) {
@@ -619,6 +621,7 @@ public:
         // Reads the device-ID revision from NVS once and caches it (see NoctisIdRev in system_info.cc). It must happen
         // here, on the main task: later callers (events_task, the network tasks) have PSRAM stacks and may not read flash.
         (void)SystemInfo::GetMacAddress();
+        reclaimLegacyAlarms();
         InitializeI2c();
         InitializeTca9554();
         pmic_ = new Pmic(i2c_bus_, 0x34);
@@ -1442,7 +1445,7 @@ static void events_task(void*) {
         bedside::poll();
         static int64_t next_calendar;
         if (!calendar_due && !s_cal_watch && esp_timer_get_time() < next_calendar) {
-            calendar_due = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(4000));
+            calendar_due = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(bedside::pollGapMs()));
             continue;
         }
         next_calendar = esp_timer_get_time() + 1800000000LL;
@@ -1460,7 +1463,7 @@ static void events_task(void*) {
                 cJSON_Delete(j);
             }
         }
-        calendar_due = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(4000));   // until asked, or 30 minutes
+        calendar_due = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(bedside::pollGapMs()));   // until asked, or 30 minutes
     }
 }
 

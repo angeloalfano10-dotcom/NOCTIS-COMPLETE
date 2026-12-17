@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { Bridge3 } from "../src/index.js";
 import { Relay } from "../src/relay.js";
-import { randomHex, unhex, unseal } from "../src/crypto.js";
+import { wallSeconds } from "../src/time.js";
+import { b64, seal, sha256hex, randomHex, unhex, unseal } from "../src/crypto.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const zone = "Europe/Chisinau";
@@ -27,6 +28,35 @@ const zone = "Europe/Chisinau";
     assert.ok(Math.abs(Date.now() / 1000 - relay.publish("phone", "hello").time) < 5);
   }
   console.log("PASS clock command timestamps and UTC retention");
+}
+
+// NOCTIS merge. A local alarm change wakes the paired owner only.
+{
+  const key = randomHex(32), phoneKey = unhex(randomHex(32)), dn = "clock-out";
+  const bridge = Object.assign(Object.create(Bridge3.prototype), {
+    bedside: { key, board: "b", owner: await sha256hex("owner") },
+    byName: new Map([["b", { name: "b", timezone: zone }]]),
+    snap: new Map([["b", [Date.now(), { revision: 10 }]]]),
+    st: { links: { guest: { board: "b" }, owner: { board: "b", key: b64(phoneKey) } } },
+    relay: new Relay(),
+  });
+  async function notify(alarmRevision, wall = wallSeconds(zone)) {
+    const message = await seal(unhex(key), JSON.stringify({ alarmRevision, wall }), dn);
+    await bridge.bedReply(dn, { message });
+  }
+  await notify(9);
+  await notify(11, wallSeconds(zone) - 60);
+  assert.equal(bridge.snap.get("b")[1].revision, 10);
+  await notify(11);
+  await notify(11);
+  assert.equal(bridge.snap.has("b"), false);
+  assert.equal(bridge.relay.latest("noctis-app-guest-dn"), null);
+  const topic = "noctis-app-owner-dn";
+  const messages = bridge.relay.since(topic, "all");
+  assert.equal(messages.length, 1);
+  const text = await unseal(phoneKey, JSON.parse(messages[0].message).box, topic);
+  assert.deepEqual(JSON.parse(text), { alarmRevision: 11 });
+  console.log("PASS sealed owner-only alarm revision notification");
 }
 
 // ---- instant delivery: a held request is answered the moment a message arrives

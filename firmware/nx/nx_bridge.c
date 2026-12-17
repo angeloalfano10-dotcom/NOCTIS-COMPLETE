@@ -863,6 +863,16 @@ static void ring(void) {
   nx_os_ring(title);
 }
 
+#ifdef ESP_PLATFORM
+/* NOCTIS merge: hand commands to LVGL promptly without running the alarm engine faster. */
+static void phone_commands(lv_timer_t *timer) {
+  (void)timer;
+  extern bool bedside_pending(void);
+  extern void bedside_tick(time_t, bool);
+  if (bedside_pending()) bedside_tick(now_s(), lv_screen_active() == s_nx_scr && !s_alarm_tmr);
+}
+#endif
+
 static void alarm_engine(lv_timer_t *t) {
   (void)t;
   time_t now = now_s();
@@ -977,6 +987,9 @@ void noctis_start(void) {
   conn_tick(NULL); lv_timer_create(conn_tick, 2000, NULL);
   mirror_next(now_s());
   lv_timer_create(alarm_engine, 1000, NULL);
+#ifdef ESP_PLATFORM
+  lv_timer_create(phone_commands, 50, NULL);
+#endif
   lv_timer_create(warm_voice_fonts, 40, NULL);
   /* The first NX prototypes predate the setup flag. Keep their clock-first boot. */
   uint8_t legacy[8];
