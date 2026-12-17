@@ -47,6 +47,20 @@ public struct SkyFade: Equatable, Sendable {
         return date < last.start + Self.seconds
     }
 
+    /// The weather's own looks that make up the sky at `date`, with how much of each shows: one while the sky is still, the
+    /// old and the new while it changes. Clouds, rain and fog are drawn per look, so they fade instead of switching.
+    public func parts(at date: Date, clock: Date? = nil, lat: Double?, lon: Double?) -> [(look: SkyLook, weight: Double)] {
+        let clock = clock ?? date
+        let index = steps.lastIndex { $0.start <= clock } ?? 0
+        let current = Sky.look(at: date, weather: steps[index].weather, lat: lat, lon: lon)
+        guard index > 0 else { return [(current, 1)] }
+        let t = clock.timeIntervalSince(steps[index].start) / Self.seconds
+        guard t < 1 else { return [(current, 1)] }
+        let previous = Sky.look(at: date, weather: steps[index - 1].weather, lat: lat, lon: lon)
+        let k = Sky.smooth(t)
+        return [(previous, 1 - k), (current, k)]
+    }
+
     /// The sky at `date`. `clock` is the real time the fade runs on, when the sun's time is held still (the demo's clock).
     public func look(at date: Date, clock: Date? = nil, lat: Double?, lon: Double?) -> SkyLook {
         let clock = clock ?? date
@@ -150,7 +164,7 @@ public struct TonightPanel: Equatable, Sendable {
         case .evening:
             if let bedBy {
                 let left = bedBy.timeIntervalSince(now)
-                let value = left > 0 && left < 3 * 3600 ? "\(time(bedBy)), \(StageWords.until(left))" : time(bedBy)
+                let value = left > 0 && left < 3 * 3600 ? "\(time(bedBy)) · \(StageWords.until(left))" : time(bedBy)
                 rows.append(Row(label: "Bed by", value: value))
                 if left <= 0 && left > -4 * 3600 {
                     return TonightPanel(strong: "Past bedtime.", soft: "Start sleep when you lie down.", rows: rows, button: action)

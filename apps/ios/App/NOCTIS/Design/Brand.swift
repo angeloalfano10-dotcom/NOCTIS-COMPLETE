@@ -20,10 +20,6 @@ enum Brand {
     static let hairline = Color.white.opacity(0.12)
 }
 
-extension SkyColor {
-    var color: Color { Color(.sRGB, red: r, green: g, blue: b, opacity: 1) }
-    var uiColor: UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1) }
-}
 
 // MARK: - Sora, for the big numbers
 
@@ -54,8 +50,15 @@ extension Font {
 
 /// The time of day as the big numbers write it: "6:45", "22:30". No AM or PM: the line above says which.
 enum Numerals {
-    static func time(_ date: Date) -> String {
-        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits))
+    static func time(_ date: Date) -> String { clock(date) }
+
+    /// "6:45" or "22:30": the hour without a leading zero in either a 12- or a 24-hour region, as the mockup writes it.
+    static func clock(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let h24 = parts.hour ?? 0, m = parts.minute ?? 0
+        let twelve = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: locale)?.contains("a") ?? false
+        let h = twelve ? (h24 % 12 == 0 ? 12 : h24 % 12) : h24
+        return String(format: "%d:%02d", h, m)
     }
 
     /// A length of time as a clock: 7 h 4 min is "7:04".
@@ -65,73 +68,149 @@ enum Numerals {
     }
 }
 
-/// The giant numbers behind NOCTIS: Sora Thin in white, set in Difference over the sky, so they turn dark on a bright
-/// morning and glow pale on the night without ever choosing a colour. NOCTIS stands in front of them.
+/// The giant numbers behind NOCTIS, as the mockup sets them: Sora Thin, 196 points on a 402-point screen, tracked in by 7%,
+/// in white. The page sets them in Difference over the sky, so they come out the sky's opposite colour.
 struct StageNumerals: View {
     let text: String
+    /// The size the numbers would like; they shrink to fit `width`.
+    let size: CGFloat
+    let width: CGFloat
 
     var body: some View {
-        GeometryReader { geo in
-            Text(text)
-                .font(.custom(SoraWeight.thin.fontName, fixedSize: geo.size.width * 0.42))
-                .monospacedDigit()
-                .kerning(-geo.size.width * 0.01)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                // The same side margins as the card and the pills: the numbers never run off the edge.
-                .frame(width: max(geo.size.width - Metric.margin * 2, 10))
-                .frame(maxWidth: .infinity)
-                .contentTransition(.numericText())
-                .animation(.smooth(duration: 0.6), value: text)
-        }
-        .accessibilityHidden(true)
+        let fitted = Self.fitted(text, size: size, width: width)
+        Text(text)
+            .font(.custom(SoraWeight.thin.fontName, fixedSize: fitted))
+            .kerning(-0.07 * fitted)
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .contentTransition(.numericText())
+            .animation(.smooth(duration: 0.6), value: text)
+            .accessibilityHidden(true)
+    }
+
+    /// The largest size up to `size` at which the numbers fit `width`.
+    static func fitted(_ text: String, size: CGFloat, width: CGFloat) -> CGFloat {
+        guard let font = UIFont(name: SoraWeight.thin.fontName, size: size) else { return size }
+        let wide = (text as NSString).size(withAttributes: [.font: font, .kern: -0.07 * size]).width
+        return wide > width && wide > 0 ? floor(size * width / wide) : size
+    }
+
+    /// From the top of the line to the baseline, at `size`.
+    static func ascender(_ size: CGFloat) -> CGFloat {
+        UIFont(name: SoraWeight.thin.fontName, size: size)?.ascender ?? size * 0.95
+    }
+}
+
+// MARK: - The colours on the glass
+
+/// The words, lines and button on the glass over the sky, as the mockup has them for the sky now: navy or warm brown on
+/// white glass under a bright sky, pale on dark glass under rain, cloud, storm and night.
+struct StageInk: Equatable {
+    var light: Double
+    var fg: Color
+    var soft: Color
+    var line: Color
+    var button: Color
+    var buttonText: Color
+    var caption: Color
+
+    init(_ t: StageTone) {
+        light = t.light
+        fg = t.ink.color
+        soft = t.ink.color.opacity(t.softAlpha)
+        line = t.ink.color.opacity(t.lineAlpha)
+        button = t.button.color
+        buttonText = t.buttonInk.color
+        caption = t.caption.color.opacity(t.captionAlpha)
+    }
+
+    /// The night's own colours, before a page has looked at the sky.
+    static let night = StageInk(StageTone.at(elevation: -30, evening: 0, condition: .clear))
+
+    var isLight: Bool { light > 0.5 }
+}
+
+private struct StageInkKey: EnvironmentKey { static let defaultValue = StageInk.night }
+
+extension EnvironmentValues {
+    var stageInk: StageInk {
+        get { self[StageInkKey.self] }
+        set { self[StageInkKey.self] = newValue }
     }
 }
 
 // MARK: - Glass over the sky
 
-/// The card and the bar that float over the sky: Liquid Glass where the system has it, a dark blurred material before. The
-/// tint follows the sky, so white words stay readable on a bright noon and the glass stays clear on the night.
-struct SkyGlass<S: InsettableShape>: ViewModifier {
+/// The mockup's glass, drawn rather than left to the system: the sky blurred behind, then a deep navy wash (or, under a
+/// bright sky, a milky white one), a fine bright edge, a highlight along the top and a soft shadow under it. The system's
+/// Liquid Glass came out as solid black over the sky on a phone, so it isn't used here.
+struct StageGlass<S: InsettableShape>: ViewModifier {
+    enum Kind {
+        /// The card, the weather pill and the tab bar.
+        case tinted
+        /// The round profile button: clearer glass.
+        case clear
+    }
+
     let shape: S
-    var tint: Double
+    var kind: Kind = .tinted
+    @Environment(\.stageInk) private var ink
 
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content
-                .glassEffect(.regular.tint(Color.black.opacity(tint)), in: shape)
-        } else {
-            content
-                .background(Color.black.opacity(tint * 0.9), in: shape)
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-        }
+        let l = ink.light
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                        .environment(\.colorScheme, l > 0.5 ? .light : .dark)
+                    switch kind {
+                    case .tinted:
+                        shape.fill(LinearGradient(colors: [Color(red: 10 / 255, green: 12 / 255, blue: 30 / 255).opacity(0.62),
+                                                           Color(red: 10 / 255, green: 12 / 255, blue: 30 / 255).opacity(0.48)],
+                                                  startPoint: .top, endPoint: .bottom))
+                            .opacity(1 - l)
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.82), .white.opacity(0.62)], startPoint: .top, endPoint: .bottom))
+                            .opacity(l)
+                    case .clear:
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.17), .white.opacity(0.07)], startPoint: .top, endPoint: .bottom))
+                            .opacity(1 - l)
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.72), .white.opacity(0.42)], startPoint: .top, endPoint: .bottom))
+                            .opacity(l)
+                    }
+                }
+                .shadow(color: l > 0.5 ? Color(red: 20 / 255, green: 60 / 255, blue: 120 / 255).opacity(0.18 * l)
+                                       : Color(red: 0, green: 0, blue: 10 / 255).opacity(0.28),
+                        radius: kind == .tinted ? 20 : 15, y: kind == .tinted ? 14 : 10)
+            }
+            .overlay {
+                ZStack {
+                    // The fine edge all round.
+                    shape.strokeBorder(Color.white.opacity((kind == .tinted ? 0.24 : 0.22) + ((kind == .tinted ? 0.85 : 0.8) - 0.24) * l),
+                                       lineWidth: 1)
+                    // The highlight along the top, where the light catches the glass.
+                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.45 + 0.55 * l), location: 0),
+                                                              .init(color: .white.opacity(0), location: 0.12)],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                        .padding(0.5)
+                }
+                .allowsHitTesting(false)
+            }
     }
 }
 
 extension View {
-    func skyGlass<S: InsettableShape>(_ shape: S, tint: Double) -> some View {
-        modifier(SkyGlass(shape: shape, tint: tint))
-    }
-}
-
-/// How tinted the glass is right now. Pages set it from the sky; everything on the glass reads it.
-private struct GlassTintKey: EnvironmentKey { static let defaultValue: Double = 0.35 }
-
-extension EnvironmentValues {
-    var glassTint: Double {
-        get { self[GlassTintKey.self] }
-        set { self[GlassTintKey.self] = newValue }
+    func stageGlass<S: InsettableShape>(_ shape: S, _ kind: StageGlass<S>.Kind = .tinted) -> some View {
+        modifier(StageGlass(shape: shape, kind: kind))
     }
 }
 
 // MARK: - The card at the bottom of every page
 
-/// The one card each page puts over its sky: a two-part headline (the website's two-tone heading: what matters in white,
-/// then a quieter second half), a few rows, and one button.
+/// The one card each page puts over its sky, laid out as the mockup: an 18-point headline in two tones (what matters, then
+/// a quieter second half in the same colour, softer), rows 38 points tall with a hairline above, and one wide button.
 struct StagePanel<Content: View>: View {
-    @Environment(\.glassTint) private var tint
+    @Environment(\.stageInk) private var ink
     let strong: String
     var soft: String?
     private let content: Content
@@ -145,58 +224,61 @@ struct StagePanel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headline
-                .padding(.bottom, 10)
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
             content
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 20)
-        .padding(.bottom, 14)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .skyGlass(RoundedRectangle(cornerRadius: StagePanel.radius, style: .continuous), tint: tint + 0.06)
-        .environment(\.colorScheme, .dark)
+        .stageGlass(RoundedRectangle(cornerRadius: StagePanel.radius, style: .continuous))
+        .environment(\.colorScheme, ink.isLight ? .light : .dark)
     }
 
-    /// The card's corners: half the tab bar's height plus its inset, so the card and the bar under it share one curve.
     static var radius: CGFloat { 32 }
 
     private var headline: some View {
-        // The website's two-tone heading: white, then the warm dawn colour, never grey.
-        (Text(strong).foregroundStyle(.white) + Text(soft.map { " " + $0 } ?? "").foregroundStyle(Brand.dawn))
-            .font(.system(.title3, weight: .semibold))
+        (Text(strong).font(.system(size: 18, weight: .heavy)).foregroundStyle(ink.fg)
+            + Text(soft.map { " " + $0 } ?? "").font(.system(size: 18, weight: .bold)).foregroundStyle(ink.soft))
+            .kerning(-0.54)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// One fact on the card: a quiet label and its value, with a hairline above.
+/// One fact on the card: the label in the softer colour, the value in semibold, a hairline above.
 struct PanelRow: View {
+    @Environment(\.stageInk) private var ink
     let label: String
     let value: String
 
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(Brand.hairline).frame(height: 0.5)
+            Rectangle().fill(ink.line).frame(height: 1)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(label).font(.subheadline).foregroundStyle(Brand.soft)
+                    Text(label).foregroundStyle(ink.soft)
                     Spacer(minLength: 12)
-                    Text(value).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                    Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(ink.fg)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.subheadline).foregroundStyle(Brand.soft)
-                    Text(value).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                    Text(label).foregroundStyle(ink.soft)
+                    Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(ink.fg)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 11)
+            .font(.system(size: 15))
+            .frame(minHeight: 37)
         }
+        .padding(.horizontal, 22)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The card's one button: cream, like the paper NOCTIS's morning notes are on, with ink words.
+/// The card's one button: 50 points tall, the full width of the card less 12 a side. Dark on white glass, pale on dark.
 struct StageButton: View {
+    @Environment(\.stageInk) private var ink
     let title: String
     var busy = false
     let action: () -> Void
@@ -205,87 +287,91 @@ struct StageButton: View {
         Button(action: action) {
             ZStack {
                 Text(title)
-                    .font(.system(.body, weight: .semibold))
-                    .foregroundStyle(Brand.ink)
+                    .font(.system(size: 17, weight: .heavy))
+                    .kerning(-0.34)
+                    .foregroundStyle(ink.buttonText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 46, color: Brand.ink) }
+                if busy { EyesLoader(width: 46, color: ink.buttonText) }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Brand.cream, in: Capsule())
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(ink.button, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle(scale: 0.97))
-        .padding(.top, 6)
+        .padding(.horizontal, 12)
+        .padding(.top, 2)
         .accessibilityLabel(title)
     }
 }
 
 // MARK: - Across the top of the sky
 
-/// "Limassol · Rain 14°" in a small glass capsule, with the weather's symbol. Tapping it chooses the place.
+/// "Limassol · Rain 14°" in a glass capsule 42 points tall, with the weather drawn as a line icon. Tapping it chooses the
+/// place.
 struct WeatherPill: View {
-    @Environment(\.glassTint) private var tint
+    @Environment(\.stageInk) private var ink
     let weather: CurrentWeather?
     let isDay: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(width: 22, height: 22)
                     .contentTransition(.symbolEffect(.replace))
                 Text(weather?.pill ?? "Choose a place")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 15, weight: .bold))
+                    .kerning(-0.15)
                     .monospacedDigit()
                     .lineLimit(1)
                     .contentTransition(.opacity)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .skyGlass(Capsule(), tint: tint)
+            .foregroundStyle(ink.fg)
+            .padding(.leading, 12)
+            .padding(.trailing, 16)
+            .frame(height: 42)
+            .stageGlass(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle(scale: 0.96))
-        .environment(\.colorScheme, .dark)
         .accessibilityLabel(weather.map { "Weather: \($0.place), \($0.condition.words), \($0.temperature) degrees" } ?? "Choose a place for the weather")
     }
 
     private var symbol: String {
         switch weather?.condition ?? .clear {
-        case .clear: return isDay ? "sun.max.fill" : "moon.stars.fill"
-        case .partlyCloudy: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
-        case .cloudy: return "cloud.fill"
-        case .fog: return "cloud.fog.fill"
-        case .rain: return "cloud.rain.fill"
-        case .storm: return "cloud.bolt.rain.fill"
-        case .snow: return "cloud.snow.fill"
+        case .clear: return isDay ? "sun.max" : "moon.stars"
+        case .partlyCloudy: return isDay ? "cloud.sun" : "cloud.moon"
+        case .cloudy: return "cloud"
+        case .fog: return "cloud.fog"
+        case .rain: return "cloud.rain"
+        case .storm: return "cloud.bolt.rain"
+        case .snow: return "cloud.snow"
         }
     }
 }
 
-/// The way to the profile: the system's person symbol in a round glass button, the shape people already know.
+/// The way to the profile: NOCTIS's two eyes in a round clear-glass button, 44 points across.
 struct ProfileEyesButton: View {
-    @Environment(\.glassTint) private var tint
+    @Environment(\.stageInk) private var ink
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "person.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-            .skyGlass(Circle(), tint: tint)
+            let eye = ink.isLight ? ink.fg : Color(hex: 0xF6EEE6)
+            HStack(spacing: 6) {
+                Capsule().fill(eye).frame(width: 6, height: 13)
+                Capsule().fill(eye).frame(width: 6, height: 13)
+            }
+            .frame(width: 44, height: 44)
+            .stageGlass(Circle(), .clear)
             .contentShape(Circle())
         }
         .buttonStyle(PressStyle(scale: 0.92))
-        .environment(\.colorScheme, .dark)
         .accessibilityLabel("Profile")
         .accessibilityHint("Your account and the app’s settings")
     }
@@ -293,11 +379,11 @@ struct ProfileEyesButton: View {
 
 // MARK: - The tab bar
 
-/// Tonight, Sleep, NOCTIS: three words in one glass capsule. The page you're on sits in a lighter pill that slides between
-/// them; two small amber eyes in it are the one bit of NOCTIS on the bar.
+/// Tonight, Sleep, NOCTIS: three words in one glass capsule, 300 by 62 points. The page you're on sits in a lighter pill,
+/// 92 by 50, that slides between them.
 struct BrandTabBar: View {
     @Binding var selection: MainTab
-    @Environment(\.glassTint) private var tint
+    @Environment(\.stageInk) private var ink
     @Namespace private var pill
 
     private let tabs: [(MainTab, String, String)] = [
@@ -305,7 +391,7 @@ struct BrandTabBar: View {
     ]
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(tabs, id: \.0) { item in
                 let (tab, title, id) = item
                 let on = selection == tab
@@ -314,30 +400,28 @@ struct BrandTabBar: View {
                     Haptics.selection()
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { selection = tab }
                 } label: {
-                    HStack(spacing: 6) {
-                        if on {
-                            HStack(spacing: 2) {
-                                Capsule().fill(Brand.amber).frame(width: 3, height: 7)
-                                Capsule().fill(Brand.amber).frame(width: 3, height: 7)
+                    Text(title)
+                        .font(.system(size: 15, weight: on ? .semibold : .bold))
+                        .kerning(-0.15)
+                        .foregroundStyle(on ? (ink.isLight ? ink.fg : .white) : (ink.isLight ? ink.soft : Color(red: 242 / 255, green: 239 / 255, blue: 233 / 255).opacity(0.58)))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(width: 100, height: 62)
+                        .background {
+                            if on {
+                                Capsule()
+                                    .fill(Color.white.opacity(ink.isLight ? 0.9 : 0.16))
+                                    .overlay {
+                                        Capsule().strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(ink.isLight ? 0 : 0.35), location: 0),
+                                                                                      .init(color: .white.opacity(0), location: 0.15)],
+                                                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                                    }
+                                    .shadow(color: .black.opacity(ink.isLight ? 0.08 : 0), radius: 4, y: 2)
+                                    .frame(width: 92, height: 50)
+                                    .matchedGeometryEffect(id: "pill", in: pill)
                             }
-                            .transition(.scale(scale: 0.2).combined(with: .opacity))
-                            .accessibilityHidden(true)
                         }
-                        Text(title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(on ? Color.white : Brand.soft)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background {
-                        if on {
-                            Capsule().fill(Color.white.opacity(0.16))
-                                .matchedGeometryEffect(id: "pill", in: pill)
-                        }
-                    }
-                    .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(id)
@@ -345,9 +429,8 @@ struct BrandTabBar: View {
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
             }
         }
-        .padding(5)
-        .skyGlass(Capsule(), tint: tint + 0.05)
-        .environment(\.colorScheme, .dark)
+        .frame(width: 300, height: 62)
+        .stageGlass(Capsule())
     }
 }
 

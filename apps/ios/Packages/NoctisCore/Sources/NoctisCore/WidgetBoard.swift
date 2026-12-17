@@ -281,14 +281,21 @@ public enum WidgetArt {
             }
         }
 
-        /// Where NOCTIS stands in the picture (its middle, as fractions from the top left) and how much of the height it
-        /// fills.
-        public var placement: (x: Double, y: Double, height: Double) {
+        /// Each widget is a window onto the app's own first screen (the mockup's 402 by 874 points): shrunk by `scale`,
+        /// with the foot of NOCTIS (page point 201, 514) at `anchor` in the widget. `skyShift` slides the sky alone
+        /// sideways, so the small widget's sky shows the moon beside NOCTIS rather than behind it.
+        public var window: (scale: Double, anchorX: Double, anchorY: Double, skyShift: Double) {
             switch self {
-            case .small: return (0.71, 0.66, 0.44)
-            case .medium: return (0.25, 0.56, 0.5)
-            case .large: return (0.5, 0.43, 0.32)
+            case .small: return (0.31, 116, 160, -230)
+            case .medium: return (0.44, 96, 156, 0)
+            case .large: return (0.56, 182, 222, 0)
             }
+        }
+
+        /// Where the page's point (x, y) lands in the widget.
+        public func onWidget(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+            let w = window
+            return (w.anchorX + (x - 201) * w.scale, w.anchorY + (y - 514) * w.scale)
         }
     }
 
@@ -375,7 +382,9 @@ public enum WidgetPlanner {
         } else if let next {
             caption = "Next alarm · \(StageWords.day(of: next.at, from: t, calendar: calendar))"
         } else {
-            caption = inputs.linked ? "No alarm set" : "NOCTIS isn’t linked"
+            // The numbers are the clock then, so the line above is the date; the card says why there is no alarm.
+            caption = t.formatted(Date.FormatStyle(date: .omitted, time: .omitted).weekday(.wide).month(.wide).day()
+                .locale(calendar.locale ?? .current))
         }
         let mood = WidgetMoment.mood(for: presentation.kind, untilAlarm: next.map { $0.at.timeIntervalSince(t) },
                                      condition: inputs.weather?.condition)

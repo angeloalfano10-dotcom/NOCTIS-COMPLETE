@@ -140,9 +140,8 @@ enum NoctisPictures {
             stage.apply(look, duration: 0)
             stage.setMood(mood.stageMood)
             for layout in WidgetArt.Layout.allCases {
-                let size = layout.size, place = layout.placement
-                renderer.pointOfView = stage.pictureCamera(aspect: size.width / size.height, centre: (place.x, place.y),
-                                                           height: place.height)
+                let size = layout.size
+                renderer.pointOfView = stage.pictureCamera(NoctisScene.widgetFraming(layout))
                 let image = renderer.snapshot(atTime: 0, with: CGSize(width: size.width * scale, height: size.height * scale),
                                               antialiasingMode: .multisampling4X)
                 if let data = image.pngData() {
