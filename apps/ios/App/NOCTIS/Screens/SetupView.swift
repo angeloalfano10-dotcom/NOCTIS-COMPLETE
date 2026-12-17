@@ -10,7 +10,7 @@ struct SetupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                DeviceView(mood: model.linked ? .happy : .rest)
+                DeviceView(hopSignal: model.linked ? 1 : 0)
                     .frame(width: 112).frame(maxWidth: .infinity)
                 if model.linked {
                     Text("Your clock is linked").font(.largeTitle.bold())
