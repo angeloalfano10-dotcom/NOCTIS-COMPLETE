@@ -51,7 +51,7 @@ struct SkyView: View {
         if fade.isFading(at: now) { return 1.0 / 30 }
         if reduceMotion { return 20 }
         let moving = look.rain > 0.01 || look.snow > 0.01 || look.lightning
-        if layer == .front { return moving ? 1.0 / 30 : 20 }
+        if layer == .front { return look.fog > 0.01 ? 1.0 / 30 : 20 }
         if moving || look.clouds > 0.3 || look.fog > 0.01 { return 1.0 / 30 }
         return look.stars > 0.05 ? 1.0 / 8 : 1.0 / 2
     }
@@ -91,16 +91,17 @@ private struct SkyPainter {
         body()
         clouds()
         fog(front: false)
-        rain(count: 110, alpha: 0.22, length: 16, width: 1, seed: 3)
+        rain(count: 150, alpha: 0.16, length: 14, width: 0.6, seed: 3, speed: 0.9)
+        rain(count: 90, alpha: 0.22, length: 22, width: 0.8, seed: 9, speed: 1.2)
         snow(count: 70, radius: 1.1...2.3, seed: 5)
+        snow(count: 26, radius: 2...3.2, seed: 11, speed: 1.3)
         lightning()
     }
 
     // MARK: In front of NOCTIS
 
+    /// Only a thin mist goes in front: rain and snow fall behind NOCTIS, never across its face.
     func paintFront() {
-        rain(count: 28, alpha: 0.32, length: 30, width: 1.4, seed: 9, speed: 1.35)
-        snow(count: 22, radius: 2.2...3.6, seed: 11, speed: 1.4)
         fog(front: true)
     }
 
@@ -142,10 +143,11 @@ private struct SkyPainter {
     }
 
     private func body() {
-        guard look.bodyClarity > 0.01 else { return }
+        // Behind thick cloud there is no sun or moon to see, not even a pale disc.
+        let a = Sky.smooth((look.bodyClarity - 0.3) / 0.4)
+        guard a > 0.01 else { return }
         let p = SkyArc.point(look.arcProgress)
         let c = CGPoint(x: p.x * w, y: p.y * h)
-        let a = look.bodyClarity
         if look.isDay {
             let low = 1 - Sky.smooth((look.sunElevation - 2) / 16)
             let core = SkyColor(0xFFF8EC).mixed(with: SkyColor(0xFFC27A), low)

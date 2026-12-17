@@ -396,9 +396,10 @@ public enum Sky {
         if condition == .snow { top = top.mixed(with: SkyColor(0xF7FAFD), 0.7 * dayness + 0.2) }
         let front = top.scaled(0.72 - 0.12 * night)
 
-        // White text needs more tint on a bright sky.
+        // White text needs more tint on a bright sky; on a dark one the glass stays almost clear, so it reads as glass and
+        // not as a black slab.
         let brightest = gradient.prefix(4).map(\.luminance).max() ?? 0
-        let tint = min(max((brightest - 0.08) / 0.7, 0), 1) * 0.38 + 0.18
+        let tint = min(max((brightest - 0.08) / 0.7, 0), 1) * 0.26 + 0.08
 
         return SkyLook(
             phase: phase, condition: condition, sunElevation: elevation, isDay: isDay, arcProgress: arcProgress,

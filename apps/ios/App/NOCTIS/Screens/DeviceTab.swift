@@ -41,8 +41,8 @@ struct DeviceTab: View {
         }
         .navigationDestination(for: MainTab.self) { page in
             switch page {
-            case .assistant: AssistantTab(pushed: true)
-            default: ConnectionsTab(pushed: true)
+            case .assistant: AssistantTab(pushed: true).clearsTabBar()
+            default: ConnectionsTab(pushed: true).clearsTabBar()
             }
         }
         }
@@ -59,7 +59,8 @@ struct DeviceTab: View {
     // MARK: The card
 
     private var captionLine: String {
-        guard model.linked else { return "NOCTIS isn’t linked yet" }
+        // The card below says NOCTIS isn't linked; the line over the clock is the date.
+        guard model.linked else { return Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) }
         switch model.reach {
         case .offline: return "NOCTIS can’t be reached"
         default: return model.boardName == "NOCTIS" ? "On NOCTIS now" : "On \(model.boardName) now"
