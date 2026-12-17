@@ -1,10 +1,33 @@
 import assert from "node:assert/strict";
 import { Bridge3 } from "../src/index.js";
 import { Relay } from "../src/relay.js";
-import { randomHex } from "../src/crypto.js";
+import { randomHex, unhex, unseal } from "../src/crypto.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const zone = "Europe/Chisinau";
+
+// NOCTIS merge. The device discards envelopes older than 45 seconds before dispatch.
+{
+  const relay = new Relay();
+  const key = randomHex(32);
+  const bridge = Object.assign(Object.create(Bridge3.prototype), {
+    bedside: { topic: "clock", key }, relay, lastSeq: 0,
+  });
+  for (const op of ["read", "alarms"]) {
+    const received = new Promise(resolve => relay.subscribe("clock-in", resolve));
+    const pending = bridge.exchange({ op }, zone);
+    const msg = await received;
+    const cmd = JSON.parse(await unseal(unhex(key), msg.message, msg.topic));
+    bridge.bedWait.resolve({ seq: cmd.seq });
+    await pending;
+    assert.equal(msg.time, cmd.wall);
+    assert.ok(cmd.wall + 3 - msg.time <= 45);
+    assert.ok(cmd.wall + 46 - msg.time > 45);
+    assert.ok(Math.abs(Date.now() - relay.topics.get(msg.topic).at(-1).ms) < 5000);
+    assert.ok(Math.abs(Date.now() / 1000 - relay.publish("phone", "hello").time) < 5);
+  }
+  console.log("PASS clock command timestamps and UTC retention");
+}
 
 // ---- instant delivery: a held request is answered the moment a message arrives
 {
