@@ -15,7 +15,8 @@ struct TonightTab: View {
         TimelineView(.everyMinute) { tick in
             let now = adjustNow(tick.date)
             let state = presentation(now: now)
-            StagePage(title: "Tonight", mood: mood(state, now: now), active: active) {
+            StagePage(title: "Tonight", mood: mood(state, now: now), active: active,
+                      startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil) {
                 VStack(alignment: .leading, spacing: 10) {
                     if let next = model.nextDisplayedAlarm(at: now) {
                         Text("Next alarm · " + (state.nextWakeDateText ?? StageWords.day(of: next.at, from: now)))
@@ -136,20 +137,23 @@ struct TonightTab: View {
         return date.formatted(date: .omitted, time: .shortened)
     }
 
+    private func beginSleep() {
+        guard !starting, !sleep.isTracking else { return }
+        starting = true
+        Task {
+            await sleep.start()
+            starting = false
+            if sleep.syncError == nil { Haptics.success() } else { Haptics.warning() }
+        }
+    }
+
     // MARK: - The card's button
 
     @ViewBuilder
     private func primaryAction(_ presentation: TonightPresentation, title: String) -> some View {
         switch presentation.primaryAction {
         case .startSleep:
-            StageButton(title: title, busy: starting) {
-                starting = true
-                Task {
-                    await sleep.start()
-                    starting = false
-                    if sleep.syncError == nil { Haptics.success() } else { Haptics.warning() }
-                }
-            }
+            StageButton(title: title, busy: starting) { beginSleep() }
         case .returnToSleepMode:
             StageButton(title: title) {
                 if !sleep.isTracking { sleep.receiveBoardNight(model.remote) }
@@ -167,7 +171,7 @@ struct TonightTab: View {
         case .reviewLastNight:
             StageButton(title: "Review last night") { actions.tab(.sleep) }
             if model.remote?.bedside == true {
-                Button("Start sleep") { Task { await sleep.start() } }
+                Button("Start sleep") { beginSleep() }.disabled(starting)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
