@@ -48,7 +48,19 @@ jobs:
         run: python3 Tools/preflight/store_check.py
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        timeout-minutes: 12
+        # GitHub's own prebuilt copy is a few seconds; Homebrew can take many minutes on the Intel Macs.
+        run: |
+          bin=""
+          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+             && unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"; then
+            bin="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -1)"
+          fi
+          if [ -n "$bin" ] && "$bin" --version; then
+            dirname "$bin" >> "$GITHUB_PATH"
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
 
       - name: Generate the Xcode project
         run: xcodegen generate
