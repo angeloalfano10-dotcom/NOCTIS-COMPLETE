@@ -70,12 +70,18 @@ struct MainView: View {
         }
         .environment(\.tabBarTop, barTop)
         .overlay(alignment: .bottom) {
-            // The mockup's bar: 26 points above the bottom of the screen, in the colours of the page on screen.
-            BrandTabBar(selection: $tab)
-                .environment(\.stageInk, stage.ink)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
-                .padding(.bottom, 26)
-                .ignoresSafeArea(.container, edges: .bottom)
+            // The mockup's bar: its foot 26 points above the bottom of the screen (8 points into the home indicator's
+            // space on a phone with one), in the colours of the page on screen.
+            GeometryReader { geo in
+                BrandTabBar(selection: $tab)
+                    .environment(\.stageInk, stage.ink)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    // Measured before the offset: the bar's foot at the safe area's bottom, then moved down by the offset.
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot in
+                        barTop = foot + geo.safeAreaInsets.bottom - 26 - 62
+                    }
+                    .offset(y: geo.safeAreaInsets.bottom - 26)
+            }
         }
         .background(Brand.night.ignoresSafeArea())
         .environment(stage)

@@ -233,7 +233,7 @@ final class NoctisScene {
         // The eyes sit just in front of the glass.
         eyes.position = SCNVector3(0, Float(H / 2 + 0.015 * SH), Float(FD + 0.016))
         front.addChildNode(eyes)
-        let glowPlane = SCNPlane(width: 0.13 * SW * 6.5, height: 0.13 * SW * 1.25 * 3.2)
+        let glowPlane = SCNPlane(width: 0.13 * SW * 4.6, height: 0.13 * SW * 1.25 * 2.5)
         let glowMaterial = SCNMaterial()
         glowMaterial.lightingModel = .constant
         glowMaterial.diffuse.contents = Self.glowImage
@@ -491,9 +491,9 @@ final class NoctisScene {
         lipMaterial.lightingModel = .physicallyBased
         lipMaterial.roughness.contents = 0.5
         lipMaterial.metalness.contents = 0.0
-        let lip = SCNNode(geometry: SCNBox(width: 240, height: 0.12, length: 0.14, chamferRadius: 0.04))
+        let lip = SCNNode(geometry: SCNBox(width: 240, height: 0.22, length: 0.24, chamferRadius: 0.06))
         lip.geometry?.materials = [lipMaterial]
-        lip.position = SCNVector3(0, -0.06, Float(frontZ - 0.07))
+        lip.position = SCNVector3(0, -0.11, Float(frontZ - 0.12))
         lip.castsShadow = false
         scene.rootNode.addChildNode(lip)
 
@@ -749,9 +749,10 @@ final class NoctisScene {
     private static let glowImage: UIImage = {
         UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: imageFormat).image { ctx in
             // Filled right to the middle: a gap there showed as a dark dot between the eyes.
-            let colors = [UIColor(red: 1, green: 0.94, blue: 0.88, alpha: 0.55).cgColor,
-                          UIColor(red: 1, green: 0.88, blue: 0.78, alpha: 0.16).cgColor,
-                          UIColor(red: 1, green: 0.86, blue: 0.75, alpha: 0).cgColor]
+            // White, as the mockup's: a warm tint turned brown on the black glass.
+            let colors = [UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 0.5).cgColor,
+                          UIColor(red: 0.96, green: 0.96, blue: 0.95, alpha: 0.12).cgColor,
+                          UIColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 0).cgColor]
             let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.4, 1])!
             ctx.cgContext.drawRadialGradient(gradient, startCenter: CGPoint(x: 128, y: 128), startRadius: 0,
                                              endCenter: CGPoint(x: 128, y: 128), endRadius: 128,

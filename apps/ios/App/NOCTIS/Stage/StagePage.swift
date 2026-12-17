@@ -12,7 +12,12 @@ final class StageState {
 
     /// New weather or a new place from the model.
     func update(weather: CurrentWeather?, place: Place?) {
+        #if DEBUG
+        // The demo's pictures are taken at once: show its weather straight away instead of fading in from none.
+        if Demo.scenario != nil { fade = SkyFade(weather) } else { fade.change(to: weather, at: Date()) }
+        #else
         fade.change(to: weather, at: Date())
+        #endif
         guard let place else { lat = nil; lon = nil; return }
         lat = place.lat
         #if DEBUG
@@ -133,7 +138,7 @@ struct StagePage<Panel: View, Details: View>: View {
                                      barTop: barTop)
             ScrollView {
                 VStack(spacing: 0) {
-                    hero(layout, height: geo.size.height)
+                    hero(layout, height: layout.height - layout.safeTop)
                     VStack(alignment: .leading, spacing: 28) {
                         details
                         MadeByOffhours()

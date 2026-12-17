@@ -164,7 +164,7 @@ public struct TonightPanel: Equatable, Sendable {
         case .evening:
             if let bedBy {
                 let left = bedBy.timeIntervalSince(now)
-                let value = left > 0 && left < 3 * 3600 ? "\(time(bedBy)), \(StageWords.until(left))" : time(bedBy)
+                let value = left > 0 && left < 3 * 3600 ? "\(time(bedBy)) · \(StageWords.until(left))" : time(bedBy)
                 rows.append(Row(label: "Bed by", value: value))
                 if left <= 0 && left > -4 * 3600 {
                     return TonightPanel(strong: "Past bedtime.", soft: "Start sleep when you lie down.", rows: rows, button: action)

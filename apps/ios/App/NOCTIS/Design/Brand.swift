@@ -50,8 +50,15 @@ extension Font {
 
 /// The time of day as the big numbers write it: "6:45", "22:30". No AM or PM: the line above says which.
 enum Numerals {
-    static func time(_ date: Date) -> String {
-        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits))
+    static func time(_ date: Date) -> String { clock(date) }
+
+    /// "6:45" or "22:30": the hour without a leading zero in either a 12- or a 24-hour region, as the mockup writes it.
+    static func clock(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let h24 = parts.hour ?? 0, m = parts.minute ?? 0
+        let twelve = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: locale)?.contains("a") ?? false
+        let h = twelve ? (h24 % 12 == 0 ? 12 : h24 % 12) : h24
+        return String(format: "%d:%02d", h, m)
     }
 
     /// A length of time as a clock: 7 h 4 min is "7:04".

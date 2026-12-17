@@ -201,13 +201,11 @@ enum WidgetInk {
 enum WidgetText {
     /// A time without AM or PM, the way the big numbers show it.
     static func clock(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale.current
-        f.setLocalizedDateFormatFromTemplate("jmm")
-        return f.string(from: date)
-            .replacingOccurrences(of: f.amSymbol, with: "")
-            .replacingOccurrences(of: f.pmSymbol, with: "")
-            .trimmingCharacters(in: .whitespaces)
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let h24 = parts.hour ?? 0, m = parts.minute ?? 0
+        let twelve = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") ?? false
+        let h = twelve ? (h24 % 12 == 0 ? 12 : h24 % 12) : h24
+        return String(format: "%d:%02d", h, m)
     }
 
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
