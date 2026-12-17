@@ -41,7 +41,8 @@ struct TabPage<Content: View>: View {
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Ink.page)
+        .background { WeatherCanvas(quiet: true) }
+        .toolbarBackground(.hidden, for: .navigationBar)
         .refreshable {
             model.refresh(force: true)
             try? await Task.sleep(for: .milliseconds(400))

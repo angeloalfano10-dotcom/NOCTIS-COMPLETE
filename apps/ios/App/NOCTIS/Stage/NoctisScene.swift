@@ -14,7 +14,7 @@ enum StageMood: Equatable {
 
 /// NOCTIS in 3D, standing on a stone sill: one scene shared by every page, so it keeps its pose from page to page. Lit by
 /// the sky: the key light comes from where the sun or the moon is on the arc, so the shadow falls on the sill away from it.
-/// Sizes are in centimetres, the device's own: 8.4 wide, 9 tall, 8.4 deep.
+/// Centimetres. Print dimensions guide the silhouette, with softened edges for the small display.
 @MainActor
 final class NoctisScene {
     static let shared = NoctisScene()
@@ -23,10 +23,10 @@ final class NoctisScene {
     let camera = SCNNode()
 
     // The device
-    private static let W: CGFloat = 8.4, H: CGFloat = 9.0, FD: CGFloat = 3.9
-    private static let RW: CGFloat = 7.7, RD: CGFloat = 4.5
+    private static let W: CGFloat = 9.1, H: CGFloat = 9.19, FD: CGFloat = 3.35
+    private static let RW: CGFloat = 8.65, RD: CGFloat = 5.16
     /// The screen's glass.
-    private static let SW: CGFloat = W - 0.74, SH: CGFloat = H - 0.84
+    private static let SW: CGFloat = 8.30, SH: CGFloat = 8.17
     /// The pose NOCTIS rests in: turned a little so its right side, with the vents, shows.
     static let restAngle: Float = -0.5
 
@@ -91,7 +91,7 @@ final class NoctisScene {
 
     static let cameraDistance: Float = 144
     static let cameraPitch: Float = 8 * .pi / 180
-    static let middle = SCNVector3(0, 4.5, 0)
+    static let middle = SCNVector3(0, 4.60, 0)
 
     private var framing: Framing?
 
@@ -178,10 +178,10 @@ final class NoctisScene {
         let plastic = Self.plastic(repeat: 2.25)
 
         // The rear housing: its side profile, extruded across, with rounded edges.
-        let bevel: CGFloat = 0.55
+        let bevel: CGFloat = 0.38
         let profile = Self.roundedPolygon([
-            CGPoint(x: 0.75, y: 0), CGPoint(x: 0.75, y: H - 0.3), CGPoint(x: -1.81, y: H - 0.3),
-            CGPoint(x: -RD, y: 5.45), CGPoint(x: -RD, y: 0),
+            CGPoint(x: 0.38, y: 0), CGPoint(x: -1.22, y: H - 0.12), CGPoint(x: -2.12, y: H - 0.12),
+            CGPoint(x: -RD, y: 5.85), CGPoint(x: -RD, y: 0),
         ], radius: 0.5)
         let rearShape = SCNShape(path: profile, extrusionDepth: RW)
         rearShape.chamferRadius = bevel
@@ -192,15 +192,15 @@ final class NoctisScene {
         rear.castsShadow = true
         body.addChildNode(rear)
 
-        // The front block: a rounded box leaning back about 12 degrees, its base flat on the sill. The lean is a shear, so
+        // The front block: a rounded box leaning back 10 degrees, its base flat on the sill. The lean is a shear, so
         // the bottom stays level.
-        let k = Float(tan(0.21))
+        let k = Float(tan(Double.pi / 18))
         var shear = SCNMatrix4Identity
         shear.m23 = -k
         front.transform = shear
         body.addChildNode(front)
 
-        let block = SCNNode(geometry: SCNBox(width: W, height: H, length: FD, chamferRadius: 0.32))
+        let block = SCNNode(geometry: SCNBox(width: W, height: H, length: FD, chamferRadius: 0.27))
         block.geometry?.materials = [plastic]
         block.position = SCNVector3(0, Float(H / 2), Float(FD / 2))
         block.castsShadow = true
@@ -209,14 +209,14 @@ final class NoctisScene {
         // The screen: an unlit black panel in a thin dark gasket, nearly edge to edge like the real one.
         let SW = Self.SW, SH = Self.SH
         let gasket = SCNPlane(width: SW + 0.08, height: SH + 0.08)
-        gasket.cornerRadius = 0.54
+        gasket.cornerRadius = 0.43
         gasket.materials = [Self.matte(0x1B1B1D, roughness: 0.6)]
         let gasketNode = SCNNode(geometry: gasket)
         gasketNode.position = SCNVector3(0, Float(H / 2), Float(FD + 0.004))
         front.addChildNode(gasketNode)
 
         let screen = SCNPlane(width: SW, height: SH)
-        screen.cornerRadius = 0.5
+        screen.cornerRadius = 0.39
         screen.materials = [Self.constant(0x000000)]
         let screenNode = SCNNode(geometry: screen)
         screenNode.position = SCNVector3(0, Float(H / 2), Float(FD + 0.008))
@@ -227,18 +227,29 @@ final class NoctisScene {
         front.addChildNode(eyes)
 
 
-        // The sides: nine vent slots near the back and a small slot at the top and bottom near the front.
+        // The sides: eight vent slots on 4 mm centres and a small slot at the top and bottom near the front.
         let deep = Self.constant(0x0C0C0D)
         let details = SCNNode()
         for side: CGFloat in [-1, 1] {
             let x = Float(side * (W / 2 + 0.005))
-            for i in 0..<9 {
-                details.addChildNode(Self.slot(x: x, y: Float(H * 0.42 + CGFloat(i) * H * 0.30 / 8), z: Float(FD * 0.22),
-                                               length: 0.42, height: 0.15, material: deep))
+            for i in 0..<8 {
+                details.addChildNode(Self.slot(x: x, y: 3.68 + Float(i) * 0.394, z: 0.56,
+                                               length: 0.40, height: 0.24, material: deep))
             }
             details.addChildNode(Self.slot(x: x, y: Float(H * 0.83), z: Float(FD * 0.74), length: 0.3, height: 0.13, material: deep))
             details.addChildNode(Self.slot(x: x, y: Float(H * 0.17), z: Float(FD * 0.74), length: 0.3, height: 0.13, material: deep))
         }
+        // Recess at the upper right of the printed front shell.
+        let recess = SCNNode(geometry: SCNCylinder(radius: 0.275, height: 0.024))
+        recess.geometry?.materials = [Self.matte(0x343237, roughness: 0.84)]
+        recess.eulerAngles.z = .pi / 2
+        recess.position = SCNVector3(Float(W / 2), 7.80, 0.56)
+        details.addChildNode(recess)
+        let rim = SCNNode(geometry: SCNTorus(ringRadius: 0.255, pipeRadius: 0.027))
+        rim.geometry?.materials = [Self.matte(0x8E8B88, roughness: 0.7)]
+        rim.eulerAngles.z = .pi / 2
+        rim.position = recess.position
+        details.addChildNode(rim)
         // The microphone hole on top.
         let mic = SCNNode(geometry: SCNCylinder(radius: 0.08, height: 0.01))
         mic.geometry?.materials = [deep]
@@ -249,13 +260,13 @@ final class NoctisScene {
         // The back: 12 by 10 speaker holes and the round USB-C socket.
         let back = SCNNode()
         let backZ = Float(-RD - 0.004)
-        let hole = SCNPlane(width: 0.13, height: 0.13)
-        hole.cornerRadius = 0.065
+        let hole = SCNPlane(width: 0.15, height: 0.15)
+        hole.cornerRadius = 0.075
         hole.materials = [deep]
         for i in 0..<12 {
             for j in 0..<10 {
                 let n = SCNNode(geometry: hole)
-                n.position = SCNVector3(Float(-2.1 + Double(i) * 0.38), Float(2.1 + Double(j) * 0.28), backZ)
+                n.position = SCNVector3(Float(-1.98 + Double(i) * 0.36), Float(1.81 + Double(j) * 0.36), backZ)
                 n.eulerAngles.y = .pi
                 back.addChildNode(n)
             }
@@ -268,7 +279,7 @@ final class NoctisScene {
         body.addChildNode(back.flattenedClone())
 
         // Spin round the middle of the device's footprint.
-        body.position = SCNVector3(0, 0, 0.3)
+        body.position = SCNVector3(0, 0, 0.88)
     }
 
     private static func slot(x: Float, y: Float, z: Float, length: CGFloat, height: CGFloat, material: SCNMaterial) -> SCNNode {
