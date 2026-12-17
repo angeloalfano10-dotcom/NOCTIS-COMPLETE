@@ -4,6 +4,21 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testReceiptSurvivesUpgradeButCannotAuthorizeEdits() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.takesAlarms = true
+        h.noctis.alarms = [DeviceAlarm(hour: 6, minute: 35)]
+        await h.start()
+        let data = try JSONEncoder().encode(h.store.current)
+        let saved = try JSONDecoder().decode(LocalData.self, from: data)
+        XCTAssertEqual(saved.alarmReceipt?.alarms.first?.minute, 35)
+        XCTAssertEqual(saved.alarmReceipt?.linkedAt, h.model.link?.linkedAt)
+        await h.model.unlink()
+        XCTAssertNil(h.model.displayedAlarms)
+        XCTAssertNil(h.store.current.alarmReceipt)
+        XCTAssertNil(h.model.alarmsConfirmedAt)
+    }
+
     // MARK: gate and start
 
     func testNewPhoneShowsWelcomeThenSetupThenMain() async throws {
@@ -460,7 +475,7 @@ final class AppModelTests: XCTestCase {
         let h = try await Harness(linked: true)
         await h.start()
         await h.model.signOut()
-        XCTAssertEqual(h.model.gate, .welcome)
+        XCTAssertEqual(h.model.gate, .main)
         XCTAssertNotNil(h.secrets.loadLink())
         XCTAssertTrue(h.model.linked)
     }

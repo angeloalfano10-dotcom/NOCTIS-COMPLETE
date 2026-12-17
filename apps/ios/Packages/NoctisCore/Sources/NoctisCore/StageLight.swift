@@ -19,14 +19,12 @@ public struct StageLight: Equatable, Sendable {
     public var sillRoughness: Double
     /// How wide the light is, in degrees: a small sun casts a sharp shadow, an overcast sky a soft one.
     public var spread: Double
-    /// The soft light the eyes throw on the glass at night, 0 to 1.
-    public var glow: Double
     /// How far the light comes from in front of NOCTIS (positive) or behind it (negative), as a share of the direction.
     public var frontness: Double
 
     public init(key: UInt32, _ keyIntensity: Double, fill: UInt32, _ fillIntensity: Double, rim: UInt32, _ rimIntensity: Double,
                 environment: Double, sill: (top: UInt32, front: UInt32, lip: UInt32), roughness: Double, spread: Double,
-                glow: Double = 0, frontness: Double) {
+                frontness: Double) {
         self.key = SkyColor(key); self.keyIntensity = keyIntensity
         self.fill = SkyColor(fill); self.fillIntensity = fillIntensity
         self.rim = SkyColor(rim); self.rimIntensity = rimIntensity
@@ -34,7 +32,6 @@ public struct StageLight: Equatable, Sendable {
         sillTop = SkyColor(sill.top); sillFront = SkyColor(sill.front); sillLip = SkyColor(sill.lip)
         sillRoughness = roughness
         self.spread = spread
-        self.glow = glow
         self.frontness = frontness
     }
 
@@ -51,7 +48,6 @@ public struct StageLight: Equatable, Sendable {
         out.sillLip = sillLip.mixed(with: o.sillLip, t)
         out.sillRoughness = m(sillRoughness, o.sillRoughness)
         out.spread = m(spread, o.spread)
-        out.glow = m(glow, o.glow)
         out.frontness = m(frontness, o.frontness)
         return out
     }
@@ -75,9 +71,9 @@ public struct StageLight: Equatable, Sendable {
     static let rain = StageLight(key: 0xC4D6F0, 2.0, fill: 0x8FA8D0, 0.25, rim: 0x9FC0FF, 2.2, environment: 0.3,
                                  sill: (0x62738F, 0x44536F, 0xA8C0E8), roughness: 0.35, spread: 10, frontness: -0.29)
     static let night = StageLight(key: 0xCDD8FF, 5.0, fill: 0x8A96D0, 0.3, rim: 0xA8B8FF, 2.2, environment: 0.16,
-                                  sill: (0x7280C4, 0x2E3870, 0xB8C8FF), roughness: 0.55, spread: 3.5, glow: 0.5, frontness: 0.19)
+                                  sill: (0x7280C4, 0x2E3870, 0xB8C8FF), roughness: 0.55, spread: 3.5, frontness: 0.19)
     static let storm = StageLight(key: 0xDDE4FF, 5.0, fill: 0x7080C0, 0.25, rim: 0xEAF2FF, 3.2, environment: 0.14,
-                                  sill: (0x5A64A8, 0x262C60, 0xC8D4FF), roughness: 0.4, spread: 5, glow: 0.6, frontness: 0.22)
+                                  sill: (0x5A64A8, 0x262C60, 0xC8D4FF), roughness: 0.4, spread: 5, frontness: 0.22)
 
     /// The preset for a weather by day, at a sun this high (degrees) and this far into the evening (0 to 1).
     static func day(_ c: SkyCondition, elevation: Double, evening: Double) -> StageLight {
@@ -107,7 +103,7 @@ public struct StageLight: Equatable, Sendable {
             return l
         case .rain:
             var l = rain
-            l.keyIntensity = 1.7; l.environment = 0.2; l.glow = 0.45
+            l.keyIntensity = 1.7; l.environment = 0.2
             l.sillTop = rain.sillTop.scaled(0.62); l.sillFront = rain.sillFront.scaled(0.55); l.sillLip = rain.sillLip.scaled(0.8)
             return l
         case .storm: return storm

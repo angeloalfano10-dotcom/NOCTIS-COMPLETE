@@ -350,7 +350,14 @@ public struct Person: Codable, Equatable, Sendable {
 /// Everything except the link (which is in the Keychain). Changes made while NOCTIS can't be reached are marked by a
 /// revision: `aiRevision` goes up with every edit and `aiSentRevision` is the last one NOCTIS confirmed, so an edit made
 /// while an earlier one is still on its way is never lost.
+public struct AlarmReceipt: Codable, Equatable, Sendable {
+    public let linkedAt: Date
+    public let confirmedAt: Date
+    public let alarms: [DeviceAlarm]
+}
+
 public struct LocalData: Codable, Equatable, Sendable {
+    public var alarmReceipt: AlarmReceipt?
     public var guest = false
     public var onboarded = false
     public var ai = AiSettings()
@@ -373,12 +380,13 @@ public struct LocalData: Codable, Equatable, Sendable {
     public var contactsPending: Bool { contactsRevision != contactsSentRevision }
 
     private enum CodingKeys: String, CodingKey {
-        case guest, onboarded, ai, aiRevision, aiSentRevision, contacts, contactsRevision, contactsSentRevision, place, sharingAllowedAt,
+        case alarmReceipt, guest, onboarded, ai, aiRevision, aiSentRevision, contacts, contactsRevision, contactsSentRevision, place, sharingAllowedAt,
              appleCalendar, appleCalendarWasSent
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        alarmReceipt = try? c.decode(AlarmReceipt.self, forKey: .alarmReceipt)
         guest = try c.decodeIfPresent(Bool.self, forKey: .guest) ?? false
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
         ai = try c.decodeIfPresent(AiSettings.self, forKey: .ai) ?? AiSettings()

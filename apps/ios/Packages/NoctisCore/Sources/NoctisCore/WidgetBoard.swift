@@ -299,7 +299,7 @@ public enum WidgetArt {
         }
     }
 
-    public static let folder = "WidgetArt"
+    public static let folder = "WidgetArt-BlackFace"
 
     public static func fileName(_ layout: Layout, _ mood: WidgetMood) -> String {
         "noctis-\(layout.rawValue)-\(mood.rawValue).png"

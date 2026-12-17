@@ -53,7 +53,6 @@ final class StageLightTests: XCTestCase {
         close(day.key, 0xFFF4E4)
         XCTAssertGreaterThan(day.keyIntensity, rain.keyIntensity * 2)
         let night = StageLight.at(elevation: -30, evening: 0, condition: .clear)
-        XCTAssertGreaterThan(night.glow, 0.3)
-        XCTAssertEqual(day.glow, 0, accuracy: 0.01)
+        XCTAssertLessThan(night.environment, day.environment)
     }
 }

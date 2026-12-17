@@ -147,6 +147,7 @@ public final class AppModel {
     // MARK: Derived
 
     public var gate: Gate {
+        if linked && local.onboarded { return .main }
         if person == nil && !local.guest { return .welcome }
         return local.onboarded ? .main : .setup
     }
@@ -175,6 +176,10 @@ public final class AppModel {
         guard !loaded else { return }
         local = store.load()
         link = secrets.loadLink()
+        if let link {
+            if local.alarmReceipt?.linkedAt == link.linkedAt { alarmsConfirmedAt = local.alarmReceipt?.confirmedAt }
+            if !local.onboarded { finishSetup() }
+        }
         person = account.current
         if let p = person { defaultNickname(p) }          // a session that outlived a reinstall has no settings yet
         reach = link == nil ? .unlinked : .checking
@@ -306,6 +311,7 @@ public final class AppModel {
         local = LocalData()
         person = nil
         link = nil
+        alarmsConfirmedAt = nil
         remote = nil
         googleEvents = nil
         appleEvents = nil
@@ -423,11 +429,13 @@ public final class AppModel {
             do {
                 let new = try await self.bridges.pair(code: code)
                 try self.secrets.saveLink(new)
+                self.alarmsConfirmedAt = nil
                 self.link = new
                 self.remote = nil
                 self.googleEvents = nil
                 // Settings the owner already chose on this phone go to NOCTIS. A phone that never had any takes NOCTIS's.
                 self.mutate { d in
+                    d.alarmReceipt = nil
                     if d.aiRevision > 0 { d.aiRevision += 1 }
                     if d.contactsRevision > 0 { d.contactsRevision += 1 }
                 }
@@ -467,12 +475,14 @@ public final class AppModel {
         }
         secrets.clearLink()
         link = nil
+        alarmsConfirmedAt = nil
         remote = nil
         googleEvents = nil
         agendaSent = nil
         reach = .unlinked
         reachNote = nil
         mutate { d in
+            d.alarmReceipt = nil
             d.aiRevision = d.aiSentRevision        // nothing is waiting for a NOCTIS that isn't linked
             d.contactsRevision = d.contactsSentRevision
             d.appleCalendarWasSent = false         // a NOCTIS linked next gets the calendar afresh
@@ -638,7 +648,11 @@ public final class AppModel {
     private func adopt(_ incoming: RemoteState, acceptFirmware: Bool = true) {
         var state = incoming
         if !acceptFirmware { state.firmware = firmware }
-        if state.bedside { alarmsConfirmedAt = now() }
+        if let link, !state.boardOffline, let alarms = state.alarms {
+            let date = now()
+            alarmsConfirmedAt = date
+            mutate { $0.alarmReceipt = AlarmReceipt(linkedAt: link.linkedAt, confirmedAt: date, alarms: alarms) }
+        }
         remote = state
         if acceptFirmware && !state.boardOffline && state.firmware != nil { firmwareStatusStale = false }
         mutate { d in
@@ -713,7 +727,14 @@ public final class AppModel {
     /// The alarms set on NOCTIS. Nil when it can't be asked, or its software can't take alarms from the phone yet.
     public var alarms: [DeviceAlarm]? { remote?.alarms }
 
-    /// True while new alarms are on their way to NOCTIS.
+    /// Read-only fallback. Never use a persisted list as the basis of an edit or a wake command.
+    public var displayedAlarms: [DeviceAlarm]? {
+        guard let link else { return nil }
+        if remote?.boardOffline != true, let alarms { return alarms }
+        guard let receipt = local.alarmReceipt, receipt.linkedAt == link.linkedAt else { return nil }
+        return receipt.alarms
+    }
+
     public private(set) var alarmsConfirmedAt: Date?
     public private(set) var isSavingAlarms = false
 
@@ -743,10 +764,14 @@ public final class AppModel {
             guard link?.channel == l.channel else {
                 return .failed(message: BridgeError.notLinked.message, staleConnection: true)
             }
+            guard !state.boardOffline, let acknowledged = state.alarms else {
+                let message = "NOCTIS hasn’t confirmed the alarm change. Check the clock and try again."
+                say(message)
+                return .failed(message: message, staleConnection: true)
+            }
             adopt(state)
-            alarmsConfirmedAt = now()
             say(Say.alarmsSet)
-            return .saved(state.alarms ?? list)
+            return .saved(acknowledged)
         } catch let e as BridgeError {
             if e == .forgotten {
                 forget()
@@ -781,7 +806,7 @@ public final class AppModel {
 
     /// Builds a widget snapshot from the last confirmed state without inferring a live connection from cached values.
     public func nextAlarmSnapshot() -> NextAlarmSnapshot {
-        let next = alarms.flatMap { DeviceAlarm.nextRing($0, after: now()) }
+        let next = displayedAlarms.flatMap { DeviceAlarm.nextRing($0, after: now()) }
         return NextAlarmSnapshot(
             linked: linked,
             boardName: boardName,
@@ -791,7 +816,7 @@ public final class AppModel {
             alarmTimeZoneID: next?.alarm.zone ?? remote?.boardZone ?? timeZoneIdentifier(),
             windowMinutes: next?.alarm.window ?? 0,
             confirmedAt: alarmsConfirmedAt,
-            offlineAtLastCheck: reach == .offline || remote?.boardOffline == true
+            offlineAtLastCheck: reach != .online || alarms == nil || remote?.boardOffline == true
         )
     }
 

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// On the wire (op `alarms`, and `alarms` in NOCTIS's state): `{"id": "a1", "time": "06:30", "days": [1, 2, 3, 4, 5],
 /// "window": 30, "on": true}`. Days count from Monday (1) to Sunday (7); no days means once, at the next 06:30 or `date`.
-public struct DeviceAlarm: Equatable, Hashable, Sendable, Identifiable {
+public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var hour: Int
     public var minute: Int
