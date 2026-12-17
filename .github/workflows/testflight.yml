@@ -12,7 +12,8 @@ on:
 jobs:
   upload:
     name: Build and send to TestFlight
-    runs-on: macos-26
+    # Intel Macs: GitHub had no arm64 Macs free for hours on 17 Dec 2026. Same macOS 26 image and Xcode.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/ios
