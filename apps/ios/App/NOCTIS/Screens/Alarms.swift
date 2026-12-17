@@ -226,6 +226,7 @@ private struct AlarmRow: View {
             .accessibilityLabel("\(AlarmSheet.time(alarm)), \(alarm.daysText). \(alarm.windowText). \(soundName)")
             .accessibilityHint("Edits the alarm")
             Toggle("On", isOn: $isOn)
+                .sensoryFeedback(.selection, trigger: isOn)
                 .labelsHidden()
                 .tint(Ink.accent)
                 .accessibilityLabel("Alarm at \(AlarmSheet.time(alarm))")

@@ -1007,6 +1007,27 @@ export class Bridge3 {
     if (!data) return;
     let result;
     try { result = JSON.parse(data); } catch { return; }
+    // NOCTIS merge. A local edit invalidates the cached list. Only the owner's
+    // sealed channel receives a hint. A normal authenticated read supplies the data.
+    if (Number.isSafeInteger(result.alarmRevision)) {
+      const board = this.byName.get(this.bedside.board);
+      if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(board.timezone) - result.wall) > 20 ||
+          result.alarmRevision <= 0 || result.alarmRevision > 0xffffffff) return;
+      const cached = this.snap.get(board.name)?.[1]?.revision;
+      if (cached != null && result.alarmRevision < cached) return;
+      if (cached !== result.alarmRevision) this.snap.delete(board.name);
+      if (this.notifiedRevision === result.alarmRevision) return;
+      for (const [channel, link] of Object.entries(this.st.links)) {
+        if (link.board !== board.name || !await this.isOwner(channel, board.name)) continue;
+        const topic = `noctis-app-${channel}-dn`;
+        const body = JSON.stringify({ alarmRevision: result.alarmRevision });
+        const box = await C.seal(C.unb64(link.key), body, topic);
+        this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
+        this.notifiedRevision = result.alarmRevision;
+        break;
+      }
+      return;
+    }
     if (Number.isInteger(result.pulse) && result.pulse>=0 && result.pulse<=7) {
       const board = this.byName.get(this.bedside.board);
       if (board && Math.abs(T.wallSeconds(board.timezone)-result.wall)<=20)

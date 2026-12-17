@@ -200,6 +200,7 @@ static int64_t last_seq;
 static void tick(time_t now, bool editable) {
     if (night) night->tick(now);
     noctis_update_tick(now, editable, tracking.load());
+    alarmRevision.store(alarm_book()->revision);
     auto req = pending.load();
     if (!req) return;
     auto out = result = cJSON_CreateObject();
@@ -220,8 +221,10 @@ static void tick(time_t now, bool editable) {
         last_seq = seq;
         if (!strcmp(op,"read")) snapshot(out,now);
         else if (!strcmp(op,"alarms")) {
-            if (!editable || !replace(req,now))
-                cJSON_AddStringToObject(out,"error","Return NOCTIS to its face and refresh alarms before saving.");
+            if (!editable)
+                cJSON_AddStringToObject(out,"error","Close the screen on NOCTIS or dismiss the ringing alarm before saving.");
+            else if (!replace(req,now))
+                cJSON_AddStringToObject(out,"error","NOCTIS could not validate or store this alarm. Refresh and check its date and time.");
             else snapshot(out,now);
         } else if (!strcmp(op,"fwcheck") || !strcmp(op,"fwinstall") || !strcmp(op,"fwcancel") || !strcmp(op,"fwauto")) {
             // over-the-air updates (docs/OTA.md): look for one, install the one the phone saw, switch automatic on/off
@@ -257,6 +260,7 @@ static void tick(time_t now, bool editable) {
         }
     }
     cJSON_AddNumberToObject(out,"seq",seq);
+    alarmRevision.store(alarm_book()->revision);
     pending = nullptr;
 }
 } // namespace bedside
