@@ -314,7 +314,8 @@ struct BrandTabBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(tabs, id: \.0) { tab, title, id in
+            ForEach(tabs, id: \.0) { item in
+                let (tab, title, id) = item
                 let on = selection == tab
                 Button {
                     guard selection != tab else { return }

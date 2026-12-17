@@ -38,7 +38,7 @@ struct TonightTab: View {
             if let last = sleep.book.latest { lastNight(last, now: now) }
             LabeledSection("Tomorrow morning") { morningCard(now: now) }
             checklist
-            LabeledSection("Try saying", detail: "Hold NOCTIS’s top and ask.") { phrases }
+            LabeledSection("Try saying", detail: "Hold to ask NOCTIS, then say one of these.") { phrases }
         }
     }
 
