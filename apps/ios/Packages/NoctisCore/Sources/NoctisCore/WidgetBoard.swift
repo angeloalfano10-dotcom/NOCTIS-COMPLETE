@@ -1,0 +1,388 @@
+import Foundation
+
+// MARK: - What the widgets show
+
+/// Everything the widgets draw, written by the app into the shared App Group and read by the widget extension. The app works
+/// the words out ahead for the next hours (`moments`), with the same rules as the Tonight page, so a widget always says what
+/// the app would say at that time, even while the app is closed.
+public struct WidgetBoard: Codable, Equatable, Sendable {
+    public static let storageKey = "noctis.widgetBoard.v1"
+    /// How far ahead the app writes the words, and how often.
+    public static let horizon: TimeInterval = 24 * 3600
+    public static let step: TimeInterval = 15 * 60
+
+    public var savedAt: Date
+    public var linked: Bool
+    /// The next ring NOCTIS confirmed, if any.
+    public var alarmAt: Date?
+    /// When the owner should be in bed: the alarm less the sleep goal.
+    public var bedtime: Date?
+    /// Tomorrow's first plan, in words ("Microeconomics 8:30 AM").
+    public var firstEvent: String?
+    public var weather: WidgetWeather?
+    public var latitude: Double?
+    public var longitude: Double?
+    public var lastNight: WidgetNight?
+    public var moments: [WidgetMoment]
+
+    public init(savedAt: Date, linked: Bool, alarmAt: Date? = nil, bedtime: Date? = nil, firstEvent: String? = nil,
+                weather: WidgetWeather? = nil, latitude: Double? = nil, longitude: Double? = nil,
+                lastNight: WidgetNight? = nil, moments: [WidgetMoment] = []) {
+        self.savedAt = savedAt
+        self.linked = linked
+        self.alarmAt = alarmAt
+        self.bedtime = bedtime
+        self.firstEvent = firstEvent
+        self.weather = weather
+        self.latitude = latitude
+        self.longitude = longitude
+        self.lastNight = lastNight
+        self.moments = moments
+    }
+
+    /// The words for `date`: the last moment at or before it. Nil before the first moment and once the moments run out
+    /// (more than one step after the last), so a widget never shows words from a day ago.
+    public func moment(at date: Date) -> WidgetMoment? {
+        guard let index = moments.lastIndex(where: { $0.at <= date }) else { return nil }
+        let found = moments[index]
+        if index == moments.count - 1 && date.timeIntervalSince(found.at) > Self.step { return nil }
+        return found
+    }
+
+    /// The times a widget should redraw itself between `now` and `end`: every moment, starting with now.
+    public func timelineDates(from now: Date, until end: Date) -> [Date] {
+        var dates = [now]
+        for m in moments where m.at > now && m.at <= end { dates.append(m.at) }
+        return dates
+    }
+
+    public func encoded() -> Data? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return try? encoder.encode(self)
+    }
+
+    public static func decode(_ data: Data?) -> WidgetBoard? {
+        guard let data else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return try? decoder.decode(WidgetBoard.self, from: data)
+    }
+}
+
+/// The weather the app last had, enough to draw the sky and say it in words.
+public struct WidgetWeather: Codable, Equatable, Sendable {
+    public var place: String
+    public var condition: SkyCondition
+    public var temperature: Int
+    public var sunrise: Date?
+    public var sunset: Date?
+    public var nextSunrise: Date?
+
+    public init(place: String, condition: SkyCondition, temperature: Int, sunrise: Date? = nil, sunset: Date? = nil,
+                nextSunrise: Date? = nil) {
+        self.place = place
+        self.condition = condition
+        self.temperature = temperature
+        self.sunrise = sunrise
+        self.sunset = sunset
+        self.nextSunrise = nextSunrise
+    }
+
+    public init(_ weather: CurrentWeather) {
+        self.init(place: weather.place, condition: weather.condition, temperature: weather.temperature,
+                  sunrise: weather.sunrise, sunset: weather.sunset, nextSunrise: weather.nextSunrise)
+    }
+
+    public var current: CurrentWeather {
+        CurrentWeather(place: place, condition: condition, temperature: temperature, sunrise: sunrise, sunset: sunset,
+                       nextSunrise: nextSunrise)
+    }
+
+    /// "Rain, 14°".
+    public var short: String { "\(condition.words), \(temperature)°" }
+
+    /// The next sun event after `date`, in words: "Sunset 4:55 PM" in the day, "Sunrise 7:02 AM" at night.
+    public func sunLine(at date: Date, time: (Date) -> String) -> String? {
+        if let sunset, date < sunset, let sunrise, date >= sunrise { return "Sunset \(time(sunset))" }
+        if let sunrise, date < sunrise { return "Sunrise \(time(sunrise))" }
+        if let nextSunrise, date < nextSunrise { return "Sunrise \(time(nextSunrise))" }
+        return nil
+    }
+
+    /// What the weather means for the owner, in a few words, for the small weather widget.
+    public var advice: String {
+        switch condition {
+        case .clear: return "Clear skies"
+        case .partlyCloudy: return "Some cloud"
+        case .cloudy: return "Grey all day"
+        case .fog: return "Foggy. Leave early"
+        case .rain: return "Rain. Take a jacket"
+        case .storm: return "Storms. Stay in"
+        case .snow: return "Snow. Go slowly"
+        }
+    }
+}
+
+/// Last night, as the Sleep page tells it.
+public struct WidgetNight: Codable, Equatable, Sendable {
+    public var start: Date
+    public var end: Date
+    /// Estimated sleep when NOCTIS could tell, the quiet time in the room otherwise.
+    public var rest: TimeInterval
+    public var weekAverage: TimeInterval?
+    /// How deep the night was, start to end, from 0 (awake) to 1 (deep), estimated from room sound. Up to 48 values.
+    public var levels: [Double]
+
+    public init(start: Date, end: Date, rest: TimeInterval, weekAverage: TimeInterval? = nil, levels: [Double] = []) {
+        self.start = start
+        self.end = end
+        self.rest = rest
+        self.weekAverage = weekAverage
+        self.levels = levels
+    }
+
+    /// "Longer than your week." and the like, the same words as the Sleep page.
+    public var comparison: String? {
+        guard let weekAverage, weekAverage > 0 else { return nil }
+        let difference = rest - weekAverage
+        if difference > 20 * 60 { return "Longer than your week." }
+        if difference < -20 * 60 { return "Shorter than your week." }
+        return "About your usual."
+    }
+
+    /// The face that goes with the night: happy after a good one, sad after a short one.
+    public var mood: WidgetMood {
+        if rest >= 7 * 3600 { return .happy }
+        if rest < 6 * 3600 { return .sad }
+        return .open
+    }
+
+    /// Squeezes any number of readings into `count` bars, each the average of its share.
+    public static func bars(_ values: [Double], count: Int) -> [Double] {
+        guard !values.isEmpty, count > 0 else { return [] }
+        if values.count <= count { return values.map { min(max($0, 0), 1) } }
+        return (0..<count).map { i in
+            let from = i * values.count / count
+            let to = max(from + 1, (i + 1) * values.count / count)
+            let part = values[from..<min(to, values.count)]
+            return min(max(part.reduce(0, +) / Double(part.count), 0), 1)
+        }
+    }
+}
+
+/// NOCTIS's face in a widget. Each has its own picture, drawn by the app.
+public enum WidgetMood: String, Codable, CaseIterable, Sendable {
+    case open, sleepy, closed, happy, sad
+}
+
+/// Where a widget's tap or button goes in the app.
+public enum WidgetLink: String, Codable, CaseIterable, Sendable {
+    case tonight, sleep, device, startSleep = "start-sleep", wakeTime = "wake-time", refresh
+
+    public static let scheme = "noctis"
+
+    public var url: URL { URL(string: "\(Self.scheme)://\(rawValue)")! }
+
+    public init?(url: URL) {
+        guard url.scheme == Self.scheme, let host = url.host, let link = WidgetLink(rawValue: host) else { return nil }
+        self = link
+    }
+}
+
+/// The words a widget shows at one moment.
+public struct WidgetMoment: Codable, Equatable, Sendable {
+    public struct Row: Codable, Equatable, Sendable {
+        public var label: String
+        public var value: String
+        public init(label: String, value: String) {
+            self.label = label
+            self.value = value
+        }
+    }
+
+    public var at: Date
+    /// The big number: the next alarm, or the time when there is none.
+    public var numerals: String
+    /// The short line above it: "Next alarm · Tomorrow", "Asleep since 11:05 PM".
+    public var caption: String
+    public var strong: String
+    public var soft: String?
+    public var rows: [Row]
+    public var button: String
+    public var action: WidgetLink
+    public var mood: WidgetMood
+    /// True when a countdown to the alarm makes sense to show.
+    public var countsDown: Bool
+
+    public init(at: Date, numerals: String, caption: String, strong: String, soft: String? = nil, rows: [Row] = [],
+                button: String, action: WidgetLink, mood: WidgetMood, countsDown: Bool) {
+        self.at = at
+        self.numerals = numerals
+        self.caption = caption
+        self.strong = strong
+        self.soft = soft
+        self.rows = rows
+        self.button = button
+        self.action = action
+        self.mood = mood
+        self.countsDown = countsDown
+    }
+}
+
+// MARK: - The app's side
+
+public extension WidgetMoment {
+    /// Where the card's button goes.
+    static func link(for action: TonightPrimaryAction) -> WidgetLink {
+        switch action {
+        case .startSleep, .returnToSleepMode: return .startSleep
+        case .setAlarm: return .wakeTime
+        case .refreshDevice: return .refresh
+        case .linkDevice: return .device
+        case .reviewLastNight: return .sleep
+        }
+    }
+
+    /// NOCTIS's face for a Tonight state, the way the Tonight page picks it (looking about becomes open eyes).
+    static func mood(for kind: TonightStateKind, untilAlarm: TimeInterval?, condition: SkyCondition?) -> WidgetMood {
+        switch kind {
+        case .activeTracking: return .closed
+        case .disconnected: return .sad
+        case .stale, .noAlarm: return .open
+        case .morning: return .happy
+        case .evening:
+            if let untilAlarm, untilAlarm < TonightPanel.sleepGoal { return .sleepy }
+            switch condition {
+            case .fog: return .sleepy
+            case .snow: return .happy
+            default: return .open
+            }
+        }
+    }
+}
+
+/// The names of the pictures of NOCTIS the app draws for the widgets, one per size and face.
+public enum WidgetArt {
+    public enum Layout: String, CaseIterable, Sendable {
+        /// Small widgets: NOCTIS in the bottom right corner.
+        case small
+        /// Medium widgets: NOCTIS on the left.
+        case medium
+        /// Large widgets: NOCTIS in the middle, under the numbers.
+        case large
+
+        /// The picture's size in points.
+        public var size: (width: Double, height: Double) {
+            switch self {
+            case .small: return (170, 170)
+            case .medium: return (364, 170)
+            case .large: return (364, 382)
+            }
+        }
+
+        /// Where NOCTIS stands in the picture (its middle, as fractions from the top left) and how much of the height it
+        /// fills.
+        public var placement: (x: Double, y: Double, height: Double) {
+            switch self {
+            case .small: return (0.71, 0.66, 0.44)
+            case .medium: return (0.25, 0.56, 0.5)
+            case .large: return (0.5, 0.43, 0.32)
+            }
+        }
+    }
+
+    public static let folder = "WidgetArt"
+
+    public static func fileName(_ layout: Layout, _ mood: WidgetMood) -> String {
+        "noctis-\(layout.rawValue)-\(mood.rawValue).png"
+    }
+}
+
+// MARK: - Working the words out ahead
+
+/// Writes the widgets' words for the coming hours with the Tonight page's own rules. The app hands over what it knows now;
+/// each moment asks the same questions the Tonight page would ask at that time.
+public enum WidgetPlanner {
+    public struct Inputs {
+        public var linked: Bool
+        public var reach: Reach
+        public var boardOffline: Bool
+        public var bedside: Bool
+        public var isTracking: Bool
+        public var trackingStarted: Date?
+        public var alarms: [DeviceAlarm]?
+        public var latestNight: SleepNight?
+        public var weather: CurrentWeather?
+        /// Tomorrow's first plan as seen from that time, in words.
+        public var firstEvent: (Date) -> String?
+        /// A time of day the way the phone writes it ("6:45 AM").
+        public var time: (Date) -> String
+        /// The big numbers: a time without AM or PM ("6:45").
+        public var clock: (Date) -> String
+
+        public init(linked: Bool, reach: Reach, boardOffline: Bool, bedside: Bool, isTracking: Bool, trackingStarted: Date?,
+                    alarms: [DeviceAlarm]?, latestNight: SleepNight?, weather: CurrentWeather?,
+                    firstEvent: @escaping (Date) -> String?, time: @escaping (Date) -> String,
+                    clock: @escaping (Date) -> String) {
+            self.linked = linked
+            self.reach = reach
+            self.boardOffline = boardOffline
+            self.bedside = bedside
+            self.isTracking = isTracking
+            self.trackingStarted = trackingStarted
+            self.alarms = alarms
+            self.latestNight = latestNight
+            self.weather = weather
+            self.firstEvent = firstEvent
+            self.time = time
+            self.clock = clock
+        }
+    }
+
+    public static func moments(from now: Date, horizon: TimeInterval = WidgetBoard.horizon,
+                               step: TimeInterval = WidgetBoard.step, inputs: Inputs,
+                               calendar: Calendar = .current) -> [WidgetMoment] {
+        // The night being tracked ends when its alarm rings.
+        let trackingUntil: Date? = inputs.isTracking
+            ? inputs.alarms.flatMap { DeviceAlarm.nextRing($0, after: now, calendar: calendar)?.at }
+            : nil
+        var result: [WidgetMoment] = []
+        var t = now
+        while t <= now.addingTimeInterval(horizon) {
+            result.append(moment(at: t, inputs: inputs, trackingUntil: trackingUntil, calendar: calendar))
+            t = t.addingTimeInterval(step)
+        }
+        return result
+    }
+
+    static func moment(at t: Date, inputs: Inputs, trackingUntil: Date?, calendar: Calendar) -> WidgetMoment {
+        let next = inputs.alarms.flatMap { DeviceAlarm.nextRing($0, after: t, calendar: calendar) }
+        let tracking = inputs.isTracking && (trackingUntil.map { t < $0 } ?? true)
+        // Ahead of time the widget trusts the last word from NOCTIS: its alarms ring whether or not the phone checks.
+        let reach: Reach = inputs.reach == .checking ? .online : inputs.reach
+        let presentation = TonightPresentation.build(
+            now: t, linked: inputs.linked, reach: reach, boardOffline: inputs.boardOffline, bedside: inputs.bedside,
+            isTracking: tracking, trackingStarted: tracking ? inputs.trackingStarted : nil, nextAlarm: next,
+            alarmsLoaded: inputs.alarms != nil, confirmedAt: t, hasPendingChanges: false, latestNight: inputs.latestNight,
+            calendar: calendar)
+        let panel = TonightPanel.build(presentation: presentation, now: t, alarmAt: next?.at, firstEvent: inputs.firstEvent(t),
+                                       weather: inputs.weather, linked: inputs.linked, time: inputs.time)
+
+        let caption: String
+        if presentation.kind == .activeTracking, let started = inputs.trackingStarted {
+            caption = "Asleep since \(inputs.time(started))"
+        } else if let next {
+            caption = "Next alarm · \(StageWords.day(of: next.at, from: t, calendar: calendar))"
+        } else {
+            caption = inputs.linked ? "No alarm set" : "NOCTIS isn’t linked"
+        }
+        let mood = WidgetMoment.mood(for: presentation.kind, untilAlarm: next.map { $0.at.timeIntervalSince(t) },
+                                     condition: inputs.weather?.condition)
+        return WidgetMoment(
+            at: t, numerals: inputs.clock(next?.at ?? t), caption: caption, strong: panel.strong, soft: panel.soft,
+            rows: panel.rows.map { WidgetMoment.Row(label: $0.label, value: $0.value) }, button: panel.button,
+            action: WidgetMoment.link(for: presentation.primaryAction), mood: mood,
+            countsDown: next != nil && presentation.kind != .activeTracking)
+    }
+}

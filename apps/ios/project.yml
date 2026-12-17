@@ -36,6 +36,7 @@ targets:
     platform: iOS
     sources:
       - path: App/NOCTIS
+      - path: App/Shared
     dependencies:
       - package: NoctisCore
       - package: Firebase
@@ -69,6 +70,11 @@ targets:
           - Sora-Light.ttf
           - Sora-Regular.ttf
           - Sora-SemiBold.ttf
+        # The address the widgets open the app with (noctis://start-sleep and the like).
+        CFBundleURLTypes:
+          - CFBundleURLName: tech.offhours.noctis.widgets
+            CFBundleURLSchemes:
+              - noctis
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIRequiredDeviceCapabilities:
@@ -123,12 +129,21 @@ targets:
     platform: iOS
     sources:
       - path: App/Widgets
+      - path: App/Shared
+      # The big numbers are Sora, as in the app.
+      - path: App/NOCTIS/Resources/Fonts/Sora-Thin.ttf
+        buildPhase: resources
+      - path: App/NOCTIS/Resources/Fonts/Sora-Light.ttf
+        buildPhase: resources
     dependencies:
       - package: NoctisCore
     info:
       path: Config/Generated/NOCTIS-Widgets-Info.plist
       properties:
-        CFBundleDisplayName: NOCTIS Widget
+        CFBundleDisplayName: NOCTIS
+        UIAppFonts:
+          - Sora-Thin.ttf
+          - Sora-Light.ttf
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

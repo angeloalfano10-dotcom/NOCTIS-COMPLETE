@@ -11,6 +11,7 @@ struct NoctisApp: App {
     @State private var sample: AppModel?
     @State private var sampleSleep: SleepSession?
     private let connectivity = Connectivity()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
@@ -48,6 +49,29 @@ struct NoctisApp: App {
         }
     }
 
+    /// The widgets show the owner's own NOCTIS: never the sample app, nor the demo the screenshots use.
+    private var widgetsLive: Bool {
+        #if DEBUG
+        if Demo.scenario != nil { return false }
+        #endif
+        return sample == nil
+    }
+
+    /// Everything the widgets show, so they are written again when any of it changes.
+    private var widgetKey: String {
+        var parts: [String] = []
+        parts.append(model.alarmsConfirmedAt.map { String($0.timeIntervalSince1970) } ?? "-")
+        for alarm in model.alarms ?? [] { parts.append("\(alarm.id)@\(alarm.hour):\(alarm.minute):\(alarm.on)") }
+        parts.append(String(describing: model.linked))
+        parts.append(String(describing: model.reach))
+        if let weather = model.current { parts.append("\(weather.condition.rawValue) \(weather.temperature) \(weather.place)") }
+        parts.append(String(describing: sleep.state))
+        parts.append(sleep.book.latest?.id.uuidString ?? "-")
+        parts.append(String(model.events?.count ?? -1))
+        parts.append(String(sample == nil))
+        return parts.joined(separator: "|")
+    }
+
     private var preview: PreviewControl {
         PreviewControl(
             isOn: sample != nil,
@@ -82,7 +106,25 @@ struct NoctisApp: App {
                         SharedSnapshotStore.save(model.nextAlarmSnapshot())
                     }
                 }
-                .onOpenURL { url in GIDSignIn.sharedInstance.handle(url) }
+                .onOpenURL { url in
+                    if let link = WidgetLink(url: url) {
+                        WidgetInbox.shared.pending = link
+                    } else {
+                        GIDSignIn.sharedInstance.handle(url)
+                    }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    guard widgetsLive else { return }
+                    if phase == .active { WidgetInbox.shared.collectFromControl() }
+                    if phase == .background { WidgetPublisher.publishBeforeSuspending(model: model, sleep: sleep) }
+                }
+                .task(id: widgetKey) {
+                    // What the widgets show follows the app: a moment after anything they show changes.
+                    guard widgetsLive else { return }
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    await WidgetPublisher.publish(model: model, sleep: sleep, pictures: true)
+                }
                 .task {
                     connectivity.start { [model] online in model.connectionChanged(online: online) }
                 }

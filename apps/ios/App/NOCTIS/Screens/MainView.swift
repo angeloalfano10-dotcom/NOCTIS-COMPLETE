@@ -102,6 +102,12 @@ struct MainView: View {
                 )
             }
         }
+        .task(id: WidgetInbox.shared.pending) {
+            // A tap on a widget, or the Start sleep control.
+            guard let link = WidgetInbox.shared.pending else { return }
+            WidgetInbox.shared.pending = nil
+            await follow(link)
+        }
         .fullScreenCover(isPresented: nightShowing) {
             SleepModeView()
                 .environment(\.noctisActions, actions)
@@ -136,6 +142,30 @@ struct MainView: View {
             fresh.tone = 0
             fresh.sunrise = 10
             sheet = .alarmEditor(fresh, isNew: true, conflictMessage: nil)
+        }
+    }
+
+    /// Where a widget sent the owner: a page, the wake time, or straight into the night.
+    private func follow(_ link: WidgetLink) async {
+        switch link {
+        case .tonight: choose(.tonight)
+        case .sleep: choose(.sleep)
+        case .device: choose(.device)
+        case .wakeTime:
+            choose(.tonight)
+            openAlarmEditor(sleep.nextAlarm?.alarm)
+        case .refresh:
+            choose(.tonight)
+            model.refresh(force: true)
+        case .startSleep:
+            choose(.tonight)
+            if sleep.isTracking { return }
+            if model.remote?.tracking == true {
+                sleep.receiveBoardNight(model.remote)
+                return
+            }
+            await sleep.start()
+            if sleep.syncError == nil { Haptics.success() } else { Haptics.warning() }
         }
     }
 

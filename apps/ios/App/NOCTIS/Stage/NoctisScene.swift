@@ -46,7 +46,12 @@ final class NoctisScene {
     private var environmentGradient: [SkyColor] = []
     private var lastLook: SkyLook?
 
-    private init() {
+    /// True for the copy that draws the widgets' pictures: no fades and no blinking, so every picture is the face itself.
+    private let still: Bool
+
+    /// `still` makes a separate scene for pictures, which never touches the one on screen.
+    init(still: Bool = false) {
+        self.still = still
         buildCamera()
         buildBody()
         buildSill()
@@ -75,6 +80,34 @@ final class NoctisScene {
         camera.look(at: target)
         scene.rootNode.addChildNode(camera)
     }
+
+    /// A camera for one widget picture: the same height and tilt as the page's, aimed so NOCTIS's middle lands at `centre`
+    /// (fractions of the picture from its top left) and NOCTIS fills `height` of the picture's height.
+    func pictureCamera(aspect: Double, centre: (x: Double, y: Double), height: Double) -> SCNNode {
+        pictureEye?.removeFromParentNode()
+        let distance: Float = 106
+        let pitch: Float = 8 * .pi / 180
+        let target = SCNVector3(0, Float(Self.H / 2), 0)
+        let visibleHeight = Float(Self.H) / Float(max(height, 0.05))
+        let visibleWidth = visibleHeight * Float(aspect)
+        let dx = Float(0.5 - centre.x) * visibleWidth
+        let dy = Float(centre.y - 0.5) * visibleHeight
+        let cam = SCNCamera()
+        cam.fieldOfView = CGFloat(2 * atan(visibleHeight / 2 / distance) * 180 / .pi)
+        cam.projectionDirection = .vertical
+        cam.zNear = 5
+        cam.zFar = 800
+        let node = SCNNode()
+        node.camera = cam
+        node.eulerAngles = SCNVector3(-pitch, 0, 0)
+        node.position = SCNVector3(target.x + dx,
+                                   target.y + distance * sin(pitch) + dy * cos(pitch),
+                                   target.z + distance * cos(pitch) - dy * sin(pitch))
+        scene.rootNode.addChildNode(node)
+        pictureEye = node
+        return node
+    }
+    private var pictureEye: SCNNode?
 
     // MARK: - The device
 
@@ -210,7 +243,7 @@ final class NoctisScene {
         var dx: Float = 0, dy: Float = 0
         if case let .look(x, y) = next { dx = Float(x) * 0.5; dy = Float(y) * 0.38 }
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = 0.35
+        SCNTransaction.animationDuration = still ? 0 : 0.35
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         eyes.position.x = dx
         eyes.position.z = Float(Self.FD + 0.016)
@@ -224,6 +257,12 @@ final class NoctisScene {
         }
         let newFace = Self.face(for: next)
         newFace.position.y = dy
+        if still {
+            face?.removeFromParentNode()
+            eyes.addChildNode(newFace)
+            face = newFace
+            return
+        }
         newFace.opacity = 0
         eyes.addChildNode(newFace)
         newFace.runAction(.fadeIn(duration: 0.22))

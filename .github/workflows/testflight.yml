@@ -78,7 +78,7 @@ jobs:
             -archivePath build/NOCTIS.xcarchive \
             DEVELOPMENT_TEAM="$TEAM_ID" TARGETED_DEVICE_FAMILY=1 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
             -quiet
 
       - name: Send it to TestFlight
