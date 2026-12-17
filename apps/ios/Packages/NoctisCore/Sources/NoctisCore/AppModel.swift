@@ -531,6 +531,34 @@ public final class AppModel {
 
     /// The app came back to the front, or a sign-in sheet closed.
     public func appBecameActive() { refresh() }
+
+    // NOCTIS merge. Listen only in the foreground. A hint never replaces the
+    // alarm book directly, and a save in progress owns its confirmation.
+    public func watchAlarmChanges() async {
+        guard let link, let bridge = bridges.bridge(for: link) as? SealedBridge else { return }
+        let topic = Topics.down(channel: link.channel)
+        let key = link.key
+        while !Task.isCancelled, self.link?.channel == link.channel {
+            let revision = remote?.revision ?? -1
+            do {
+                let changed: Int? = try await bridge.relay.wait(topic: topic, since: Int(now().timeIntervalSince1970) - 3, timeout: 240) { message in
+                    guard let text = Seal.open(key: key, box: message["box"].stringValue, aad: topic),
+                          let version = JSON.parse(text)?["alarmRevision"].int, version > revision else { return nil }
+                    return version
+                }
+                guard !Task.isCancelled, self.link?.channel == link.channel else { return }
+                if let changed, (remote?.revision ?? -1) < changed {
+                    if !isSavingAlarms {
+                        let state = try await bridge.hello(who: nil)
+                        guard !Task.isCancelled, self.link?.channel == link.channel else { return }
+                        if !isSavingAlarms, (state.revision ?? -1) >= changed { adopt(state, acceptFirmware: false) }
+                    }
+                    if (remote?.revision ?? -1) < changed { try await Task.sleep(for: .seconds(1)) }
+                }
+            } catch is CancellationError { return }
+            catch { try? await Task.sleep(for: .seconds(3)) }
+        }
+    }
     public func signInSheetClosed() { refresh(force: true) }
 
     /// The phone's connection came back: try again at once if NOCTIS was out of reach.

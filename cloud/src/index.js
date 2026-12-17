@@ -992,7 +992,9 @@ export class Bridge3 {
     const up = topic + "-in";
     const ms = command.op === "wake" ? 9000 : command.op === "read" ? 7000 : 24000;   // a refresh that takes longer than 7 s won't succeed
     const got = new Promise((resolve) => { this.bedWait = { seq, resolve }; setTimeout(() => resolve(null), ms); });
-    this.relay.publish(up, await C.seal(key, JSON.stringify(command), up), { quiet: true });
+    // NOCTIS merge. The clock checks the envelope age against local wall seconds before
+    // processing the authenticated command. Keep relay retention on UTC milliseconds.
+    this.relay.publish(up, await C.seal(key, JSON.stringify(command), up), { quiet: true, boardWall: command.wall });
     const result = await got;
     this.bedWait = null;
     if (!result) throw new Error("NOCTIS hasn’t confirmed. Check its screen and refresh before trying again.");

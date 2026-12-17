@@ -21,9 +21,9 @@ export class Relay {
     this.onPublish = null;           // (topic, msg) => void, for the bridge's own topics
   }
 
-  publish(topic, message, { quiet = false, keep = false } = {}) {
+  publish(topic, message, { quiet = false, keep = false, boardWall } = {}) {
     const ms = Date.now();
-    const msg = { id: randomHex(6), time: Math.floor(ms / 1000), event: "message", topic, message: String(message) };
+    const msg = { id: randomHex(6), time: boardWall ?? Math.floor(ms / 1000), event: "message", topic, message: String(message) };
     let list = this.topics.get(topic);
     if (!list) this.topics.set(topic, (list = []));
     if (keep) for (const m of list) m.keep = false;      // only the newest kept message outlives the 12 hours

@@ -121,6 +121,10 @@ struct NoctisApp: App {
                     if phase == .active { WidgetInbox.shared.collectFromControl() }
                     if phase == .background { WidgetPublisher.publishBeforeSuspending(model: model, sleep: sleep) }
                 }
+                .task(id: scenePhase == .active && sample == nil ? model.link?.channel : nil) {
+                    guard scenePhase == .active, sample == nil, model.link != nil else { return }
+                    await model.watchAlarmChanges()
+                }
                 .task(id: widgetKey) {
                     // What the widgets show follows the app: a moment after anything they show changes.
                     guard widgetsLive else { return }
