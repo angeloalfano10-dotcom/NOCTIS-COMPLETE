@@ -115,7 +115,7 @@ else:
     stop("ITSAppUsesNonExemptEncryption isn't set to false in project.yml.")
 asks = sorted(set(re.findall(r"(NS\w+UsageDescription)", spec)))
 # Read-only permissions the owner may opt into: Apple Calendar and optional Apple Health comparison. No microphone or background audio.
-known = {"NSCalendarsFullAccessUsageDescription", "NSHealthShareUsageDescription"}
+known = {"NSCalendarsFullAccessUsageDescription", "NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"}  # Apple demands the Update string next to the HealthKit entitlement, even for a read-only app (ITMS-90683)
 unknown = [a for a in asks if a not in known]
 if unknown or "UIBackgroundModes:" in spec:
     stop("Review new permissions or background modes (" + ", ".join(unknown or ["UIBackgroundModes"]) + "). Sleep uses the bedside device only.")

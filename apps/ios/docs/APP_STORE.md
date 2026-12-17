@@ -38,7 +38,7 @@ bridge's status page checked the day before submitting.
 | Guideline | What Apple wants | What the app does | Where to see it |
 | --- | --- | --- | --- |
 | **2.1** App completeness | No crashes or placeholders. If hardware is needed, a way to review without it. Backend live | No placeholders (store check). **Look around with sample data** shows every screen on invented data, without the device | Setup step 1 or the NOCTIS tab > Look around with sample data |
-| **2.3.1, 2.5.19** Hidden features | Nothing undocumented | The preview is named in the review notes below. The debug demo is compiled out of release builds (store check) | |
+| **2.3.1, 2.5.19** Hidden features | Nothing undocumented | The preview is named in the review notes below. The debug demo is compiled out of release builds (store check). The secret demo (7 quick taps on "Own your off hours." or on the version line in Profile) opens that same preview, and works only in Xcode and TestFlight builds, never in the App Store build (`TestBuild.allowsSecretDemo`) | |
 | **2.3.3, 2.3.9** Screenshots | Show the app in use; fictional people | Screenshots come from the same sample data: Sam, Maya, Dad, example.com | Section 5 |
 | **4.2** Minimum functionality | More than a website | Native app: sets up and customises a device, connects Calendar and Gmail, edits who it may write to, forecast | |
 | **4.8** Login services | Offer an equivalent to Google | Sign in with Apple is built with Apple's own button (`ASAuthorizationAppleIDButton`); switch on with the paid programme. The Google button follows Google's branding guidelines (dark theme, standard "G") | `Config/Features.xcconfig`, `App/NOCTIS/Design/SignInButtons.swift` |
