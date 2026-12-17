@@ -7,9 +7,6 @@ final class StageState {
     private(set) var fade = SkyFade(nil)
     private(set) var lat: Double?
     private(set) var lon: Double?
-    /// The colours on the glass of the page on screen: the tab bar wears them too.
-    var ink = StageInk.night
-
     /// New weather or a new place from the model.
     func update(weather: CurrentWeather?, place: Place?) {
         #if DEBUG
@@ -65,6 +62,7 @@ struct StagePage<Panel: View, Details: View>: View {
             let height = min(340, max(168, proxy.size.height * 0.43))
             ScrollView {
                 VStack(spacing: 0) {
+                    SampleBanner()
                     scene(height: height)
                         .frame(height: height)
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY > 0 } action: { visible = $0 }

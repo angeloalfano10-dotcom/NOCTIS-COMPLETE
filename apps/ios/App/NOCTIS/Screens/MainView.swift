@@ -7,6 +7,10 @@ import NoctisCore
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(SleepSession.self) private var sleep
+    @Environment(\.preview) private var preview
+    @AppStorage("alarm.default.window") private var window = 30
+    @AppStorage("alarm.default.sunrise") private var sunrise = 10
+    @AppStorage("alarm.default.tone") private var tone = 0
     @State private var tab: MainTab
     @State private var noctisPath: [MainTab]
     @State private var sheet: Sheet?
@@ -73,7 +77,6 @@ struct MainView: View {
                 .environment(\.activePage, tab == .device && noctisPath.isEmpty && sleep.state == .idle && sheet == nil)
                 .tabItem { Label("NOCTIS", systemImage: "deskclock.fill") }.tag(MainTab.device)
         }
-        .safeAreaInset(edge: .top) { SampleBanner() }
         .background(Brand.night.ignoresSafeArea())
         .environment(stage)
         .tint(Ink.accent)
@@ -107,7 +110,7 @@ struct MainView: View {
         }
         .task(id: WidgetInbox.shared.pending) {
             // A tap on a widget, or the Start sleep control.
-            guard let link = WidgetInbox.shared.pending else { return }
+            guard !preview.isOn, let link = WidgetInbox.shared.pending else { return }
             WidgetInbox.shared.pending = nil
             await follow(link)
         }
@@ -129,9 +132,8 @@ struct MainView: View {
         if let alarm {
             sheet = .alarmEditor(alarm, isNew: false, conflictMessage: nil)
         } else {
-            var fresh = DeviceAlarm()
-            fresh.tone = 0
-            fresh.sunrise = 10
+            let fresh = preview.isOn ? DeviceAlarm(tone: 0, sunrise: 10)
+                : DeviceAlarm(window: window, tone: tone, sunrise: sunrise)
             sheet = .alarmEditor(fresh, isNew: true, conflictMessage: nil)
         }
     }

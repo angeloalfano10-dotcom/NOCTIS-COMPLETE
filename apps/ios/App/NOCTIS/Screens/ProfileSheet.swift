@@ -9,6 +9,7 @@ struct ProfileSheet: View {
     @Environment(\.preview) private var preview
     @Environment(SleepSession.self) private var sleep
 
+    @State private var unlink = false
     @State private var signIn = false
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
@@ -27,11 +28,18 @@ struct ProfileSheet: View {
             Tile { header }
             LabeledSection("Account") { account }
             LabeledSection("Privacy") { privacy }
+            if model.linked {
+                PillButton(title: "Unlink NOCTIS", kind: .destructive, busy: model.isUnlinking) { unlink = true }
+            }
             LabeledSection("About") { about }
             footer
         }
         .sheet(isPresented: $signIn) { WelcomeView(signingIn: true) }
         .task { await model.reloadPerson() }
+        .confirmationDialog("Unlink NOCTIS?", isPresented: $unlink, titleVisibility: .visible) {
+            Button("Unlink", role: .destructive) { Task { await model.unlink() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Your clock keeps its settings and alarms. You’ll need a new code to link again.") }
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             Button("Cancel", role: .cancel) {}

@@ -3,8 +3,6 @@ import NoctisCore
 
 struct DeviceTab: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(SleepSession.self) private var sleep
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.activePage) private var active
     /// The pages opened inside this tab: how it talks, and calendar and email.
@@ -24,6 +22,9 @@ struct DeviceTab: View {
                 panel
             } details: {
                 if model.linked {
+                    if let state = model.remote, state.speakerVolume != nil || state.brightness != nil {
+                        ClockLevels(state: state)
+                    }
                     AlarmsSection()
                     NavigationLink(value: MainTab.assistant) {
                         Label("Voice and personality", systemImage: "waveform").frame(minHeight: 44)
@@ -92,14 +93,16 @@ struct DeviceTab: View {
 
 struct ClockSettings: View {
     @Environment(AppModel.self) private var model
-    @Environment(SleepSession.self) private var sleep
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.noctisActions) private var actions
+    @Environment(\.preview) private var preview
+    @AppStorage("alarm.default.window") private var window = 30
+    @AppStorage("alarm.default.sunrise") private var sunrise = 10
+    @AppStorage("alarm.default.tone") private var tone = 0
     @State private var account = false
     @State private var people = false
     @State private var place = false
-    @State private var unlink = false
 
     var body: some View {
         NavigationStack {
@@ -147,20 +150,23 @@ struct ClockSettings: View {
                     Text("Swipe up on the clock face and tap Wi-Fi. Choose a 2.4 GHz network.")
                 }
             }
-            Section("Alarm defaults") {
-                Text("New alarms start at 7:00 on weekdays with Chimes and a 10-minute sunrise. Adjust the wake window, sound and screen in each alarm.")
-            }
-            if model.linked {
-                Section {
-                    Button("Unlink NOCTIS", role: .destructive) { unlink = true }.disabled(model.isUnlinking)
+            Section("New alarm defaults") {
+                Picker("Wake window", selection: $window) {
+                    ForEach(DeviceAlarm.windows, id: \.self) { value in
+                        Text(value == 0 ? "Off" : "\(value) min").tag(value)
+                    }
                 }
-            }
+                Picker("Sunrise", selection: $sunrise) {
+                    ForEach(DeviceAlarm.lights, id: \.self) { value in
+                        Text(value == 0 ? "Off" : "\(value) min").tag(value)
+                    }
+                }
+                Picker("Sound", selection: $tone) {
+                    ForEach(DeviceAlarm.tones.indices, id: \.self) { i in Text(DeviceAlarm.tones[i]).tag(i) }
+                }
+            }.disabled(preview.isOn)
         }
         .navigationTitle("Device")
-        .confirmationDialog("Unlink NOCTIS?", isPresented: $unlink, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) { Task { await model.unlink() } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Your clock keeps its settings and alarms. You’ll need a new code to link again.") }
     }
 
     private var support: some View {
@@ -277,4 +283,47 @@ struct ClockSettings: View {
         .accessibilityIdentifier("refreshSoftwareStatus")
     }
 
+}
+
+/// Send a single change on release. The labels fall back to the reported levels if the request fails.
+private struct ClockLevels: View {
+    @Environment(AppModel.self) private var model
+    let state: RemoteState
+    @State private var volume: Double?
+    @State private var brightness: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let value = state.speakerVolume {
+                level("Speaker", icon: "speaker.wave.2", control: .volume, value: value, draft: $volume)
+            }
+            if let value = state.brightness {
+                level("Brightness", icon: "sun.max", control: .brightness, value: value, draft: $brightness)
+            }
+            if model.changingControl { ProgressView("Waiting for NOCTIS") }
+        }
+        .disabled(model.reach != .online || state.boardOffline || model.changingControl || model.isSavingAlarms || model.isUpdating)
+    }
+
+    private func level(_ name: String, icon: String, control: AppModel.ClockControl,
+                       value: Int, draft: Binding<Double?>) -> some View {
+        let current = Binding<Double>(get: { draft.wrappedValue ?? Double(value) }, set: { draft.wrappedValue = $0 })
+        return VStack(spacing: 0) {
+            HStack {
+                Label(name, systemImage: icon)
+                Spacer()
+                Text("\(Int(current.wrappedValue))%").monospacedDigit().foregroundStyle(.secondary)
+            }.accessibilityHidden(true)
+            Slider(value: current, in: (control == .volume ? 0.0 : 5.0)...100.0, step: 1) { editing in
+                guard !editing, let newValue = draft.wrappedValue else { return }
+                Task {
+                    await model.setClockControl(control, to: Int(newValue))
+                    draft.wrappedValue = nil
+                }
+            }
+            .accessibilityLabel(name)
+            .accessibilityValue("\(Int(current.wrappedValue)) percent")
+            .frame(minHeight: 44)
+        }
+    }
 }

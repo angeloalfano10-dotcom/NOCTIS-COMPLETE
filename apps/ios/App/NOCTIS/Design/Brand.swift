@@ -68,40 +68,6 @@ enum Numerals {
     }
 }
 
-/// The giant numbers behind NOCTIS, as the mockup sets them: Sora Thin, 196 points on a 402-point screen, tracked in by 7%,
-/// in white. The page sets them in Difference over the sky, so they come out the sky's opposite colour.
-struct StageNumerals: View {
-    let text: String
-    /// The size the numbers would like; they shrink to fit `width`.
-    let size: CGFloat
-    let width: CGFloat
-
-    var body: some View {
-        let fitted = Self.fitted(text, size: size, width: width)
-        Text(text)
-            .font(.custom(SoraWeight.thin.fontName, fixedSize: fitted))
-            .kerning(-0.07 * fitted)
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .fixedSize()
-            .contentTransition(.numericText())
-            .animation(.smooth(duration: 0.6), value: text)
-            .accessibilityHidden(true)
-    }
-
-    /// The largest size up to `size` at which the numbers fit `width`.
-    static func fitted(_ text: String, size: CGFloat, width: CGFloat) -> CGFloat {
-        guard let font = UIFont(name: SoraWeight.thin.fontName, size: size) else { return size }
-        let wide = (text as NSString).size(withAttributes: [.font: font, .kern: -0.07 * size]).width
-        return wide > width && wide > 0 ? floor(size * width / wide) : size
-    }
-
-    /// From the top of the line to the baseline, at `size`.
-    static func ascender(_ size: CGFloat) -> CGFloat {
-        UIFont(name: SoraWeight.thin.fontName, size: size)?.ascender ?? size * 0.95
-    }
-}
-
 // MARK: - The colours on the glass
 
 /// The words, lines and button on the glass over the sky, as the mockup has them for the sky now: navy or warm brown on
@@ -142,19 +108,8 @@ extension EnvironmentValues {
 
 // MARK: - Glass over the sky
 
-/// The mockup's glass, drawn rather than left to the system: the sky blurred behind, then a deep navy wash (or, under a
-/// bright sky, a milky white one), a fine bright edge, a highlight along the top and a soft shadow under it. The system's
 struct StageGlass<S: InsettableShape>: ViewModifier {
-    enum Kind {
-        /// The card, the weather pill and the tab bar.
-        case tinted
-        /// The round profile button: clearer glass.
-        case clear
-    }
-
     let shape: S
-    var kind: Kind = .tinted
-    @Environment(\.stageInk) private var ink
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -167,8 +122,8 @@ struct StageGlass<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    func stageGlass<S: InsettableShape>(_ shape: S, _ kind: StageGlass<S>.Kind = .tinted) -> some View {
-        modifier(StageGlass(shape: shape, kind: kind))
+    func stageGlass<S: InsettableShape>(_ shape: S) -> some View {
+        modifier(StageGlass(shape: shape))
     }
 }
 
@@ -235,7 +190,7 @@ struct PanelRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: 15))
+            .font(.subheadline)
             .frame(minHeight: 37)
         }
         .padding(.horizontal, 22)
@@ -275,55 +230,6 @@ struct StageButton: View {
     }
 }
 
-// MARK: - Across the top of the sky
-
-/// "Limassol · Rain 14°" in a glass capsule 42 points tall, with the weather drawn as a line icon. Tapping it chooses the
-/// place.
-struct WeatherPill: View {
-    @Environment(\.stageInk) private var ink
-    let weather: CurrentWeather?
-    let isDay: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 22, height: 22)
-                    .contentTransition(.symbolEffect(.replace))
-                Text(weather?.pill ?? "Choose a place")
-                    .font(.system(size: 15, weight: .bold))
-                    .kerning(-0.15)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-            }
-            .foregroundStyle(ink.fg)
-            .padding(.leading, 12)
-            .padding(.trailing, 16)
-            .frame(height: 42)
-            .stageGlass(Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressStyle(scale: 0.96))
-        .accessibilityLabel(weather.map { "Weather: \($0.place), \($0.condition.words), \($0.temperature) degrees" } ?? "Choose a place for the weather")
-    }
-
-    private var symbol: String {
-        switch weather?.condition ?? .clear {
-        case .clear: return isDay ? "sun.max" : "moon.stars"
-        case .partlyCloudy: return isDay ? "cloud.sun" : "cloud.moon"
-        case .cloudy: return "cloud"
-        case .fog: return "cloud.fog"
-        case .rain: return "cloud.rain"
-        case .storm: return "cloud.bolt.rain"
-        case .snow: return "cloud.snow"
-        }
-    }
-}
-
-/// The way to the profile: NOCTIS's two eyes in a round clear-glass button, 44 points across.
 struct MadeByOffhours: View {
     var body: some View {
         HStack(spacing: 6) {

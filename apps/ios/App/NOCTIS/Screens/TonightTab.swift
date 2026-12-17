@@ -4,7 +4,6 @@ import NoctisCore
 struct TonightTab: View {
     @Environment(AppModel.self) private var model
     @Environment(SleepSession.self) private var sleep
-    @Environment(StageState.self) private var stage
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(\.activePage) private var active
@@ -70,7 +69,7 @@ struct TonightTab: View {
         if preview.isOn { return "Preview · Sample alarm" }
         if model.isSavingAlarms { return "Waiting for NOCTIS" }
         if state.kind == .disconnected { return "Offline · " + (state.lastConfirmedText ?? "No confirmation yet") }
-        if state.kind == .stale { return state.lastConfirmedText ?? "Waiting for the clock to confirm" }
+        if state.kind == .stale { return state.lastConfirmedText.map { "Out of date · " + $0 } ?? "Waiting for the clock to confirm" }
         return model.alarmsConfirmedAt == nil ? "Awaiting confirmation" : "Confirmed on NOCTIS"
     }
 
@@ -151,7 +150,11 @@ struct TonightTab: View {
                 if !sleep.isTracking { sleep.receiveBoardNight(model.remote) }
             }
         case .setAlarm:
-            StageButton(title: title) { actions.editAlarm(nil) }
+            if (model.alarms?.count ?? 0) >= DeviceAlarm.limit {
+                StageButton(title: "Manage alarms") { actions.tab(.device) }
+            } else {
+                StageButton(title: title) { actions.editAlarm(nil) }
+            }
         case .refreshDevice:
             StageButton(title: title, busy: model.isRefreshing) { model.refresh(force: true) }
         case .linkDevice:
@@ -245,23 +248,6 @@ private struct MorningRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct QuoteCard: View {
-    let text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Glyph(name: .quote, size: 18, color: Ink.accent)
-            Text(text).noctis(.label).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(18)
-        .frame(width: 236, alignment: .topLeading)
-        .frame(minHeight: 136, alignment: .topLeading)
-        .background(Ink.card, in: RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
