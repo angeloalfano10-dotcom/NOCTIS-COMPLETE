@@ -35,7 +35,7 @@ concurrency:
 jobs:
   typecheck:
     name: App code against the iOS SDK
-    runs-on: macos-26
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/ios
@@ -81,7 +81,7 @@ jobs:
   build:
     name: Build, test and screenshots
     if: github.event_name == 'workflow_dispatch' && inputs.full
-    runs-on: macos-26
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/ios
