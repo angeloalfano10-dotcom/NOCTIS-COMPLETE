@@ -14,7 +14,16 @@ struct SkyView: View {
     var fixedTime: Date?
 
     @Environment(\.noctisNow) private var adjustNow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    /// Still with Reduce Motion, and in the demo: the screenshot tests wait for the app to be idle before each step, and a
+    /// sky that never stops moving never is.
+    private var reduceMotion: Bool {
+        #if DEBUG
+        if Demo.scenario != nil { return true }
+        #endif
+        return systemReduceMotion
+    }
 
     var body: some View {
         let now = Date()

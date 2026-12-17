@@ -619,7 +619,7 @@ struct NoctisStageView: UIViewRepresentable {
                 view.scene = stage.scene
                 view.pointOfView = stage.camera
             }
-            view.isPlaying = true
+            view.isPlaying = !Self.still
         } else {
             view.isPlaying = false
             if view.scene === stage.scene { view.scene = nil }
@@ -627,6 +627,15 @@ struct NoctisStageView: UIViewRepresentable {
         }
         stage.apply(look, duration: duration)
         stage.setMood(mood)
+    }
+
+    /// The demo draws NOCTIS without its idle animations, so the screenshot tests find the app idle.
+    private static var still: Bool {
+        #if DEBUG
+        return Demo.scenario != nil
+        #else
+        return false
+        #endif
     }
 
     static func dismantleUIView(_ view: SCNView, coordinator: ()) {

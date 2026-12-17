@@ -288,6 +288,9 @@ struct ProfileEyesButton: View {
         .accessibilityLabel("Profile")
         .accessibilityHint("Your account and the app’s settings")
         .task {
+            #if DEBUG
+            if Demo.scenario != nil { return }
+            #endif
             guard !reduceMotion else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Double.random(in: 4...9)))

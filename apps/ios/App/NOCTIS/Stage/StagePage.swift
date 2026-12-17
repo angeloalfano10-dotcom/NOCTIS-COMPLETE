@@ -124,12 +124,22 @@ struct StagePage<Panel: View, Details: View>: View {
             guard active else { return }
             // The glass follows the sky, slowly.
             tint = stage.look(at: Date(), adjust: adjustNow, fixed: skyTime).glassTint
+            guard !Self.still else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 let next = stage.look(at: Date(), adjust: adjustNow, fixed: skyTime).glassTint
                 withAnimation(.linear(duration: 4)) { tint = next }
             }
         }
+    }
+
+    /// The demo holds everything still, so the screenshot tests find the app idle between steps.
+    private static var still: Bool {
+        #if DEBUG
+        return Demo.scenario != nil
+        #else
+        return false
+        #endif
     }
 
     // MARK: The first screen
@@ -216,7 +226,7 @@ struct StagePage<Panel: View, Details: View>: View {
                 }
                 .compositingGroup()
 
-                TimelineView(.periodic(from: .now, by: 2)) { context in
+                TimelineView(.periodic(from: .now, by: Self.still ? 3600 : 2)) { context in
                     NoctisStageView(look: stage.look(at: context.date, adjust: adjustNow, fixed: skyTime), duration: 2, mood: mood, active: active)
                 }
 
