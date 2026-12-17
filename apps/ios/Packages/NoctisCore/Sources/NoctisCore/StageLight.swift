@@ -57,27 +57,29 @@ public struct StageLight: Equatable, Sendable {
     }
 
     // MARK: The mockup's presets (app-sora-weather, 17 Dec 2026)
+    // The sill's top and front are the colours measured off the mockup's own pictures (the stone in the light, and the
+    // stone below its front edge): the app draws the sill unlit in them.
 
     static let sunrise = StageLight(key: 0xFFB98A, 6.9, fill: 0xFFD9BD, 0.36, rim: 0xFFCFA0, 1.0, environment: 0.18,
-                                    sill: (0xE6CDB8, 0xD3AD9A, 0xFFF0E0), roughness: 0.8, spread: 2.5, frontness: 0.18)
+                                    sill: (0xDEBC9E, 0xBE8E72, 0xFFF0E0), roughness: 0.8, spread: 2.5, frontness: 0.18)
     static let golden = StageLight(key: 0xFFC070, 7.1, fill: 0xFFD9A0, 0.36, rim: 0xFFA060, 1.2, environment: 0.18,
-                                   sill: (0xECCA94, 0xD8B27E, 0xFFF0C8), roughness: 0.8, spread: 2.5, frontness: 0.18)
+                                   sill: (0xE3BC7E, 0xC5985B, 0xFFF0C8), roughness: 0.8, spread: 2.5, frontness: 0.18)
     static let clearDay = StageLight(key: 0xFFF4E4, 6.2, fill: 0xC6DCFF, 0.36, rim: 0xFFFFFF, 1.2, environment: 0.18,
-                                     sill: (0xDCE4EE, 0xB4C4DA, 0xFFFFFF), roughness: 0.8, spread: 2.2, frontness: 0.37)
+                                     sill: (0xE7E7E6, 0xBDC3CB, 0xFFFFFF), roughness: 0.8, spread: 2.2, frontness: 0.37)
     static let partlyCloudy = StageLight(key: 0xFFF0DC, 5.8, fill: 0xC6DCFF, 0.36, rim: 0xFFFFFF, 1.2, environment: 0.18,
-                                         sill: (0xDDE5EE, 0xBCCBDF, 0xFFFFFF), roughness: 0.8, spread: 3, frontness: 0.21)
+                                         sill: (0xE1E1E0, 0xACB3BC, 0xFFFFFF), roughness: 0.8, spread: 3, frontness: 0.21)
     static let fog = StageLight(key: 0xFFF0E0, 2.4, fill: 0xECEEF2, 0.4, rim: 0xFFFFFF, 1.0, environment: 0.55,
-                                sill: (0xE9E4DA, 0xC9C3B8, 0xFFFFFF), roughness: 0.9, spread: 14, frontness: -0.3)
+                                sill: (0xE9E7E4, 0xCFCDC9, 0xFFFFFF), roughness: 0.9, spread: 14, frontness: -0.3)
     static let snow = StageLight(key: 0xEEF4FF, 2.6, fill: 0xD4E4FF, 0.4, rim: 0xFFFFFF, 1.2, environment: 0.6,
-                                 sill: (0xF7FAFD, 0xCFDAE8, 0xFFFFFF), roughness: 0.85, spread: 12, frontness: -0.25)
+                                 sill: (0xEBECED, 0xCCD0D7, 0xFFFFFF), roughness: 0.85, spread: 12, frontness: -0.25)
     static let overcast = StageLight(key: 0xE6EDF6, 2.0, fill: 0xCCD8EA, 0.35, rim: 0xDFE8F4, 1.2, environment: 0.5,
-                                     sill: (0xBCC4CE, 0x939DAD, 0xE8EEF6), roughness: 0.9, spread: 14, frontness: -0.28)
+                                     sill: (0xD2D7DC, 0x959DAA, 0xE8EEF6), roughness: 0.9, spread: 14, frontness: -0.28)
     static let rain = StageLight(key: 0xC4D6F0, 2.0, fill: 0x8FA8D0, 0.25, rim: 0x9FC0FF, 2.2, environment: 0.3,
-                                 sill: (0x62738F, 0x44536F, 0xA8C0E8), roughness: 0.35, spread: 10, frontness: -0.29)
+                                 sill: (0x6C81A6, 0x24304A, 0xA8C0E8), roughness: 0.35, spread: 10, frontness: -0.29)
     static let night = StageLight(key: 0xCDD8FF, 5.0, fill: 0x8A96D0, 0.3, rim: 0xA8B8FF, 2.2, environment: 0.16,
-                                  sill: (0x7280C4, 0x2E3870, 0xB8C8FF), roughness: 0.55, spread: 3.5, glow: 0.5, frontness: 0.19)
+                                  sill: (0x6D7DC7, 0x111C50, 0xB8C8FF), roughness: 0.55, spread: 3.5, glow: 0.5, frontness: 0.19)
     static let storm = StageLight(key: 0xDDE4FF, 5.0, fill: 0x7080C0, 0.25, rim: 0xEAF2FF, 3.2, environment: 0.14,
-                                  sill: (0x5A64A8, 0x262C60, 0xC8D4FF), roughness: 0.4, spread: 5, glow: 0.6, frontness: 0.22)
+                                  sill: (0x6E7AC4, 0x0F153F, 0xC8D4FF), roughness: 0.4, spread: 5, glow: 0.6, frontness: 0.22)
 
     /// The preset for a weather by day, at a sun this high (degrees) and this far into the evening (0 to 1).
     static func day(_ c: SkyCondition, elevation: Double, evening: Double) -> StageLight {

@@ -55,7 +55,7 @@ final class StageLightTests: XCTestCase {
     func testTheKeyLightFollowsTheMockupPresets() {
         let rain = StageLight.at(elevation: 40, evening: 0, condition: .rain)
         close(rain.key, 0xC4D6F0)
-        close(rain.sillTop, 0x62738F)
+        close(rain.sillTop, 0x6C81A6)
         let day = StageLight.at(elevation: 50, evening: 0, condition: .clear)
         close(day.key, 0xFFF4E4)
         XCTAssertGreaterThan(day.keyIntensity, rain.keyIntensity * 2)

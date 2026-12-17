@@ -114,6 +114,9 @@ struct StageInk: Equatable {
     var button: Color
     var buttonText: Color
     var caption: Color
+    /// A soft halo behind the line over the numbers, so it stays readable where it crosses a cloud: dark behind pale
+    /// words, light behind dark ones.
+    var captionHalo: Color
 
     init(_ t: StageTone) {
         light = t.light
@@ -123,6 +126,7 @@ struct StageInk: Equatable {
         button = t.button.color
         buttonText = t.buttonInk.color
         caption = t.caption.color.opacity(t.captionAlpha)
+        captionHalo = t.caption.luminance > 0.5 ? Color(red: 0.06, green: 0.09, blue: 0.18).opacity(0.28) : Color.white.opacity(0.45)
     }
 
     /// The night's own colours, before a page has looked at the sky.

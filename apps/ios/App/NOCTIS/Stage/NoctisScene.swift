@@ -41,6 +41,7 @@ final class NoctisScene {
     // The sill and the light
     private let sillTopMaterial = SCNMaterial()
     private let sillFrontMaterial = SCNMaterial()
+    private let sillFaceMaterial = SCNMaterial()
     private let key = SCNNode()
     private let fill = SCNNode()
     private let rim = SCNNode()
@@ -233,7 +234,7 @@ final class NoctisScene {
         // The eyes sit just in front of the glass.
         eyes.position = SCNVector3(0, Float(H / 2 + 0.015 * SH), Float(FD + 0.016))
         front.addChildNode(eyes)
-        let glowPlane = SCNPlane(width: 0.13 * SW * 4.6, height: 0.13 * SW * 1.25 * 2.5)
+        let glowPlane = SCNPlane(width: 0.13 * SW * 4.0, height: 0.13 * SW * 1.25 * 2.2)
         let glowMaterial = SCNMaterial()
         glowMaterial.lightingModel = .constant
         glowMaterial.diffuse.contents = Self.glowImage
@@ -469,14 +470,16 @@ final class NoctisScene {
     // MARK: - The sill
 
     private func buildSill() {
-        for (material, roughness) in [(sillTopMaterial, 0.8), (sillFrontMaterial, 0.9)] {
-            material.lightingModel = .physicallyBased
-            material.diffuse.contents = Self.stoneImage
-            material.diffuse.wrapS = .repeat
-            material.diffuse.wrapT = .repeat
-            material.diffuse.contentsTransform = SCNMatrix4MakeScale(10, 3, 1)
-            material.roughness.contents = roughness
-            material.metalness.contents = 0.0
+        // The mockup drew its sill flat, in set colours, with NOCTIS's shadow on it. Lit by the scene, the stone came out half
+        // as bright under grey skies and burnt white at noon, so it is unlit here: its own colour (the stone's speckle times
+        // the sky's sill colour), and the shadow is laid over it by a shadow-only sheet.
+        for material in [sillTopMaterial, sillFrontMaterial, sillFaceMaterial] {
+            material.lightingModel = .constant
+            material.diffuse.contents = UIColor.black
+            material.emission.contents = Self.stoneImage
+            material.emission.wrapS = .repeat
+            material.emission.wrapT = .repeat
+            material.emission.contentsTransform = SCNMatrix4MakeScale(10, 3, 1)
             material.multiply.contents = UIColor(white: 0.9, alpha: 1)
         }
         // The mockup's slab: 240 cm long, 19 cm deep, its top level with NOCTIS's base and its front edge 10 cm in front.
@@ -487,6 +490,25 @@ final class NoctisScene {
         slabNode.position = SCNVector3(0, -30, Float(frontZ - depth / 2))
         slabNode.castsShadow = false
         scene.rootNode.addChildNode(slabNode)
+        // The mockup's light band down the front edge, 0.8 cm (20 points) tall, before the darker stone below.
+        let face = SCNNode(geometry: SCNPlane(width: 240, height: 0.8))
+        face.geometry?.materials = [sillFaceMaterial]
+        face.position = SCNVector3(0, -0.4, Float(frontZ) + 0.005)
+        face.castsShadow = false
+        scene.rootNode.addChildNode(face)
+        // The shadow: a sheet just over the top that draws nothing but the shadow falling on it, at the mockup's strength
+        // (the shaded stone about 0.72 of the lit).
+        let catcher = SCNMaterial()
+        catcher.lightingModel = .shadowOnly
+        catcher.writesToDepthBuffer = false
+        let sheet = SCNNode(geometry: SCNPlane(width: 240, height: depth))
+        sheet.geometry?.materials = [catcher]
+        sheet.eulerAngles.x = -.pi / 2
+        sheet.position = SCNVector3(0, 0.01, Float(frontZ - depth / 2))
+        sheet.castsShadow = false
+        sheet.opacity = 0.3
+        sheet.renderingOrder = 4
+        scene.rootNode.addChildNode(sheet)
         // The worn edge along the front, in the light's own colour of stone (white in sun, pale blue in rain).
         lipMaterial.lightingModel = .physicallyBased
         lipMaterial.roughness.contents = 0.5
@@ -608,13 +630,10 @@ final class NoctisScene {
         rim.light?.color = l.rim.uiColor
         rim.light?.intensity = Self.lumens(l.rimIntensity)
 
+        // The stone image is nearly white, so the colours land within a few percent of the mockup's.
         sillTopMaterial.multiply.contents = l.sillTop.uiColor
         sillFrontMaterial.multiply.contents = l.sillFront.uiColor
-        // The mockup drew its sill flat in its own colours; lit only by the scene it came out half as bright under a low
-        // or grey sky. A little of its own colour keeps it near the mockup's while the shadow still falls on it.
-        sillTopMaterial.emission.contents = l.sillTop.mixed(with: SkyColor(0x000000), 0.72).uiColor
-        sillFrontMaterial.emission.contents = l.sillFront.mixed(with: SkyColor(0x000000), 0.72).uiColor
-        sillTopMaterial.roughness.contents = l.sillRoughness
+        sillFaceMaterial.multiply.contents = l.sillTop.mixed(with: l.sillFront, 0.12).uiColor
         lipMaterial.diffuse.contents = l.sillLip.uiColor
         // The footprint only matters when the light is wide and the shadow soft.
         contact.opacity = CGFloat(0.18 + 0.22 * min(l.spread / 14, 1))
@@ -755,10 +774,11 @@ final class NoctisScene {
         UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: imageFormat).image { ctx in
             // Filled right to the middle: a gap there showed as a dark dot between the eyes.
             // White, as the mockup's: a warm tint turned brown on the black glass.
-            let colors = [UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 0.5).cgColor,
-                          UIColor(red: 0.96, green: 0.96, blue: 0.95, alpha: 0.12).cgColor,
+            // Tighter and brighter at the middle than before: the mockup's glow hugs the eyes.
+            let colors = [UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 0.62).cgColor,
+                          UIColor(red: 0.96, green: 0.96, blue: 0.95, alpha: 0.2).cgColor,
                           UIColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 0).cgColor]
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.4, 1])!
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.32, 0.8])!
             ctx.cgContext.drawRadialGradient(gradient, startCenter: CGPoint(x: 128, y: 128), startRadius: 0,
                                              endCenter: CGPoint(x: 128, y: 128), endRadius: 128,
                                              options: [.drawsBeforeStartLocation])

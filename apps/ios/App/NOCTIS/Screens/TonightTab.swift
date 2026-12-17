@@ -100,10 +100,18 @@ struct TonightTab: View {
         case .activeTracking: return .closed
         case .disconnected: return .sad
         case .stale: return .look(x: -0.6, y: 0.2)
-        case .morning: return .happy
         case .noAlarm: return .open
-        case .evening:
-            if let next = sleep.nextAlarm, next.at.timeIntervalSince(now) < TonightPanel.sleepGoal { return .sleepy }
+        case .morning, .evening:
+            // The mockup's faces: happy on waking and in the golden hour, surprised by a storm, sleepy near bedtime and
+            // in fog, looking up at the rain, open otherwise.
+            if presentation.kind == .morning, let night = sleep.book.latest, night.id.uuidString != morningDone,
+               now.timeIntervalSince(night.end) < TonightPanel.morningCard { return .happy }
+            if model.current?.condition == .storm { return .surprised }
+            let hour = Calendar.current.component(.hour, from: now)
+            if let next = sleep.nextAlarm, next.at.timeIntervalSince(now) < TonightPanel.sleepGoal, hour >= 17 || hour < 5 {
+                return .sleepy
+            }
+            if model.current?.condition != .cloudy, stage.look(at: Date(), adjust: adjustNow).phase == .golden { return .happy }
             switch model.current?.condition {
             case .storm: return .surprised
             case .snow: return .happy
@@ -136,7 +144,9 @@ struct TonightTab: View {
             .min { $0.1 < $1.1 }
         guard let next else { return nil }
         let (event, at) = next
-        let short = at.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        // "5:30", never "05:30".
+        var short = at.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        if short.count > 4, short.hasPrefix("0") { short.removeFirst() }
         return ("\(event.title) · \(at.formatted(date: .omitted, time: .shortened))", "\(event.title) at \(short).")
     }
 

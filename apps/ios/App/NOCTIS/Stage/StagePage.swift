@@ -300,6 +300,7 @@ struct StagePage<Panel: View, Details: View>: View {
                     .kerning(-0.15)
                     .monospacedDigit()
                     .foregroundStyle(ink.caption)
+                    .shadow(color: ink.captionHalo, radius: 7)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .padding(.horizontal, 24)
