@@ -236,6 +236,11 @@ public struct SkyLook: Equatable, Sendable {
     /// How much the cards over the sky are tinted so white text stays readable on it, 0 to 1.
     public var glassTint: Double
 
+    /// NOCTIS's light and its sill, in the mockup's numbers.
+    public var stage: StageLight
+    /// The glass over the sky: light or dark, and the colour of the words on it.
+    public var tone: StageTone
+
     /// Part of the way from this look to `other`: what the page draws while the weather changes, over several seconds.
     public func blended(to other: SkyLook, _ t: Double) -> SkyLook {
         let t = min(max(t, 0), 1)
@@ -264,6 +269,8 @@ public struct SkyLook: Equatable, Sendable {
         out.ambientColor = ambientColor.mixed(with: other.ambientColor, t)
         out.ambientIntensity = m(ambientIntensity, other.ambientIntensity)
         out.glassTint = m(glassTint, other.glassTint)
+        out.stage = stage.mixed(with: other.stage, t)
+        out.tone = tone.mixed(with: other.tone, t)
         return out
     }
 
@@ -271,6 +278,7 @@ public struct SkyLook: Equatable, Sendable {
         a.phase == b.phase && a.condition == b.condition && a.sunElevation == b.sunElevation && a.isDay == b.isDay
             && a.arcProgress == b.arcProgress && a.gradient == b.gradient && a.lightDirection.x == b.lightDirection.x
             && a.lightDirection.y == b.lightDirection.y && a.lightDirection.z == b.lightDirection.z
+            && a.stage == b.stage && a.tone == b.tone
     }
 }
 
@@ -351,10 +359,12 @@ public enum Sky {
         let side = min(max((arc.x - 0.5) / 0.575, -1.1), 1.1)
         let heightFraction = (SkyArc.footY - arc.y) / (SkyArc.footY - SkyArc.topY)
         var elevationDeg = 10 + heightFraction * (isDay ? 36 : 30)
-        var lateral = side
+        var lateral = min(max(side * 2.2, -1.2), 1.2)
         if condition == .storm { lateral = 0.65; elevationDeg = 32 }  // the flash is on the right of the sky
         let e = elevationDeg * .pi / 180
-        let h = (x: lateral, z: 0.18)
+        // In front of NOCTIS in sun (so its face is lit, as in the mockup), behind it under cloud.
+        let frontness = StageLight.at(elevation: elevation, evening: evening, condition: condition).frontness
+        let h = (x: lateral, z: frontness * 1.2)
         let n = max(sqrt(h.x * h.x + h.z * h.z), 0.001)
         let direction = (x: h.x / n * cos(e), y: sin(e), z: h.z / n * cos(e))
 
@@ -408,7 +418,9 @@ public enum Sky {
             fog: condition == .fog ? 1 : 0, lightning: condition == .storm, sillTop: top, sillFront: front,
             sillWetness: wet, lightDirection: direction, lightColor: lightColor, lightIntensity: intensityFaded,
             shadowSoftness: softness, shadowStrength: shadow, ambientColor: ambient, ambientIntensity: ambientIntensity,
-            glassTint: tint)
+            glassTint: tint,
+            stage: StageLight.at(elevation: elevation, evening: evening, condition: condition),
+            tone: StageTone.at(elevation: elevation, evening: evening, condition: condition))
     }
 
     static func phase(elevation e: Double, evening: Bool) -> SkyPhase {

@@ -59,7 +59,7 @@ struct StageEntry: TimelineEntry {
 
     static func fallback(snapshot: NextAlarmSnapshot, at date: Date) -> WidgetMoment {
         guard snapshot.linked else {
-            return WidgetMoment(at: date, numerals: WidgetText.clock(date), caption: "NOCTIS isn’t linked",
+            return WidgetMoment(at: date, numerals: WidgetText.clock(date), caption: WidgetText.date(date),
                                 strong: "NOCTIS isn’t linked.", soft: "Link it to set your alarms.", button: "Link NOCTIS",
                                 action: .device, mood: .sad, countsDown: false)
         }
@@ -68,7 +68,7 @@ struct StageEntry: TimelineEntry {
                                 strong: "Your alarm is set.", soft: "NOCTIS has it.", button: "Open NOCTIS", action: .tonight,
                                 mood: .open, countsDown: true)
         }
-        return WidgetMoment(at: date, numerals: WidgetText.clock(date), caption: "No alarm set", strong: "No alarm set.",
+        return WidgetMoment(at: date, numerals: WidgetText.clock(date), caption: WidgetText.date(date), strong: "No alarm set.",
                             soft: "NOCTIS stays quiet in the morning.", button: "Set an alarm", action: .wakeTime,
                             mood: .open, countsDown: false)
     }
@@ -106,7 +106,7 @@ struct StageProvider: TimelineProvider {
         }
     }
 
-    /// One entry each quarter hour for the next eight hours, so the sky, the words and NOCTIS's face follow the evening.
+    /// Entries for the next eight hours, so the sky, the words and NOCTIS's face follow the evening.
     func getTimeline(in context: Context, completion: @escaping (Timeline<StageEntry>) -> Void) {
         let now = Date()
         let board = WidgetStore.board()
@@ -117,6 +117,11 @@ struct StageProvider: TimelineProvider {
             // Nothing written ahead: redraw each quarter hour anyway, so at least the sky keeps time.
             dates = stride(from: 0.0, through: 4 * 3600, by: WidgetBoard.step).map { now.addingTimeInterval($0) }
         }
+        // Each minute for the first hour and a half, so "in 8 h 15 min" and the clock (when there is no alarm) are
+        // always right to the minute; quarter hours after that. The app writes a new timeline long before it runs out.
+        let minute = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
+        let minutes = (1...90).map { minute.addingTimeInterval(Double($0) * 60) }
+        dates = Array(Set(dates + minutes)).sorted()
         let entries = dates.map { StageEntry(date: $0, board: board, snapshot: snapshot) }
         completion(Timeline(entries: entries, policy: .after(dates.last ?? end)))
     }
@@ -196,16 +201,17 @@ enum WidgetInk {
 enum WidgetText {
     /// A time without AM or PM, the way the big numbers show it.
     static func clock(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale.current
-        f.setLocalizedDateFormatFromTemplate("jmm")
-        return f.string(from: date)
-            .replacingOccurrences(of: f.amSymbol, with: "")
-            .replacingOccurrences(of: f.pmSymbol, with: "")
-            .trimmingCharacters(in: .whitespaces)
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let h24 = parts.hour ?? 0, m = parts.minute ?? 0
+        let twelve = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") ?? false
+        let h = twelve ? (h24 % 12 == 0 ? 12 : h24 % 12) : h24
+        return String(format: "%d:%02d", h, m)
     }
 
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+    /// "Thursday, December 17": the line over the numbers when they are the clock.
+    static func date(_ date: Date) -> String { date.formatted(.dateTime.weekday(.wide).month(.wide).day()) }
 
     /// "7:04" for seven hours and four minutes.
     static func duration(_ seconds: TimeInterval) -> String {
@@ -255,166 +261,145 @@ struct EyesMark: View {
 
 // MARK: - The scene every widget stands in
 
-/// The sky of the moment (the app's own colours for the time and the weather), with stars, the sun or the moon on its arc,
-/// clouds, rain, snow or fog, the way the app draws it.
-struct SkyBackdrop: View {
+/// Each widget is a window onto the app's first screen, as the widget mockups have it: the same sky, the same NOCTIS on
+/// the same sill, shrunk and moved (`WidgetArt.Layout.window`).
+struct PageWindow {
+    let layout: WidgetArt.Layout
+    var k: Double { layout.window.scale }
+    var size: CGSize { CGSize(width: layout.size.width, height: layout.size.height) }
+    /// Where the page's top left corner is in the widget.
+    var origin: CGPoint {
+        let w = layout.window
+        return CGPoint(x: w.anchorX - 201 * w.scale, y: w.anchorY - 514 * w.scale)
+    }
+}
+
+/// The app's own sky (SkyPainter), drawn still, through the widget's window. The page is repeated to either side, as the
+/// widget is wider than the page it looks onto.
+struct WidgetSky: View {
     let look: SkyLook
     let date: Date
+    let window: PageWindow
 
     var body: some View {
         Canvas { ctx, size in
-            let w = size.width, h = size.height
-            let colors = look.gradient.map(\.widgetColor)
-            ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                     with: .linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
-
-            // Stars: the same field every time, fading with the dawn and the clouds.
-            if look.stars > 0.02 {
-                var seed: UInt64 = 0x9E3779B97F4A7C15
-                func rnd() -> Double {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    return Double(seed >> 33) / Double(1 << 31)
-                }
-                let count = Int(w * h / 900)
-                for _ in 0..<count {
-                    let x = rnd() * w, y = rnd() * h * 0.8, r = 0.35 + rnd() * 0.75, a = (0.25 + rnd() * 0.7) * look.stars
-                    ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(a)))
-                }
-            }
-
-            // The sun or the moon on the arc, its feet low at the sides.
-            let p = SkyArc.point(look.arcProgress)
-            let span = SkyArc.footY - SkyArc.topY
-            let bx = p.x * w, by = ((p.y - SkyArc.topY) / span * 0.78 + 0.1) * h
-            let clarity = look.bodyClarity
-            if clarity > 0.03 {
-                let r = min(w, h) * 0.055
-                if look.isDay {
-                    ctx.fill(Path(ellipseIn: CGRect(x: bx - r * 6, y: by - r * 6, width: r * 12, height: r * 12)),
-                             with: .radialGradient(Gradient(colors: [Color(red: 1, green: 0.95, blue: 0.8).opacity(0.55 * clarity), .clear]),
-                                                   center: CGPoint(x: bx, y: by), startRadius: 0, endRadius: r * 6))
-                    ctx.fill(Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: 2 * r, height: 2 * r)),
-                             with: .color(Color(red: 1, green: 0.965, blue: 0.855).opacity(clarity)))
-                } else {
-                    let rm = r * 0.85
-                    ctx.fill(Path(ellipseIn: CGRect(x: bx - rm * 5, y: by - rm * 5, width: rm * 10, height: rm * 10)),
-                             with: .radialGradient(Gradient(colors: [Color(red: 0.7, green: 0.75, blue: 1).opacity(0.3 * clarity), .clear]),
-                                                   center: CGPoint(x: bx, y: by), startRadius: 0, endRadius: rm * 5))
-                    let disc = Path(ellipseIn: CGRect(x: bx - rm, y: by - rm, width: 2 * rm, height: 2 * rm))
-                    ctx.fill(disc, with: .color(Color(red: 0.95, green: 0.94, blue: 0.9).opacity(clarity)))
-                    // The dark part of the moon, from its real phase.
-                    let lit = MoonPhase.illumination(at: date)
-                    if lit < 0.97 {
-                        var inner = ctx
-                        inner.clip(to: disc)
-                        let waxing = MoonPhase.age(at: date) < 14.77
-                        let shift = rm * 2 * lit * (waxing ? -1 : 1)
-                        inner.fill(Path(ellipseIn: CGRect(x: bx - rm + shift, y: by - rm, width: 2 * rm, height: 2 * rm)),
-                                   with: .color(colors.first?.opacity(0.9 * clarity) ?? .black))
-                    }
-                }
-            }
-
-            // Clouds: soft puffs, darker in bad weather.
-            if look.clouds > 0.05 {
-                var layer = ctx
-                layer.addFilter(.blur(radius: h * 0.06))
-                let shade = 1 - look.cloudDarkness * 0.75
-                let tone = Color(white: shade).opacity(0.25 + 0.55 * look.clouds)
-                let puffs: [(Double, Double, Double)] = [(0.1, 0.12, 0.5), (0.62, 0.08, 0.55), (0.35, 0.3, 0.45), (0.85, 0.34, 0.4), (0.0, 0.45, 0.35)]
-                for (i, (x, y, s)) in puffs.enumerated() where Double(i) < 1.5 + look.clouds * 4 {
-                    layer.fill(Path(ellipseIn: CGRect(x: (x - s / 2) * w, y: y * h, width: s * w * 1.4, height: s * h * 0.45)), with: .color(tone))
-                }
-            }
-
-            // Fog: pale bands low down.
-            if look.fog > 0.05 {
-                var layer = ctx
-                layer.addFilter(.blur(radius: h * 0.05))
-                for i in 0..<3 {
-                    let y = h * (0.35 + Double(i) * 0.18)
-                    layer.fill(Path(CGRect(x: -w * 0.1, y: y, width: w * 1.2, height: h * 0.12)), with: .color(.white.opacity(0.22 * look.fog)))
-                }
-            }
-
-            // Rain and snow.
-            if look.rain > 0.05 || look.snow > 0.05 {
-                var seed: UInt64 = 0x2545F4914F6CDD1D
-                func rnd() -> Double {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    return Double(seed >> 33) / Double(1 << 31)
-                }
-                let drops = Int(w * h / 260 * max(look.rain, look.snow))
-                for _ in 0..<drops {
-                    let x = rnd() * w, y = rnd() * h
-                    if look.snow > look.rain {
-                        let r = 0.6 + rnd() * 1.1
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.55 + rnd() * 0.35)))
-                    } else {
-                        var line = Path()
-                        let len = 6 + rnd() * 8
-                        line.move(to: CGPoint(x: x, y: y))
-                        line.addLine(to: CGPoint(x: x - len * 0.18, y: y + len))
-                        ctx.stroke(line, with: .color(.white.opacity(0.18 + rnd() * 0.22)), lineWidth: 0.8)
-                    }
-                }
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(look.gradient.first?.color ?? .black))
+            let k = window.k, o = window.origin
+            let shift = window.layout.window.skyShift * k
+            let pageW = 402 * k
+            let first = Int(floor((o.x + shift) / pageW)) + 1
+            for tile in -first...(-first + Int(ceil(size.width / pageW)) + 1) {
+                var g = ctx
+                g.translateBy(x: o.x + shift + Double(tile) * pageW, y: o.y)
+                g.scaleBy(x: k, y: k)
+                let painter = SkyPainter(g: g, size: CGSize(width: 402, height: 874), look: look, parts: [(look, 1)], sunDate: date,
+                                         t: 0, still: true, sill: (452.6 / 874, 528.6 / 874))
+                painter.paintBack()
+                painter.paintFall()
             }
         }
     }
 }
 
-/// NOCTIS on its sill: the 3D picture the app drew for this size and face, or a plain drawing of it until the app has.
+/// The rain, snow and mist in front of NOCTIS, through the same window.
+struct WidgetSkyFront: View {
+    let look: SkyLook
+    let date: Date
+    let window: PageWindow
+
+    var body: some View {
+        Canvas { ctx, size in
+            let k = window.k, o = window.origin, pageW = 402 * k
+            for tile in -1...1 {
+                var g = ctx
+                g.translateBy(x: o.x + Double(tile) * pageW, y: o.y)
+                g.scaleBy(x: k, y: k)
+                SkyPainter(g: g, size: CGSize(width: 402, height: 874), look: look, parts: [(look, 1)], sunDate: date,
+                           t: 0, still: true, sill: (452.6 / 874, 528.6 / 874)).paintFront()
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The big numbers in Sora Thin, placed as the mockup places them: `top` is the top of a line as tall as the type.
+struct WidgetNumerals: View {
+    enum Anchor { case left(CGFloat), centre }
+    let text: String
+    let size: CGFloat
+    let top: CGFloat
+    var anchor: Anchor = .centre
+    var tracking: CGFloat = -0.07
+    let width: CGFloat
+
+    var body: some View {
+        let ascender = UIFont(name: "Sora-Thin", size: size)?.ascender ?? size * 0.95
+        let line = Text(text)
+            .font(.custom("Sora-Thin", fixedSize: size))
+            .kerning(tracking * size)
+            .lineLimit(1)
+            .fixedSize()
+        switch anchor {
+        case .centre:
+            line.frame(width: width).offset(y: top + 0.852 * size - ascender)
+        case .left(let x):
+            line.offset(x: x, y: top + 0.852 * size - ascender)
+        }
+    }
+}
+
+/// NOCTIS on its sill: the 3D picture the app drew for this window and face, or until it has, the mockup's own picture
+/// (night or day) set in the same place.
 struct NoctisPicture: View {
-    let layout: WidgetArt.Layout
+    let window: PageWindow
     let mood: WidgetMood
     let look: SkyLook
 
     var body: some View {
-        if let image = WidgetStore.picture(layout, mood) {
-            if #available(iOS 18.0, *) {
-                // In a tinted Home Screen the picture keeps its light and shade, in the owner's colour.
-                Image(uiImage: image).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFill()
-            } else {
-                Image(uiImage: image).resizable().scaledToFill()
-            }
+        if let image = WidgetStore.picture(window.layout, mood) {
+            accented(Image(uiImage: image).resizable())
+                .frame(width: window.size.width, height: window.size.height)
         } else {
-            GeometryReader { geo in drawn(in: geo.size) }
+            bundled
         }
     }
 
-    /// The sill, and NOCTIS as a white box with its black screen and eyes.
-    private func drawn(in size: CGSize) -> some View {
-        let p = layout.placement
-        let h = size.height * p.height, w = h * 0.93
-        let cx = size.width * p.x, cy = size.height * p.y
-        let floor = cy + h / 2
-        return ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [look.sillTop.widgetColor, look.sillFront.widgetColor], startPoint: .top, endPoint: .bottom)
-                .frame(width: size.width, height: max(size.height - floor + h * 0.12, 0))
-                .offset(y: floor - h * 0.12)
-            Ellipse().fill(.black.opacity(0.35)).blur(radius: h * 0.06)
-                .frame(width: w * 1.25, height: h * 0.16)
-                .offset(x: cx - w * 0.55, y: floor - h * 0.1)
-            RoundedRectangle(cornerRadius: h * 0.12, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.96), Color(white: 0.82)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: w, height: h)
-                .offset(x: cx - w / 2, y: cy - h / 2)
-            RoundedRectangle(cornerRadius: h * 0.08, style: .continuous).fill(.black)
-                .frame(width: w * 0.8, height: h * 0.78)
-                .offset(x: cx - w * 0.4, y: cy - h * 0.39)
-            HStack(spacing: w * 0.1) {
-                ForEach(0..<2, id: \.self) { _ in
-                    Capsule().fill(.white).frame(width: w * 0.1, height: mood == .closed ? h * 0.03 : (mood == .sleepy ? h * 0.1 : h * 0.2))
-                }
-            }
-            .frame(width: w, height: h)
-            .offset(x: cx - w / 2, y: cy - h / 2)
+    @ViewBuilder private func accented(_ image: Image) -> some View {
+        if #available(iOS 18.0, *) {
+            // In a tinted Home Screen the picture keeps its light and shade, in the owner's colour.
+            image.widgetAccentedRenderingMode(.desaturated)
+        } else {
+            image
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    /// The mockup's renders of NOCTIS, as they were placed on the page (top 199.95, 402.48 by 382.64), with the sill's
+    /// own stone repeated out to the widget's edges.
+    private var bundled: some View {
+        let name = mood == .closed ? "night-closed" : (look.isDay ? "day-open" : "night-open")
+        let k = window.k, o = window.origin
+        return ZStack(alignment: .topLeading) {
+            if let sill = UIImage(named: "noctis-\(name)-sill.png") {
+                Image(uiImage: sill).resizable(resizingMode: .tile)
+                    .frame(width: window.size.width, height: 130 * k)
+                    .offset(y: o.y + 452.6 * k)
+                    .scaleEffect(x: 1, y: 1)
+            }
+            if let picture = UIImage(named: "noctis-\(name).png") {
+                accented(Image(uiImage: picture).resizable())
+                    .frame(width: 402.48 * k, height: 382.64 * k)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0.02), .init(color: .black, location: 0.16),
+                                                 .init(color: .black, location: 0.84), .init(color: .clear, location: 0.98)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .offset(x: o.x - 0.24 * k, y: o.y + 199.95 * k)
+            }
+        }
+        .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
     }
 }
 
-/// The parts every full-colour widget shares: the sky, the big numbers in Sora Thin inverted against it, then NOCTIS.
+/// What every full-colour widget shares: the sky with the big numbers set in Difference over it, NOCTIS, the rain in
+/// front, then the words.
 struct StageCanvas<Numbers: View, Words: View>: View {
     let entry: StageEntry
     let layout: WidgetArt.Layout
@@ -426,28 +411,89 @@ struct StageCanvas<Numbers: View, Words: View>: View {
     var body: some View {
         let look = entry.look
         let full = renderingMode == .fullColor
-        ZStack {
+        let window = PageWindow(layout: layout)
+        ZStack(alignment: .topLeading) {
             if full {
-                ZStack {
-                    SkyBackdrop(look: look, date: entry.date)
+                ZStack(alignment: .topLeading) {
+                    WidgetSky(look: look, date: entry.date, window: window)
                     numbers().foregroundStyle(.white).blendMode(.difference)
                 }
                 .compositingGroup()
             } else {
                 numbers().foregroundStyle(.white).widgetAccentable()
             }
-            NoctisPicture(layout: layout, mood: mood, look: look)
+            NoctisPicture(window: window, mood: mood, look: look)
                 .opacity(full ? 1 : 0.75)
                 .allowsHitTesting(false)
+            if full { WidgetSkyFront(look: look, date: entry.date, window: window) }
             words()
         }
+        .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
         .containerBackground(for: .widget) {
-            if full { SkyBackdrop(look: look, date: entry.date) } else { Color.clear }
+            if full { WidgetSky(look: look, date: entry.date, window: window) } else { Color.clear }
         }
     }
 }
 
-/// "in 8 hr, 15 min", counting down by itself.
+/// The line at the top of a widget: NOCTIS's eyes, or the weather's icon, then a few words.
+struct Caption: View {
+    let text: String
+    var closed = false
+    var icon: String?
+    var dark = false
+    var body: some View {
+        HStack(spacing: 5) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold)).frame(width: 13, height: 13)
+            } else {
+                EyesMark(closed: closed)
+            }
+            Text(text).lineLimit(1)
+        }
+        .font(.system(size: 11.5, weight: .semibold))
+        .kerning(-0.05)
+        .foregroundStyle(dark ? Color(red: 20 / 255, green: 18 / 255, blue: 16 / 255).opacity(0.78) : .white.opacity(0.88))
+        .widgetAccentable()
+    }
+}
+
+/// The widgets' buttons: cream with dark words, or clear glass.
+struct LinkButton: View {
+    let title: String
+    let link: WidgetLink
+    var cream = true
+    var icon: String?
+    var size: CGFloat = 14
+    var body: some View {
+        Link(destination: link.url) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: size - 2, weight: .semibold)) }
+                Text(title).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .font(.system(size: size, weight: cream ? .semibold : .medium))
+            .foregroundStyle(cream ? WidgetInk.ink : .white)
+            .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+            .background(Capsule().fill(cream ? WidgetInk.cream : Color.white.opacity(0.16)))
+            .overlay(Capsule().strokeBorder(.white.opacity(cream ? 0 : 0.22), lineWidth: 0.5))
+        }
+    }
+}
+
+/// The large widget's card: the app's dark glass, smaller.
+struct WidgetGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        content
+            .background(shape.fill(LinearGradient(colors: [Color(red: 14 / 255, green: 14 / 255, blue: 30 / 255).opacity(0.55),
+                                                           Color(red: 14 / 255, green: 14 / 255, blue: 30 / 255).opacity(0.42)],
+                                                  startPoint: .top, endPoint: .bottom)))
+            .overlay(shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.22), location: 0), .init(color: .clear, location: 0.1)],
+                                                       startPoint: .top, endPoint: .bottom), lineWidth: 1).padding(0.5))
+    }
+}
+
+/// "in 8 hr, 15 min", counting down by itself (Lock Screen).
 struct Countdown: View {
     let to: Date
     var body: some View {
@@ -456,37 +502,15 @@ struct Countdown: View {
     }
 }
 
-struct Caption: View {
-    let text: String
-    var closed = false
+/// "Lecture 8:30 AM" style facts in one line: the label quieter, the value bold.
+struct FactLine: View {
+    let label: String
+    let value: String
     var body: some View {
-        HStack(spacing: 5) {
-            EyesMark(closed: closed)
-            Text(text).lineLimit(1)
-        }
-        .font(.system(size: 11.5, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.9))
-        .widgetAccentable()
-    }
-}
-
-struct LinkButton: View {
-    let title: String
-    let link: WidgetLink
-    var cream = true
-    var icon: String?
-    var body: some View {
-        Link(destination: link.url) {
-            HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
-                Text(title).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .font(.system(size: 13.5, weight: .semibold))
-            .foregroundStyle(cream ? WidgetInk.ink : .white)
-            .frame(maxWidth: .infinity, minHeight: 32)
-            .background(Capsule().fill(cream ? WidgetInk.cream : Color.white.opacity(0.16)))
-            .overlay(Capsule().strokeBorder(.white.opacity(cream ? 0 : 0.22), lineWidth: 0.5))
-        }
+        (Text(label + " ").foregroundStyle(.white.opacity(0.7)) + Text(value).fontWeight(.semibold).foregroundStyle(.white))
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
     }
 }
 
@@ -509,56 +533,61 @@ struct TonightWidgetView: View {
 
     private var m: WidgetMoment { entry.moment }
 
+    /// The big numbers: the next alarm, or with none the clock at this entry (the widget redraws each minute then).
+    private var numerals: String { m.countsDown ? m.numerals : (m.mood == .closed ? m.numerals : WidgetText.clock(entry.date)) }
+
+    /// "in 8 h 15 min", for this entry's minute.
+    private var countdown: String? {
+        guard m.countsDown, let at = entry.alarmAt else { return nil }
+        return StageWords.until(at.timeIntervalSince(entry.date))
+    }
+
+    /// The caption's day ("Tomorrow"), or all of it when it has no parts.
+    private var dayWord: String { m.caption.components(separatedBy: " · ").last ?? m.caption }
+
+    /// Dark words on a bright sky, white words on every other.
+    private var dark: Bool { (entry.look.gradient.first?.luminance ?? 0) > 0.55 && entry.look.tone.light > 0.5 }
+
     private var small: some View {
         StageCanvas(entry: entry, layout: .small, mood: m.mood) {
-            Text(m.numerals).font(.sora(58)).minimumScaleFactor(0.6).lineLimit(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 26).padding(.leading, 11)
+            WidgetNumerals(text: numerals, size: 60, top: 26, anchor: .left(11), width: 170)
         } words: {
-            VStack(alignment: .leading, spacing: 0) {
-                Caption(text: dayWord, closed: m.mood == .closed)
-                Spacer().frame(height: 66)
-                Group {
-                    if m.countsDown, let at = entry.alarmAt { Countdown(to: at) } else { Text(m.strong) }
-                }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
-                .frame(width: 70, alignment: .leading)
-                .lineLimit(2)
-                Spacer(minLength: 0)
+            ZStack(alignment: .topLeading) {
+                Caption(text: dayWord, closed: m.mood == .closed, dark: dark)
+                    .offset(x: 14, y: 13)
+                Text(countdown.map { $0.replacingOccurrences(of: " h ", with: " h\n") } ?? m.strong)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineSpacing(0)
+                    .foregroundStyle(dark ? Color(red: 20 / 255, green: 18 / 255, blue: 16 / 255).opacity(0.78) : .white.opacity(0.92))
+                    .frame(width: 66, alignment: .leading)
+                    .lineLimit(3)
+                    .offset(x: 14, y: 88)
             }
-            .padding(.top, 13).padding(.leading, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .widgetURL(m.countsDown ? WidgetLink.wakeTime.url : m.action.url)
     }
 
-    /// The caption's last part ("Tomorrow"), or all of it when it has no parts.
-    private var dayWord: String {
-        m.caption.components(separatedBy: " · ").last ?? m.caption
-    }
-
     private var medium: some View {
         StageCanvas(entry: entry, layout: .medium, mood: m.mood) {
-            Text(m.numerals).font(.sora(60)).minimumScaleFactor(0.6).lineLimit(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 26).padding(.leading, 182)
+            WidgetNumerals(text: numerals, size: 62, top: 22, anchor: .left(186), tracking: -0.06, width: 364)
         } words: {
-            HStack(spacing: 0) {
-                Spacer(minLength: 0).frame(width: 186)
-                VStack(alignment: .leading, spacing: 3) {
-                    Caption(text: m.caption, closed: m.mood == .closed)
-                    Spacer().frame(height: 62)
-                    ForEach(Array(m.rows.prefix(2).enumerated()), id: \.offset) { _, row in
-                        (Text(row.label + " ").foregroundStyle(WidgetInk.soft) + Text(row.value).fontWeight(.semibold))
-                            .font(.system(size: 11.5)).lineLimit(1).minimumScaleFactor(0.8)
+            ZStack(alignment: .topLeading) {
+                Caption(text: m.caption, closed: m.mood == .closed)
+                    .frame(width: 160, alignment: .leading)
+                    .offset(x: 190, y: 14)
+                VStack(alignment: .leading, spacing: 4) {
+                    if m.rows.isEmpty {
+                        Text(m.strong).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
                     }
-                    if m.rows.isEmpty { Text(m.strong).font(.system(size: 12, weight: .semibold)).lineLimit(2) }
-                    Spacer(minLength: 4)
-                    LinkButton(title: m.button, link: m.action, icon: m.action == .startSleep ? "moon.fill" : nil)
+                    ForEach(Array(m.rows.prefix(2).enumerated()), id: \.offset) { _, row in
+                        FactLine(label: row.label, value: row.value)
+                    }
                 }
-                .foregroundStyle(.white)
-                .padding(.vertical, 14).padding(.trailing, 14)
+                .frame(width: 160, alignment: .leading)
+                .offset(x: 190, y: 82)
+                LinkButton(title: m.button, link: m.action, icon: m.action == .startSleep ? "moon.fill" : nil, size: 13.5)
+                    .frame(width: 160)
+                    .offset(x: 190, y: 170 - 14 - 34)
             }
         }
         .widgetURL(WidgetLink.tonight.url)
@@ -566,36 +595,31 @@ struct TonightWidgetView: View {
 
     private var large: some View {
         StageCanvas(entry: entry, layout: .large, mood: m.mood) {
-            Text(m.numerals).font(.sora(128)).minimumScaleFactor(0.5).lineLimit(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, 50)
+            WidgetNumerals(text: numerals, size: 132, top: 54, width: 364)
         } words: {
-            VStack(spacing: 0) {
+            ZStack(alignment: .topLeading) {
                 HStack {
                     if let w = entry.weather {
-                        Label("\(w.place) · \(w.short)", systemImage: WidgetText.symbol(w.condition, day: entry.look.isDay))
-                            .labelStyle(TightLabel())
+                        Caption(text: "\(w.place) · \(w.condition.words) \(w.temperature)°",
+                                icon: WidgetText.symbol(w.condition, day: entry.look.isDay))
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     HStack(spacing: 5) { Text("NOCTIS"); EyesMark(closed: m.mood == .closed) }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9 * 0.88))
                 }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                Group {
-                    if m.countsDown, let at = entry.alarmAt {
-                        Text(m.caption + " · ") + Text("in ") + Text(at, style: .relative)
-                    } else {
-                        Text(m.caption)
-                    }
-                }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.top, 10)
-                Spacer(minLength: 0)
+                .frame(width: 364 - 32)
+                .offset(x: 16, y: 15)
+                Text(countdown.map { m.caption + " · " + $0 } ?? m.caption)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85 * 0.88))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: 364)
+                    .offset(y: 40)
                 panel
+                    .frame(width: 364 - 20, height: 150)
+                    .offset(x: 10, y: 382 - 10 - 150)
             }
-            .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 10)
         }
         .widgetURL(WidgetLink.tonight.url)
     }
@@ -604,29 +628,37 @@ struct TonightWidgetView: View {
         VStack(alignment: .leading, spacing: 0) {
             (Text(m.strong) + Text(m.soft.map { " " + $0 } ?? "").foregroundStyle(.white.opacity(0.62)))
                 .font(.system(size: 15, weight: .semibold))
-                .lineLimit(2).minimumScaleFactor(0.85)
-                .padding(.bottom, 6)
+                .kerning(-0.2)
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .frame(height: 28, alignment: .top)
+                .padding(.top, 12)
             ForEach(Array(m.rows.prefix(2).enumerated()), id: \.offset) { _, row in
-                Divider().overlay(.white.opacity(0.18))
-                HStack {
-                    Text(row.label).foregroundStyle(WidgetInk.soft)
-                    Spacer()
-                    Text(row.value).fontWeight(.semibold).monospacedDigit()
+                VStack(spacing: 0) {
+                    Rectangle().fill(.white.opacity(0.16)).frame(height: 0.5)
+                    HStack {
+                        Text(row.label).foregroundStyle(.white.opacity(0.66))
+                        Spacer(minLength: 8)
+                        Text(row.value).fontWeight(.semibold).monospacedDigit()
+                    }
+                    .font(.system(size: 12.5))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(height: 29.5)
                 }
-                .font(.system(size: 12.5))
-                .lineLimit(1)
-                .padding(.vertical, 7)
             }
-            HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
                 LinkButton(title: m.button, link: m.action)
-                if m.countsDown { LinkButton(title: "Change", link: .wakeTime, cream: false).frame(width: 110) }
+                if m.countsDown {
+                    Spacer(minLength: 12)
+                    LinkButton(title: "Change", link: .wakeTime, cream: false).frame(width: 112)
+                }
             }
-            .padding(.top, 4)
+            .padding(.bottom, -2)
         }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
         .foregroundStyle(.white)
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 0.05, green: 0.05, blue: 0.12).opacity(0.5)))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+        .modifier(WidgetGlass())
     }
 
     // Lock Screen: one colour, drawn by the system.
@@ -700,30 +732,24 @@ struct WeatherWidgetView: View {
         let w = entry.weather
         let day = entry.look.isDay
         StageCanvas(entry: entry, layout: .small, mood: mood) {
-            Text(w.map { "\($0.temperature)°" } ?? "–").font(.sora(66)).minimumScaleFactor(0.6).lineLimit(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 22).padding(.leading, 10)
+            WidgetNumerals(text: w.map { "\($0.temperature)°" } ?? "–", size: 70, top: 22, anchor: .left(10), tracking: -0.06, width: 170)
         } words: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 5) {
-                    Image(systemName: WidgetText.symbol(w?.condition, day: day))
-                    Text(w?.place ?? "Add your place").lineLimit(1)
-                }
-                .font(.system(size: 11.5, weight: .semibold))
-                .widgetAccentable()
-                Spacer().frame(height: 72)
+            ZStack(alignment: .topLeading) {
+                Caption(text: w?.place ?? "Add your place", icon: WidgetText.symbol(w?.condition, day: day))
+                    .offset(x: 14, y: 12)
                 Text(w?.advice ?? "Open NOCTIS to add where you live.")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineSpacing(0)
+                    .foregroundStyle(.white)
                     .lineLimit(2).frame(width: 74, alignment: .leading)
-                Spacer(minLength: 0)
+                    .offset(x: 14, y: 98)
                 if let line = w?.sunLine(at: entry.date, time: WidgetText.time) {
-                    Text(line).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
-                        .frame(width: 80, alignment: .leading).minimumScaleFactor(0.8)
+                    Text(line).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8 * 0.88)).lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(width: 84, alignment: .leading)
+                        .offset(x: 14, y: 170 - 12 - 14)
                 }
             }
-            .foregroundStyle(.white)
-            .padding(.top, 13).padding(.leading, 14).padding(.bottom, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .widgetURL(WidgetLink.tonight.url)
     }
@@ -747,58 +773,49 @@ struct LastNightWidgetView: View {
     var body: some View {
         let night = entry.board?.lastNight
         let mood = night?.mood ?? .closed
+        let rest = night.map { WidgetText.duration($0.rest) } ?? "–"
         if family == .systemMedium {
             StageCanvas(entry: entry, layout: .medium, mood: mood) {
-                Text(night.map { WidgetText.duration($0.rest) } ?? "–").font(.sora(60)).lineLimit(1)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 26).padding(.leading, 182)
+                WidgetNumerals(text: rest, size: 62, top: 22, anchor: .left(186), tracking: -0.06, width: 364)
             } words: {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0).frame(width: 186)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Caption(text: title)
-                        Spacer().frame(height: 60)
-                        if let night {
-                            Text(night.comparison ?? "Estimated from room sound.").font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            bars(night.levels)
-                            Spacer(minLength: 0)
-                            HStack {
-                                Text(span(night))
-                                Spacer()
-                                if let avg = night.weekAverage { Text("Week \(WidgetText.hoursAndMinutes(avg))") }
-                            }
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
+                ZStack(alignment: .topLeading) {
+                    Caption(text: title).offset(x: 190, y: 14)
+                    if let night {
+                        Text(night.comparison ?? "Estimated from room sound.")
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                            .frame(width: 160, alignment: .leading)
+                            .offset(x: 190, y: 84)
+                        bars(night.levels).frame(width: 104, alignment: .leading).offset(x: 190, y: 106)
+                        Text(span(night))
+                            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.75 * 0.88))
                             .lineLimit(1).minimumScaleFactor(0.75)
-                        } else {
-                            Text("No nights yet. Start sleep tonight and the morning’s report is here.")
-                                .font(.system(size: 12, weight: .semibold)).lineLimit(3)
-                            Spacer(minLength: 0)
-                        }
+                            .frame(width: 110, alignment: .leading)
+                            .offset(x: 190, y: 170 - 13 - 14)
+                        Text(night.weekAverage.map { "Week " + WidgetText.hoursAndMinutes($0) } ?? "").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.75 * 0.88))
+                            .frame(width: 160, alignment: .trailing)
+                            .offset(x: 190, y: 170 - 13 - 14)
+                    } else {
+                        Text("No nights yet. Start sleep tonight and the morning’s report is here.")
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(3)
+                            .frame(width: 160, alignment: .leading)
+                            .offset(x: 190, y: 84)
                     }
-                    .foregroundStyle(.white)
-                    .padding(.vertical, 14).padding(.trailing, 14)
                 }
             }
             .widgetURL(WidgetLink.sleep.url)
         } else {
             StageCanvas(entry: entry, layout: .small, mood: mood) {
-                Text(night.map { WidgetText.duration($0.rest) } ?? "–").font(.sora(58)).lineLimit(1)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 26).padding(.leading, 11)
+                WidgetNumerals(text: rest, size: 60, top: 26, anchor: .left(11), width: 170)
             } words: {
-                VStack(alignment: .leading, spacing: 0) {
-                    Caption(text: title)
-                    Spacer().frame(height: 66)
-                    Text(night.map(span) ?? "No nights yet")
+                ZStack(alignment: .topLeading) {
+                    Caption(text: title).offset(x: 14, y: 13)
+                    Text(night.map { "Slept " + span($0).replacingOccurrences(of: " to ", with: "\nto ") } ?? "No nights yet")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.92))
                         .frame(width: 72, alignment: .leading)
                         .lineLimit(3)
-                    Spacer(minLength: 0)
+                        .offset(x: 14, y: 88)
                 }
-                .padding(.top, 13).padding(.leading, 14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .widgetURL(WidgetLink.sleep.url)
         }

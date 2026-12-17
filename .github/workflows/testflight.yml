@@ -8,16 +8,21 @@ name: TestFlight
 # It runs the store check first and stops there if the App Store would turn the app away.
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: "Send the build to Apple. Turn off for a practice run after any change to this file: it builds the archive and stops before the upload."
+        type: boolean
+        default: true
 
 jobs:
   upload:
     name: Build and send to TestFlight
     # Intel Macs: GitHub had no arm64 Macs free for hours on 17 Dec 2026. Same macOS 26 image and Xcode.
     runs-on: macos-26-intel
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/ios
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
 
@@ -95,6 +100,7 @@ jobs:
             -quiet
 
       - name: Send it to TestFlight
+        if: inputs.upload
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

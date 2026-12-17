@@ -102,7 +102,7 @@ final class TonightPanelTests: XCTestCase {
         let panel = TonightPanel.build(presentation: presentation(.evening, .startSleep), now: now, alarmAt: alarm,
                                        firstEvent: "Lecture 8:30 AM", weather: nil, linked: true, time: time)
         XCTAssertEqual(panel.strong, "Time to wind down.")
-        XCTAssertEqual(panel.rows, [.init(label: "Tomorrow", value: "Lecture 8:30 AM"), .init(label: "Bed by", value: "T15, in 15 min")])
+        XCTAssertEqual(panel.rows, [.init(label: "Tomorrow", value: "Lecture 8:30 AM"), .init(label: "Bed by", value: "T15 · in 15 min")])
         XCTAssertEqual(panel.button, "Start sleep")
     }
 

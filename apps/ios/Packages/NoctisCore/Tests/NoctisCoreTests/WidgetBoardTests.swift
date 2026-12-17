@@ -58,7 +58,8 @@ final class WidgetBoardTests: XCTestCase {
 
     func testUnlinkedSaysSoAndLinks() {
         let m = WidgetPlanner.moments(from: evening, horizon: 0, inputs: inputs(alarms: nil, linked: false, reach: .unlinked), calendar: calendar)[0]
-        XCTAssertEqual(m.caption, "NOCTIS isn’t linked")
+        XCTAssertFalse(m.caption.contains("linked"), "the card says it; the line above the numbers is the date")
+        XCTAssertTrue(m.caption.contains(","), m.caption)
         XCTAssertEqual(m.action, .device)
         XCTAssertEqual(m.mood, .sad)
     }
