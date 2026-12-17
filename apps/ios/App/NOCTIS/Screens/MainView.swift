@@ -69,11 +69,13 @@ struct MainView: View {
             page(.device) { DeviceTab(path: $noctisPath) }
         }
         .environment(\.tabBarTop, barTop)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .bottom) {
+            // The mockup's bar: 26 points above the bottom of the screen, in the colours of the page on screen.
             BrandTabBar(selection: $tab)
-                .padding(.bottom, 2)
-                .environment(\.glassTint, 0.2)
+                .environment(\.stageInk, stage.ink)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                .padding(.bottom, 26)
+                .ignoresSafeArea(.container, edges: .bottom)
         }
         .background(Brand.night.ignoresSafeArea())
         .environment(stage)
