@@ -13,10 +13,38 @@ final class AppModelTests: XCTestCase {
         let saved = try JSONDecoder().decode(LocalData.self, from: data)
         XCTAssertEqual(saved.alarmReceipt?.alarms.first?.minute, 35)
         XCTAssertEqual(saved.alarmReceipt?.linkedAt, h.model.link?.linkedAt)
+        let returning = AppModel(account: h.account, store: h.store, secrets: h.secrets, weather: h.weather,
+                                 bridges: RelayBridgeProvider(relay: h.relay))
+        returning.start()
+        XCTAssertEqual(returning.gate, .main)
+        XCTAssertEqual(returning.displayedAlarms?.first?.minute, 35)
+        XCTAssertNil(returning.alarms)
         await h.model.unlink()
         XCTAssertNil(h.model.displayedAlarms)
         XCTAssertNil(h.store.current.alarmReceipt)
         XCTAssertNil(h.model.alarmsConfirmedAt)
+    }
+
+    func testCachedTimeAndMismatchedAcknowledgement() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.confirmed = 1_800_000_000
+        h.noctis.ignoreAlarmWrite = true
+        await h.start()
+        XCTAssertEqual(h.model.alarmsConfirmedAt?.timeIntervalSince1970, 1_800_000_000)
+        let result = await h.model.saveAlarmsWithOutcome([DeviceAlarm()])
+        guard case .conflict = result else { return XCTFail("Must not confirm a different alarm list") }
+        XCTAssertEqual(h.model.displayedAlarms, [])
+    }
+
+    func testBrightnessOnlyWhenReportedAndWithinLimits() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.brightness = 45
+        await h.start()
+        await h.model.setClockControl(.brightness, to: 0)
+        await h.model.setClockControl(.volume, to: 40)
+        XCTAssertFalse(h.noctis.ops.contains("control"))
+        await h.model.setClockControl(.brightness, to: 65)
+        XCTAssertEqual(h.model.remote?.brightness, 65)
     }
 
     // MARK: gate and start

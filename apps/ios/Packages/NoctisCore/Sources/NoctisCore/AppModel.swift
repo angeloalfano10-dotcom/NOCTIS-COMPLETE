@@ -648,8 +648,17 @@ public final class AppModel {
     private func adopt(_ incoming: RemoteState, acceptFirmware: Bool = true) {
         var state = incoming
         if !acceptFirmware { state.firmware = firmware }
+        // A check started before a save can finish afterwards with an older bridge snapshot.
+        if let previous = remote, let old = previous.confirmed, let incomingDate = state.confirmed,
+           incomingDate < old || (incomingDate == old && (state.revision ?? 0) < (previous.revision ?? 0)) {
+            state.alarms = previous.alarms
+            state.revision = previous.revision
+            state.confirmed = old
+            state.speakerVolume = previous.speakerVolume
+            state.brightness = previous.brightness
+        }
         if let link, !state.boardOffline, let alarms = state.alarms {
-            let date = now()
+            let date = state.confirmed ?? now()
             alarmsConfirmedAt = date
             mutate { $0.alarmReceipt = AlarmReceipt(linkedAt: link.linkedAt, confirmedAt: date, alarms: alarms) }
         }
@@ -735,6 +744,32 @@ public final class AppModel {
         return receipt.alarms
     }
 
+    public enum ClockControl: String, Sendable { case volume, brightness }
+    public private(set) var changingControl = false
+
+    public func setClockControl(_ control: ClockControl, to value: Int) async {
+        guard let link, reach == .online, remote?.boardOffline == false, !changingControl,
+              !isUpdating, !isSavingAlarms, let device = bridges.bridge(for: link) as? SealedBridge else { return }
+        switch control {
+        case .volume: guard remote?.speakerVolume != nil, (0...100).contains(value) else { return }
+        case .brightness: guard remote?.brightness != nil, (5...100).contains(value) else { return }
+        }
+        changingControl = true
+        defer { changingControl = false }
+        do {
+            let reply = try await device.call("control", args: ["key": .string(control.rawValue), "value": .number(Double(value))])
+            guard self.link?.channel == link.channel else { return }
+            let state = device.state(reply)
+            guard !state.boardOffline else { throw BridgeError.noAnswer }
+            adopt(state, acceptFirmware: false)
+            let actual = control == .volume ? state.speakerVolume : state.brightness
+            if actual != value { say("Check the setting on NOCTIS.") }
+        } catch {
+            guard self.link?.channel == link.channel else { return }
+            say("NOCTIS didn’t confirm the change. Check the clock.")
+        }
+    }
+
     public private(set) var alarmsConfirmedAt: Date?
     public private(set) var isSavingAlarms = false
 
@@ -770,6 +805,19 @@ public final class AppModel {
                 return .failed(message: message, staleConnection: true)
             }
             adopt(state)
+            guard acknowledged.count == list.count, list.allSatisfy({ requested in
+                acknowledged.contains { answer in
+                    answer.id == requested.id && answer.hour == requested.hour && answer.minute == requested.minute &&
+                    answer.days == requested.days && answer.on == requested.on && answer.window == requested.window &&
+                    answer.date == requested.date && answer.omit == requested.omit &&
+                    (requested.tone == nil || answer.tone == requested.tone) &&
+                    (requested.sunrise == nil || answer.sunrise == requested.sunrise) &&
+                    (requested.volume == nil || answer.volume == requested.volume)
+                }
+            }) else {
+                return .conflict(latest: acknowledged, revision: state.revision,
+                                 message: "The clock returned different alarms. Review its changes before retrying.")
+            }
             say(Say.alarmsSet)
             return .saved(acknowledged)
         } catch let e as BridgeError {

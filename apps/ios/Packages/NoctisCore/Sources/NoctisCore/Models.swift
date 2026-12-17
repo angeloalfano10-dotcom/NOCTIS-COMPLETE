@@ -223,6 +223,9 @@ public struct RemoteState: Equatable, Sendable {
     public var capabilities = AlarmCapabilities()
     public var bedside = false
     public var boardOffline = false
+    public var confirmed: Date?
+    public var speakerVolume: Int?
+    public var brightness: Int?
     public var night: Date?
     public var tracking = false
     /// NOCTIS's software and any update for it. Nil when this NOCTIS can't update over the internet.
@@ -266,6 +269,9 @@ public struct RemoteState: Equatable, Sendable {
         revision = j["revision"].int
         bedside = j["bedside"].boolValue
         boardOffline = j["boardOffline"].boolValue
+        confirmed = j["confirmed"].double.map(Date.init(timeIntervalSince1970:))
+        speakerVolume = j["volume"].int.flatMap { (0...100).contains($0) ? $0 : nil }
+        brightness = j["brightness"].int.flatMap { (5...100).contains($0) ? $0 : nil }
         night = j["night"].double.map { Date(timeIntervalSince1970: $0) }
         tracking = j["tracking"].boolValue
         firmware = Firmware(json: j["fw"])

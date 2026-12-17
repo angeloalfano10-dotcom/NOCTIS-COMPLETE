@@ -204,7 +204,7 @@ public struct WidgetMoment: Codable, Equatable, Sendable {
     public var at: Date
     /// The big number: the next alarm, or the time when there is none.
     public var numerals: String
-    /// The short line above it: "Next alarm · Tomorrow", "Asleep since 11:05 PM".
+    /// The short line above it: "Next alarm · Tomorrow", "Tracking since 11:05 PM".
     public var caption: String
     public var strong: String
     public var soft: String?
@@ -378,7 +378,7 @@ public enum WidgetPlanner {
 
         let caption: String
         if presentation.kind == .activeTracking, let started = inputs.trackingStarted {
-            caption = "Asleep since \(inputs.time(started))"
+            caption = "Tracking since \(inputs.time(started))"
         } else if let next {
             caption = "Next alarm · \(StageWords.day(of: next.at, from: t, calendar: calendar))"
         } else {

@@ -92,6 +92,9 @@ final class FakeNoctis: @unchecked Sendable {
     /// A NOCTIS whose software can take alarms from the phone. When false it behaves like today's bridge: no alarms in its
     /// state, and it doesn't know the two requests.
     var takesAlarms = true
+    var ignoreAlarmWrite = false
+    var confirmed: Double?
+    var brightness: Int?
     var alarms: [DeviceAlarm] = []
     var revision = 1
     var enforceRevision = false
@@ -152,6 +155,8 @@ final class FakeNoctis: @unchecked Sendable {
             "settings": settings.json, "contacts": .array(contacts.map(\.json)),
             "notes": .array(notes.map { ["to": .string($0.to), "subject": .string($0.subject), "at": .string($0.at)] }),
             "now": "Saturday 12 December 2026, 21:14", "voice_console": .bool(voiceConsole)]
+        if let confirmed { out["confirmed"] = .number(confirmed) }
+        if let brightness { out["brightness"] = .number(Double(brightness)) }
         if takesAlarms {
             out["alarms"] = .array(alarms.map(\.json))
             out["revision"] = .number(Double(revision))
@@ -209,7 +214,11 @@ final class FakeNoctis: @unchecked Sendable {
                 out["state"] = state()
             case "events":
                 out["events"] = .array(calendar.linked ? events.map { ["title": .string($0.title), "start": .string($0.start), "allday": .bool($0.allDay)] } : [])
+            case "control" where args["key"].string == "brightness":
+                brightness = args["value"].int
+                out["state"] = state()
             case "alarms" where takesAlarms:
+                if ignoreAlarmWrite { out["state"] = state(); break }
                 if enforceRevision {
                     let sentRev = args["revision"].int
                     if sentRev != revision {

@@ -50,7 +50,7 @@ final class WidgetBoardTests: XCTestCase {
         XCTAssertEqual(moments[0].strong, "Sleep well.")
         XCTAssertEqual(moments[0].mood, .closed)
         XCTAssertFalse(moments[0].countsDown)
-        XCTAssertTrue(moments[0].caption.hasPrefix("Asleep since"))
+        XCTAssertTrue(moments[0].caption.hasPrefix("Tracking since"))
         let morning = moments.first { $0.at > self.evening.addingTimeInterval(8.5 * 3600) }!
         XCTAssertNotEqual(morning.strong, "Sleep well.")
         XCTAssertNotEqual(morning.mood, .closed)
