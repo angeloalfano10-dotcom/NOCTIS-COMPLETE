@@ -124,7 +124,8 @@ final class DesignTests: XCTestCase {
         XCTAssertFalse(summary.contains("deep"))
         XCTAssertFalse(summary.contains("rem"))
         XCTAssertFalse(summary.contains("dream"))
-        XCTAssertTrue(summary.contains("observed quiet"))
+        // It says how much of the night was heard and what is missing, nothing more.
+        XCTAssertTrue(summary.contains("coverage"))
         XCTAssertTrue(summary.contains("missing"))
     }
 
