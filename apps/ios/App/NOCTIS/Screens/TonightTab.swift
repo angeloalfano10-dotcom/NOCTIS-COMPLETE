@@ -19,12 +19,12 @@ struct TonightTab: View {
         let presentation = presentation(now: now)
         let next = sleep.nextAlarm
         let latest = sleep.book.latest
-        let lastNight = latest.flatMap { night in
+        let ended = latest.flatMap { night in
             night.id.uuidString == morningDone ? nil : TonightPanel.LastNight(slept: night.asleep, woke: night.end)
         }
         let sky = stage.look(at: Date(), adjust: adjustNow)
         let panel = TonightPanel.build(presentation: presentation, now: now, alarmAt: next?.at, firstEvent: firstEventLine(now: now),
-                                       nextUp: nextUpLine(now: now), name: model.local.ai.nickname, lastNight: lastNight,
+                                       nextUp: nextUpLine(now: now), name: model.local.ai.nickname, lastNight: ended,
                                        lowSun: sky.phase == .golden, weather: model.current, linked: model.linked,
                                        time: { $0.formatted(date: .omitted, time: .shortened) })
 
