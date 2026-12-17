@@ -3,7 +3,7 @@
 // SIGN_IN_WITH_APPLE: set to YES only after joining the program and turning on "Sign in with Apple" for the app id
 // (README, "Sign in with Apple"). App Group & read-only HealthKit entitlements live in NOCTIS.entitlements and
 // NOCTIS-AppleSignIn.entitlements and require provisioning with those capabilities on a real device.
-SIGN_IN_WITH_APPLE = NO
+SIGN_IN_WITH_APPLE = YES
 
 NOCTIS_ENTITLEMENTS_NO = Config/NOCTIS.entitlements
 NOCTIS_ENTITLEMENTS_YES = Config/NOCTIS-AppleSignIn.entitlements

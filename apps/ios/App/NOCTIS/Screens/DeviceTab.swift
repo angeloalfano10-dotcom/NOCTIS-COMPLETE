@@ -5,10 +5,12 @@ import NoctisCore
 struct DeviceTab: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(SleepSession.self) private var sleep
+    @Environment(\.noctisNow) private var adjustNow
+    @Environment(\.activePage) private var active
     /// The pages opened inside this tab: how it talks, and calendar and email.
     @Binding var path: [MainTab]
 
-    @State private var hop = 0
     @State private var flow = LinkFlow()
     @State private var confirmUnlink = false
     @State private var showSharing = false
@@ -19,24 +21,33 @@ struct DeviceTab: View {
     private var isLinking: Bool { !model.linked || flow.celebrating }
 
     var body: some View {
-        // The title says what the page is for: not the app's name, which the tab already carries.
-        TabPage(title: model.linked ? "My NOCTIS" : "Link NOCTIS", path: $path) {
-            // While linking, the device is smaller and the page's title does the heading's work, so the six boxes for the code
-            // and the button end above the tab bar and can be reached without scrolling.
-            hero
+        // NOCTIS's own clock across the sky, NOCTIS looking at you, and one card: how it is, or the code to link it.
+        NavigationStack(path: $path) {
+        StagePage(
+            numerals: { Numerals.time($0) },
+            caption: { _ in captionLine },
+            numeralsLabel: { "It is \($0.formatted(date: .omitted, time: .shortened)) on NOCTIS" },
+            mood: stageMood,
+            active: active,
+            embedded: true
+        ) {
+            panel
+        } details: {
             if isLinking {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let note = model.reachNote, !flow.celebrating { Notice(text: note, kind: .info) }
-                    LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) {}
-                    LinkButton(flow: flow)
-                }
                 yours
             } else {
                 linkedContent
             }
         }
+        .navigationDestination(for: MainTab.self) { page in
+            switch page {
+            case .assistant: AssistantTab(pushed: true)
+            default: ConnectionsTab(pushed: true)
+            }
+        }
+        }
         .sheet(isPresented: $showSharing) { ShareConsentSheet(mode: .review) }
-        .onChange(of: model.linked) { _, now in if now { hop += 1 } }
+        .onChange(of: model.linked) { _, now in if now { NoctisScene.shared.hop() } }
         .confirmationDialog("Unlink NOCTIS?", isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button("Unlink", role: .destructive) { Task { await model.unlink() } }
             Button("Cancel", role: .cancel) {}
@@ -45,35 +56,59 @@ struct DeviceTab: View {
         }
     }
 
-    // MARK: The window
+    // MARK: The card
 
-    /// NOCTIS in the night: its eyes follow a finger, and a tap makes them hop.
-    private var hero: some View {
-        NightWindow {
-            VStack(spacing: 14) {
-                DeviceView(mood: model.eyesAsleep ? .sleep : .rest, hopSignal: hop, bloom: 0.55)
-                    .frame(maxWidth: isLinking ? 132 : 250)
-                    .animation(Pace.page, value: isLinking)
-                if !isLinking {
-                    VStack(spacing: 6) {
-                        if model.boardName != "NOCTIS" {
-                            Text(model.boardName).noctis(.hero, .night)
-                        }
-                        StatusLine(centered: true, onNight: true)
-                    }
+    private var captionLine: String {
+        guard model.linked else { return "NOCTIS isn’t linked yet" }
+        switch model.reach {
+        case .offline: return "NOCTIS can’t be reached"
+        default: return model.boardName == "NOCTIS" ? "On NOCTIS now" : "On \(model.boardName) now"
+        }
+    }
+
+    private var stageMood: StageMood {
+        if isLinking { return flow.celebrating ? .happy : .look(x: 0, y: -0.5) }
+        if model.reach == .offline { return .sad }
+        if model.eyesAsleep { return .sleepy }
+        return .open
+    }
+
+    @ViewBuilder private var panel: some View {
+        if isLinking {
+            StagePanel(flow.celebrating ? "Linked." : "Link NOCTIS.", soft: flow.celebrating ? "Say hello." : "Enter the code on its screen.") {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let note = model.reachNote, !flow.celebrating { Notice(text: note, kind: .info) }
+                    LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) {}
+                    LinkButton(flow: flow)
                 }
+                .padding(.top, 4)
             }
-            .padding(.vertical, isLinking ? 12 : 24)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity)
-        }
-        // Inside the tab's navigation stack, and on screen whether or not NOCTIS is linked.
-        .navigationDestination(for: MainTab.self) { page in
-            switch page {
-            case .assistant: AssistantTab(pushed: true)
-            default: ConnectionsTab(pushed: true)
+        } else {
+            StagePanel(model.reach == .offline ? "NOCTIS is offline." : "NOCTIS is online.", soft: softwareLine) {
+                if let next = sleep.nextAlarm {
+                    PanelRow(label: "Next alarm", value: "\(StageWords.day(of: next.at, from: adjustNow(Date()))) \(next.at.formatted(date: .omitted, time: .shortened))")
+                }
+                PanelRow(label: "Assistant", value: assistantLine)
+                StatusLine(onNight: true)
+                    .padding(.vertical, 8)
+                NavigationLink(value: MainTab.assistant) {
+                    Text("How NOCTIS talks")
+                        .font(.system(.body, weight: .semibold))
+                        .foregroundStyle(Brand.ink)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Brand.cream, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle(scale: 0.97))
             }
         }
+    }
+
+    private var softwareLine: String? {
+        guard let fw = model.firmware else { return nil }
+        if fw.updateReady { return "New software is ready." }
+        if fw.working { return "Updating its software." }
+        return "Software is up to date."
     }
 
     // MARK: Linked

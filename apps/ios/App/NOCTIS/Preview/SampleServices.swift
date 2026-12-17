@@ -92,6 +92,23 @@ struct SampleWeather: WeatherServing {
     func tomorrow(at place: Place) async throws -> Morning {
         Morning(place: place.name, tempAt7: 14, words: "Mostly clear", high: 19, low: 11, rainChance: 10)
     }
+
+    /// A clear evening, or the sky a screenshot asks for with `-NOCTIS_SKY rain`.
+    func now(at place: Place) async throws -> CurrentWeather {
+        #if DEBUG
+        let condition = Demo.sky ?? .clear
+        #else
+        let condition = SkyCondition.clear
+        #endif
+        let temperature: Int
+        switch condition {
+        case .snow: temperature = -2
+        case .fog: temperature = 9
+        case .rain, .storm: temperature = 12
+        default: temperature = 14
+        }
+        return CurrentWeather(place: place.name, condition: condition, temperature: temperature)
+    }
 }
 
 // MARK: - NOCTIS

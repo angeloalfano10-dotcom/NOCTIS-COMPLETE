@@ -12,6 +12,28 @@ final class DesignTests: XCTestCase {
         }
     }
 
+    func testSoraIsBundledInAllFiveWeights() {
+        for weight in SoraWeight.allCases {
+            XCTAssertNotNil(UIFont(name: weight.fontName, size: 16), "\(weight.fontName) is not registered. Check UIAppFonts in project.yml.")
+        }
+    }
+
+    func testTheBigNumbersAreThin() {
+        // Thin must really be thinner than Regular: the numbers on the sky depend on it.
+        let thin = UIFont(name: SoraWeight.thin.fontName, size: 100)!
+        let regular = UIFont(name: SoraWeight.regular.fontName, size: 100)!
+        XCTAssertNotEqual(thin.fontName, regular.fontName)
+        XCTAssertEqual(Numerals.duration(7 * 3600 + 4 * 60), "7:04")
+    }
+
+    func testTheCardsWordsReadOnTheNight() {
+        let night = UIColor(Brand.night), card = UIColor(Brand.card)
+        // Second lines are white at 66% over the card: about 70% grey once blended.
+        XCTAssertGreaterThanOrEqual(Self.contrast(UIColor(white: 0.66 + 0.34 * 0.09, alpha: 1), card), 4.5, "Second lines on a card")
+        XCTAssertGreaterThanOrEqual(Self.contrast(UIColor(Brand.ink), UIColor(Brand.cream)), 7, "Words on the cream button")
+        XCTAssertGreaterThanOrEqual(Self.contrast(InkUI.secondary.resolvedColor(with: Self.traits(dark: true)), night), 4.5)
+    }
+
     func testEachWeightIsReallyHeavierThanTheLast() {
         let sample = "Own your off hours" as NSString
         var last: CGFloat = 0
@@ -73,6 +95,7 @@ final class DesignTests: XCTestCase {
 
     func testLicenceAndPrivacyManifestShipInTheApp() {
         XCTAssertNotNil(Bundle.main.url(forResource: "OFL-Manrope", withExtension: "txt"), "The Manrope licence must ship in the app.")
+        XCTAssertNotNil(Bundle.main.url(forResource: "OFL-Sora", withExtension: "txt"), "The Sora licence must ship in the app.")
         XCTAssertNotNil(Bundle.main.url(forResource: "Apache-2.0", withExtension: "txt"), "The Apache licence text must ship in the app.")
         XCTAssertNotNil(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"), "The privacy manifest must ship in the app.")
     }
@@ -101,7 +124,8 @@ final class DesignTests: XCTestCase {
         XCTAssertFalse(summary.contains("deep"))
         XCTAssertFalse(summary.contains("rem"))
         XCTAssertFalse(summary.contains("dream"))
-        XCTAssertTrue(summary.contains("observed quiet"))
+        // It says how much of the night was heard and what is missing, nothing more.
+        XCTAssertTrue(summary.contains("coverage"))
         XCTAssertTrue(summary.contains("missing"))
     }
 

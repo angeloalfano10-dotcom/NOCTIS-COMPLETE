@@ -32,3 +32,13 @@ extension EnvironmentValues {
         set { self[NoctisActionsKey.self] = newValue }
     }
 }
+
+/// True for the page on screen: only it draws NOCTIS in 3D.
+private struct ActivePageKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    var activePage: Bool {
+        get { self[ActivePageKey.self] }
+        set { self[ActivePageKey.self] = newValue }
+    }
+}

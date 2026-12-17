@@ -70,6 +70,7 @@ struct WelcomeView: View {
                 .noctis(.display, .night)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                .secretDemoUnlock()
             Text("Set up NOCTIS, choose how it talks to you, connect your calendar, and see how you really sleep.")
                 .noctis(.body, .nightSecondary)
                 .fixedSize(horizontal: false, vertical: true)

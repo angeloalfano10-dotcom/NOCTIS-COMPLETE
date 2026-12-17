@@ -63,7 +63,7 @@ private struct ForcedAppearance: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         switch Demo.appearance {
         case "dark": content.preferredColorScheme(.dark)
-        case "light": content.preferredColorScheme(.light)
+        // The app is set in the night only (Info.plist), so a request for Light changes nothing.
         default: content
         }
     }

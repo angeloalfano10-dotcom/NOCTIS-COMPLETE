@@ -112,8 +112,8 @@ private struct NightView: View {
         TimelineView(.everyMinute) { timeline in
             let now = adjustNow(timeline.date)
             VStack(spacing: 4) {
-                Text(now.formatted(date: .omitted, time: .shortened))
-                    .font(.system(size: 84, weight: .regular, design: .rounded))
+                Text(Numerals.time(now))
+                    .font(.sora(96, .thin, relativeTo: .largeTitle))
                     .monospacedDigit()
                     .foregroundStyle(Color.white.opacity(0.92))
                     .contentTransition(.numericText())

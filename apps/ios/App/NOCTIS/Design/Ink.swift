@@ -41,6 +41,11 @@ enum InkUI {
     static let accent = dynamic(light: 0xB34A00, dark: 0xFFB36B, lightContrast: 0x8F3A00, darkContrast: 0xFFC58F)
     /// Text and icons on an accent fill.
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1B1005)
+    /// The night the pages sit on, and the cards on it. In Light (which the app doesn't use) the system's own.
+    static let page = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.043, green: 0.039, blue: 0.047, alpha: 1)
+        : UIColor.systemGroupedBackground.resolvedColor(with: $0) }
+    static let card = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.090, green: 0.086, blue: 0.106, alpha: 1)
+        : UIColor.secondarySystemGroupedBackground.resolvedColor(with: $0) }
     /// Errors and the ways to delete: the system's red is under 4.5 to 1 as text on white, so this is a touch deeper in Light.
     static let red = dynamic(light: 0xC4261D, dark: 0xFF7A6E, lightContrast: 0x9E1B14, darkContrast: 0xFF9A90)
 }
@@ -51,10 +56,11 @@ enum InkUI {
 enum Ink {
     // MARK: The page and what sits on it
 
-    /// The page behind everything, the grouped background Settings and Health use.
-    static let page = Color(uiColor: .systemGroupedBackground)
-    /// A group of rows or a card, one step above the page.
-    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    /// The page behind everything: offhours' night (the app is set in the night only); the grouped background of Settings
+    /// should anything ever show in Light.
+    static let page = Color(uiColor: InkUI.page)
+    /// A group of rows or a card, one step above the page, warm like the night it sits on.
+    static let card = Color(uiColor: InkUI.card)
     /// A soft chip, a segment, the background of a quiet button.
     static let fill = Color(uiColor: .tertiarySystemFill)
     static let separator = Color(uiColor: .separator)

@@ -1,60 +1,106 @@
 import SwiftUI
 import NoctisCore
 
-/// The nights the phone has tracked: last night in full, the weekly review, and earlier nights.
+/// The nights NOCTIS has tracked: last night's length in Sora across a dark sky, NOCTIS showing how the night went, one card
+/// comparing it with the week; below, the full report, the week and earlier nights.
 struct SleepTab: View {
     @Environment(SleepSession.self) private var sleep
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
+    @Environment(\.activePage) private var active
+    @State private var path: [UUID] = []
 
     var body: some View {
         let now = adjustNow(Date())
         let review = WeeklySleepReview.build(from: sleep.book.nights, endingOn: now)
-        TabPage(title: "Sleep") {
-            if let last = sleep.book.latest {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(last.title(now: now)).noctis(.section).accessibilityAddTraits(.isHeader)
-                    NightReport(night: last)
+        let last = sleep.book.latest
+        NavigationStack(path: $path) {
+            StagePage(
+                numerals: { last.map { Numerals.duration(Self.rest($0)) } ?? Numerals.time($0) },
+                caption: { _ in last.map(Self.span) ?? "No nights yet" },
+                numeralsLabel: { _ in last.map { "Last night, \(sleepDuration(Self.rest($0))) of rest" } ?? "No nights yet" },
+                mood: Self.mood(last, review: review),
+                active: active,
+                embedded: true,
+                skyTime: Self.skyTime(last, now: now)
+            ) {
+                panel(last: last, review: review)
+            } details: {
+                if let last {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(last.title(now: now)).noctis(.section).accessibilityAddTraits(.isHeader)
+                        NightReport(night: last)
+                    }
+                    LabeledSection("Weekly review") { WeeklyReviewCard(review: review) }
+                    if sleep.book.nights.count > 1 { history(now: now) }
+                    LabeledSection("External sleep data") { ExternalHealthCard(referenceNight: last) }
+                } else {
+                    LabeledSection("Weekly review") { WeeklyReviewCard(review: review) }
+                    LabeledSection("External sleep data") { ExternalHealthCard(referenceNight: nil) }
                 }
-                LabeledSection("Weekly review") {
-                    WeeklyReviewCard(review: review)
-                }
-                if sleep.book.nights.count > 1 { history(now: now) }
-                LabeledSection("External sleep data") {
-                    ExternalHealthCard(referenceNight: last)
-                }
-            } else {
-                empty
-                LabeledSection("Weekly review") {
-                    WeeklyReviewCard(review: review)
-                }
-                LabeledSection("External sleep data") {
-                    ExternalHealthCard(referenceNight: nil)
-                }
+                HowItWorks()
             }
-            HowItWorks()
+            .navigationDestination(for: UUID.self) { id in
+                if let night = sleep.book.nights.first(where: { $0.id == id }) { NightPage(night: night) }
+            }
         }
     }
 
-    // MARK: Before the first night
+    // MARK: The card
 
-    private var empty: some View {
-        NightWindow {
-            VStack(alignment: .leading, spacing: 16) {
-                DeviceView(mood: .sleep, bloom: 0.35)
-                    .frame(width: 120)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Your first night shows here").noctis(.hero, .night).fixedSize(horizontal: false, vertical: true)
-                    Text("Start sleep on NOCTIS tonight, and your room-sound report arrives here in the morning.")
-                        .noctis(.body, .nightSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder
+    private func panel(last: SleepNight?, review: WeeklySleepReview) -> some View {
+        if let last {
+            let average = review.averageEstimatedDuration
+            StagePanel("Last night.", soft: Self.comparison(Self.rest(last), average: average)) {
+                if last.reportsStages, last.hasSleep {
+                    PanelRow(label: "Deep and REM", value: sleepDuration(last.duration(of: .deep) + last.duration(of: .rem)))
+                } else {
+                    PanelRow(label: "Room readings", value: "\(last.coveragePercent)% of the night")
                 }
-                PillButton(title: "Go to Tonight") { actions.tab(.tonight) }
+                if let average { PanelRow(label: "Week average", value: sleepDuration(average)) }
+                StageButton(title: "See full report") { path.append(last.id) }
             }
-            .padding(20)
+        } else {
+            StagePanel("No nights yet.", soft: "Start sleep on NOCTIS tonight and the morning’s report is here.") {
+                StageButton(title: "Go to Tonight") { actions.tab(.tonight) }
+            }
         }
+    }
+
+    /// The night's rest: estimated sleep when NOCTIS could tell, the quiet time in the room otherwise.
+    static func rest(_ night: SleepNight) -> TimeInterval {
+        night.reportsStages && night.hasSleep ? night.asleep : night.observedQuietTime
+    }
+
+    static func span(_ night: SleepNight) -> String {
+        let from = (night.fellAsleep ?? night.start).formatted(date: .omitted, time: .shortened)
+        let to = (night.wokeUp ?? night.end).formatted(date: .omitted, time: .shortened)
+        return "\(from) to \(to) · \(sleepDuration(rest(night)))"
+    }
+
+    static func comparison(_ rest: TimeInterval, average: TimeInterval?) -> String? {
+        guard let average, average > 0 else { return nil }
+        let difference = rest - average
+        if difference > 20 * 60 { return "Longer than your week." }
+        if difference < -20 * 60 { return "Shorter than your week." }
+        return "About your usual."
+    }
+
+    /// The page shows the sky as it was in the middle of last night, moon and all; before the first night, 2 AM.
+    static func skyTime(_ night: SleepNight?, now: Date) -> Date {
+        if let night { return night.start.addingTimeInterval(night.end.timeIntervalSince(night.start) / 2) }
+        let twoAM = Calendar.current.date(bySettingHour: 2, minute: 0, second: 0, of: now) ?? now
+        return twoAM > now ? twoAM.addingTimeInterval(-86_400) : twoAM
+    }
+
+    /// Happy after a good night, sad after a short one, still asleep before the first.
+    static func mood(_ night: SleepNight?, review: WeeklySleepReview) -> StageMood {
+        guard let night else { return .closed }
+        let rest = rest(night)
+        if rest >= 7 * 3600 { return .happy }
+        if rest < 6 * 3600 { return .sad }
+        return .open
     }
 
     // MARK: Every night
@@ -71,11 +117,6 @@ struct SleepTab: View {
                         .buttonStyle(RowPressStyle())
                     }
                 }
-            }
-        }
-        .navigationDestination(for: UUID.self) { id in
-            if let night = sleep.book.nights.first(where: { $0.id == id }) {
-                NightPage(night: night)
             }
         }
     }

@@ -18,16 +18,20 @@ final class ScreenshotTests: XCTestCase {
     /// `dark` opens it in Dark mode (the demo's own switch: the simulator ignores `-AppleInterfaceStyle`) and `text` with a larger
     /// text size, the way a person would set it in Settings.
     private func capture(_ scenario: String, pages: Int = 1, settle: TimeInterval = 2.5, dark: Bool = false, text: String? = nil,
+                         sky: String? = nil, time: String? = nil,
                          file: StaticString = #filePath, line: UInt = #line) {
         let app = XCUIApplication()
         var arguments = ["-NOCTIS_DEMO", scenario, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if dark { arguments += ["-NOCTIS_APPEARANCE", "dark"] }
         if let text { arguments += ["-UIPreferredContentSizeCategoryName", text] }
+        if let sky { arguments += ["-NOCTIS_SKY", sky] }
+        if let time { arguments += ["-NOCTIS_TIME", time] }
         app.launchArguments = arguments
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "The app didn't start for \(scenario)", file: file, line: line)
         Thread.sleep(forTimeInterval: settle)          // let the first animations finish
         let name = scenario + (dark ? "-dark" : "") + (text == nil ? "" : "-bigtext")
+            + (sky.map { "-sky-\($0)" } ?? "") + (time.map { "-at-" + $0.replacingOccurrences(of: ":", with: "") } ?? "")
         keep(name)
         if pages > 1 {
             for page in 2...pages {
@@ -65,16 +69,7 @@ final class ScreenshotTests: XCTestCase {
     func testProfile() { capture("profile", pages: 2) }
     func testDesign() { capture("design", pages: 6) }
 
-    // The same screens with the phone in Dark mode, and with large text.
-    func testTonightDark() { capture("tonight", pages: 2, dark: true) }
-    func testAssistantDark() { capture("assistant", pages: 2, dark: true) }
-    func testConnectionsDark() { capture("connections", pages: 2, dark: true) }
-    func testDeviceDark() { capture("device", pages: 2, dark: true) }
-    func testUnlinkedDark() { capture("unlinked", dark: true) }
-    func testProfileDark() { capture("profile", pages: 2, dark: true) }
-    func testSetupSleepDark() { capture("setup2", dark: true) }
-    func testSleepDark() { capture("sleep", pages: 2, dark: true) }
-    func testMorningDark() { capture("morning", dark: true) }
+    // The app is set in the night only, so there are no separate Dark pictures. Large text:
     func testTonightLargeText() { capture("tonight", pages: 2, text: "UICTContentSizeCategoryAccessibilityXL") }
     func testUnlinkedLargeText() { capture("unlinked", text: "UICTContentSizeCategoryAccessibilityXL") }
 
@@ -87,9 +82,17 @@ final class ScreenshotTests: XCTestCase {
     func testTonightDisconnectedState() { capture("tonightDisconnected") }
     func testTonightLargestDynamicType() { capture("tonightDisconnected", pages: 2, text: "UICTContentSizeCategoryAccessibilityXXXL") }
 
-    // Task #11 (Day / Night / Wake + Dark mode)
-    func testDesignDark() { capture("design", pages: 6, dark: true) }
-    func testNightDark() { capture("night", settle: 3.0, dark: true) }
+    // The sky through the day and in every weather: the time of day follows the demo's clock, the weather `-NOCTIS_SKY`.
+    func testSkySunrise() { capture("tonight", settle: 4, sky: "clear", time: "07:05") }
+    func testSkyFog() { capture("tonight", settle: 4, sky: "fog", time: "08:20") }
+    func testSkySnow() { capture("tonight", settle: 4, sky: "snow", time: "10:40") }
+    func testSkyPartlyCloudy() { capture("tonight", settle: 4, sky: "partlyCloudy", time: "11:30") }
+    func testSkyClearDay() { capture("tonight", settle: 4, sky: "clear", time: "12:30") }
+    func testSkyOvercast() { capture("tonight", settle: 4, sky: "cloudy", time: "13:40") }
+    func testSkyRain() { capture("tonight", settle: 4, sky: "rain", time: "15:10") }
+    func testSkyGoldenHour() { capture("tonight", settle: 4, sky: "clear", time: "16:15") }
+    func testSkyStorm() { capture("tonight", settle: 4, sky: "storm", time: "19:30") }
+    func testSkyClearNight() { capture("tonight", settle: 4, sky: "clear", time: "22:30") }
 
     // Task #12 (Alarm editor + conflict banner)
     func testAlarmEditor() { capture("alarmEditor", pages: 2) }
