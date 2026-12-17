@@ -35,7 +35,6 @@ final class NoctisScene {
     private let front = SCNNode()
     private let eyes = SCNNode()
     private var face: SCNNode?
-    private var glow = SCNNode()
     private var mood: StageMood?
 
     // The sill and the light
@@ -207,7 +206,7 @@ final class NoctisScene {
         block.castsShadow = true
         front.addChildNode(block)
 
-        // The screen: a glossy black panel in a thin dark gasket, nearly edge to edge like the real one.
+        // The screen: an unlit black panel in a thin dark gasket, nearly edge to edge like the real one.
         let SW = Self.SW, SH = Self.SH
         let gasket = SCNPlane(width: SW + 0.08, height: SH + 0.08)
         gasket.cornerRadius = 0.54
@@ -218,14 +217,7 @@ final class NoctisScene {
 
         let screen = SCNPlane(width: SW, height: SH)
         screen.cornerRadius = 0.5
-        let glass = SCNMaterial()
-        glass.lightingModel = .physicallyBased
-        glass.diffuse.contents = UIColor(red: 0.012, green: 0.012, blue: 0.016, alpha: 1)
-        glass.roughness.contents = 0.08
-        glass.metalness.contents = 0.0
-        glass.clearCoat.contents = 1.0
-        glass.clearCoatRoughness.contents = 0.05
-        screen.materials = [glass]
+        screen.materials = [Self.constant(0x000000)]
         let screenNode = SCNNode(geometry: screen)
         screenNode.position = SCNVector3(0, Float(H / 2), Float(FD + 0.008))
         front.addChildNode(screenNode)
@@ -233,17 +225,7 @@ final class NoctisScene {
         // The eyes sit just in front of the glass.
         eyes.position = SCNVector3(0, Float(H / 2 + 0.015 * SH), Float(FD + 0.016))
         front.addChildNode(eyes)
-        let glowPlane = SCNPlane(width: 0.13 * SW * 4.6, height: 0.13 * SW * 1.25 * 2.5)
-        let glowMaterial = SCNMaterial()
-        glowMaterial.lightingModel = .constant
-        glowMaterial.diffuse.contents = Self.glowImage
-        glowMaterial.blendMode = .add
-        glowMaterial.writesToDepthBuffer = false
-        glowPlane.materials = [glowMaterial]
-        glow = SCNNode(geometry: glowPlane)
-        glow.position = SCNVector3(0, 0, 0.004)
-        glow.castsShadow = false
-        eyes.addChildNode(glow)
+
 
         // The sides: nine vent slots near the back and a small slot at the top and bottom near the front.
         let deep = Self.constant(0x0C0C0D)
@@ -299,9 +281,12 @@ final class NoctisScene {
 
     // MARK: - The eyes
 
-    func setMood(_ next: StageMood) {
-        guard next != mood else { return }
-        let old = mood
+    private var frozen = false
+    func setMood(_ next: StageMood, freeze: Bool = false) {
+        guard next != mood || frozen != freeze else { return }
+        let old = frozen == freeze ? mood : nil
+        frozen = freeze
+        let still = self.still || freeze
         mood = next
         var dx: Float = 0, dy: Float = 0
         if case let .look(x, y) = next { dx = Float(x) * 0.5; dy = Float(y) * 0.38 }
@@ -310,7 +295,6 @@ final class NoctisScene {
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         eyes.position.x = dx
         eyes.position.z = Float(Self.FD + 0.016)
-        glow.opacity = CGFloat(glowLevel) * ((next == .closed) ? 0.4 : 1)
         SCNTransaction.commit()
 
         // Looking somewhere else is the same eyes moving; any other change draws the new shape and crossfades to it.
@@ -320,7 +304,6 @@ final class NoctisScene {
         }
         let newFace = Self.face(for: next)
         newFace.position.y = dy
-        Self.showRims(in: newFace, glow: glowLevel)
         if still {
             face?.removeFromParentNode()
             eyes.addChildNode(newFace)
@@ -365,13 +348,10 @@ final class NoctisScene {
         node.runAction(.repeatForever(blink), forKey: "blink")
     }
 
-    /// The two eyes for a mood, centred on the eyes' line, as the mockup drew them: soft white ovals 13% of the screen's
-    /// width and a quarter taller than wide, each in a thin dark rim that reads as the screen's own edge round the light.
     private static func face(for mood: StageMood) -> SCNNode {
         let ew = 0.13 * SW, eh = ew * 1.25, gap = 0.08 * SW
         let node = SCNNode()
         let white = constant(0xF7F7F5)
-        let rimMaterial = constant(0x2A2A2A)
         func pill(_ w: CGFloat, _ h: CGFloat) -> UIBezierPath {
             UIBezierPath(roundedRect: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), cornerRadius: min(w, h) / 2)
         }
@@ -381,39 +361,35 @@ final class NoctisScene {
         for side: CGFloat in [-1, 1] {
             let cx = side * (gap / 2 + ew / 2)
             var y: CGFloat = 0
-            var paths: (rim: UIBezierPath?, eye: UIBezierPath)
+            let path: UIBezierPath
             switch mood {
             case .open, .look:
-                paths = (pill(ew + 0.07, eh + 0.07), pill(ew, eh))
+                path = pill(ew, eh)
             case .surprised:
-                paths = (oval(ew * 1.06 + 0.09, eh * 1.16 + 0.09), oval(ew * 1.06, eh * 1.16))
+                path = oval(ew * 1.06, eh * 1.16)
             case .sad:
-                paths = (oval(ew + 0.09, eh * 0.68 + 0.09), oval(ew, eh * 0.68))
+                path = oval(ew, eh * 0.68)
                 y = -eh * 0.2
             case .sleepy:
-                paths = (oval(ew * 1.04 + 0.09, eh * 0.5 + 0.09), oval(ew * 1.04, eh * 0.5))
+                path = oval(ew * 1.04, eh * 0.5)
                 y = -eh * 0.18
             case .closed:
-                paths = (pill(ew * 1.25, ew * 0.24), pill(ew * 1.18, ew * 0.17))
+                path = pill(ew * 1.18, ew * 0.17)
                 y = -eh * 0.1
             case .happy:
                 // An upside-down U: the arc of a ring, its ends rounded.
                 let arc = UIBezierPath(arcCenter: .zero, radius: ew * 0.55, startAngle: .pi * 0.1, endAngle: .pi * 0.9, clockwise: true)
                 let ring = arc.cgPath.copy(strokingWithWidth: ew * 0.26, lineCap: .round, lineJoin: .round, miterLimit: 1)
-                paths = (nil, UIBezierPath(cgPath: ring))
+                path = UIBezierPath(cgPath: ring)
                 y = -eh * 0.15
             }
-            for (path, material, z, name) in [(paths.rim, rimMaterial, CGFloat(0.012), "rim"), (paths.eye, white, CGFloat(0.016), "eye")] {
-                guard let path else { continue }
-                path.flatness = 0.004
-                let shape = SCNShape(path: path, extrusionDepth: 0)
-                shape.materials = [material]
-                let eye = SCNNode(geometry: shape)
-                eye.name = name
-                eye.position = SCNVector3(Float(cx), Float(y), Float(z))
-                eye.castsShadow = false
-                node.addChildNode(eye)
-            }
+            path.flatness = 0.004
+            let shape = SCNShape(path: path, extrusionDepth: 0)
+            shape.materials = [white]
+            let eye = SCNNode(geometry: shape)
+            eye.position = SCNVector3(Float(cx), Float(y), 0.016)
+            eye.castsShadow = false
+            node.addChildNode(eye)
         }
         return node
     }
@@ -613,21 +589,9 @@ final class NoctisScene {
         lipMaterial.diffuse.contents = l.sillLip.uiColor
         // The footprint only matters when the light is wide and the shadow soft.
         contact.opacity = CGFloat(0.18 + 0.22 * min(l.spread / 14, 1))
-        glow.opacity = CGFloat(l.glow) * (mood == .closed ? 0.4 : 1)
         SCNTransaction.commit()
         scene.lightingEnvironment.intensity = CGFloat(l.environment * 1.6)
-        if abs(glowLevel - l.glow) > 0.01 {
-            glowLevel = l.glow
-            if let face { Self.showRims(in: face, glow: glowLevel) }
-        }
         lastLook = look
-    }
-
-    private var glowLevel: Double = 0
-
-    /// The dark rim round each eye shows by day; at night the eyes glow and the rim would look like a hole in the light.
-    private static func showRims(in face: SCNNode, glow: Double) {
-        for node in face.childNodes where node.name == "rim" { node.opacity = glow > 0.05 ? 0 : 1 }
     }
 
     // MARK: - Materials and pictures
@@ -745,21 +709,6 @@ final class NoctisScene {
         }
     }()
 
-    /// The soft light the eyes throw on the glass around them.
-    private static let glowImage: UIImage = {
-        UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: imageFormat).image { ctx in
-            // Filled right to the middle: a gap there showed as a dark dot between the eyes.
-            // White, as the mockup's: a warm tint turned brown on the black glass.
-            let colors = [UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 0.5).cgColor,
-                          UIColor(red: 0.96, green: 0.96, blue: 0.95, alpha: 0.12).cgColor,
-                          UIColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 0).cgColor]
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.4, 1])!
-            ctx.cgContext.drawRadialGradient(gradient, startCenter: CGPoint(x: 128, y: 128), startRadius: 0,
-                                             endCenter: CGPoint(x: 128, y: 128), endRadius: 128,
-                                             options: [.drawsBeforeStartLocation])
-        }
-    }()
-
     /// The room round NOCTIS, for the glass and the plastic to reflect: the mockup was lit by three.js's neutral studio
     /// room (grey walls, a few soft light panels), so this is a small panorama of the same.
     static let roomImage: UIImage = {
@@ -825,6 +774,7 @@ struct NoctisStageView: UIViewRepresentable {
     var duration: TimeInterval = 2
     let mood: StageMood
     let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Where NOCTIS stands in this view; nil keeps the last framing.
     var framing: NoctisScene.Framing?
 
@@ -847,15 +797,15 @@ struct NoctisStageView: UIViewRepresentable {
                 view.scene = stage.scene
                 view.pointOfView = stage.camera
             }
-            view.isPlaying = !Self.still
+            view.isPlaying = !Self.still && !reduceMotion
         } else {
             view.isPlaying = false
             if view.scene === stage.scene { view.scene = nil }
             return
         }
-        if let framing { stage.frame(framing) }
-        stage.apply(look, duration: duration)
-        stage.setMood(mood)
+        if let framing { stage.frame(framing, animated: false) }
+        stage.apply(look, duration: reduceMotion ? 0 : duration)
+        stage.setMood(mood, freeze: reduceMotion)
     }
 
     /// The demo draws NOCTIS without its idle animations, so the screenshot tests find the app idle.

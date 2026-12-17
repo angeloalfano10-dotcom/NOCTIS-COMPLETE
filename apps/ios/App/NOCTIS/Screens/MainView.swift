@@ -8,8 +8,6 @@ struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(SleepSession.self) private var sleep
     @State private var tab: MainTab
-    /// Where the tab bar starts on the screen: pages keep their last lines clear of it.
-    @State private var barTop: CGFloat = 0
     @State private var noctisPath: [MainTab]
     @State private var sheet: Sheet?
     @State private var stage = StageState()
@@ -29,11 +27,13 @@ struct MainView: View {
         }
     }
 
-    init(launch: LaunchState = .current) {
+    init(launch: LaunchState = .current, firstAlarm: Bool = false) {
         _tab = State(initialValue: launch.tab.tab)
         _noctisPath = State(initialValue: launch.tab.tab == launch.tab ? [] : [launch.tab])
         let initialSheet: Sheet?
-        if launch.showsProfile {
+        if firstAlarm {
+            initialSheet = .alarmEditor(DeviceAlarm(tone: 0, sunrise: 10), isNew: true, conflictMessage: nil)
+        } else if launch.showsProfile {
             initialSheet = .profile
         } else if launch.showsPeople {
             initialSheet = .people
@@ -63,26 +63,17 @@ struct MainView: View {
     }
 
     var body: some View {
-        ZStack {
-            page(.tonight) { TonightTab() }
-            page(.sleep) { SleepTab() }
-            page(.device) { DeviceTab(path: $noctisPath) }
+        TabView(selection: $tab) {
+            NavigationStack { TonightTab() }
+                .environment(\.activePage, tab == .tonight && sleep.state == .idle && sheet == nil)
+                .tabItem { Label("Tonight", systemImage: "moon.stars.fill") }.tag(MainTab.tonight)
+            SleepTab()
+                .tabItem { Label("Sleep", systemImage: "bed.double.fill") }.tag(MainTab.sleep)
+            DeviceTab(path: $noctisPath)
+                .environment(\.activePage, tab == .device && noctisPath.isEmpty && sleep.state == .idle && sheet == nil)
+                .tabItem { Label("NOCTIS", systemImage: "deskclock.fill") }.tag(MainTab.device)
         }
-        .environment(\.tabBarTop, barTop)
-        .overlay(alignment: .bottom) {
-            // The mockup's bar: its foot 26 points above the bottom of the screen (8 points into the home indicator's
-            // space on a phone with one), in the colours of the page on screen.
-            GeometryReader { geo in
-                BrandTabBar(selection: $tab)
-                    .environment(\.stageInk, stage.ink)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    // Measured before the offset: the bar's foot at the safe area's bottom, then moved down by the offset.
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot in
-                        barTop = foot + geo.safeAreaInsets.bottom - 26 - 62
-                    }
-                    .offset(y: geo.safeAreaInsets.bottom - 26)
-            }
-        }
+        .safeAreaInset(edge: .top) { SampleBanner() }
         .background(Brand.night.ignoresSafeArea())
         .environment(stage)
         .tint(Ink.accent)
@@ -95,7 +86,7 @@ struct MainView: View {
         .environment(\.noctisActions, actions)
         .sheet(item: $sheet) { which in
             switch which {
-            case .profile: ProfileSheet()
+            case .profile: ClockSettings()
             case .people: PeopleSheet(initial: model.local.contacts)
             case .place: PlaceSheet()
             case .consent: ShareConsentSheet(mode: .ask)
@@ -126,24 +117,12 @@ struct MainView: View {
         }
     }
 
-    /// One page: on screen and drawing NOCTIS when it is the tab chosen, kept (with its scroll and its open pages) when not.
-    private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
-        let on = tab == which
-        return content()
-            .environment(\.activePage, on)
-            .opacity(on ? 1 : 0)
-            .allowsHitTesting(on)
-            .accessibilityHidden(!on)
-            .zIndex(on ? 1 : 0)
-            .animation(.easeInOut(duration: 0.28), value: on)
-    }
-
     private var nightShowing: Binding<Bool> {
         Binding(get: { sleep.state != .idle }, set: { showing in if !showing { sleep.closeMorning() } })
     }
 
     private func openAlarmEditor(_ alarm: DeviceAlarm?) {
-        guard model.alarms != nil else {
+        guard model.alarms != nil, model.remote?.boardOffline != true, model.reach == .online else {
             choose(.device)
             return
         }
@@ -183,7 +162,7 @@ struct MainView: View {
 
     private func choose(_ next: MainTab) {
         let target = next.tab
-        if target != tab { withAnimation(Pace.page) { tab = target } }
+        tab = target
         if target == .device { noctisPath = next == target ? [] : [next] }
     }
 }

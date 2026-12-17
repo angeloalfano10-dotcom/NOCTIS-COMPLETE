@@ -29,9 +29,9 @@ struct DesignGallery: View {
                 group("NOCTIS") {
                     NightWindow {
                         HStack(spacing: 12) {
-                            DeviceView(mood: .rest, interactive: false, bloom: 0.5).frame(maxWidth: .infinity)
-                            DeviceView(mood: .think, interactive: false, bloom: 0.5, seed: 3).frame(maxWidth: .infinity)
-                            DeviceView(mood: .sleep, interactive: false, bloom: 0.3, seed: 5).frame(maxWidth: .infinity)
+                            DeviceView(mood: .rest, interactive: false).frame(maxWidth: .infinity)
+                            DeviceView(mood: .think, interactive: false, seed: 3).frame(maxWidth: .infinity)
+                            DeviceView(mood: .sleep, interactive: false, seed: 5).frame(maxWidth: .infinity)
                         }
                         .padding(20)
                     }

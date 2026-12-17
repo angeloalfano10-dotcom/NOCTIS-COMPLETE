@@ -122,23 +122,7 @@ struct DeviceCase: View {
             context.fill(Path(roundedRect: below, cornerRadius: glassCorner, style: .continuous),
                          with: .color(Color.white.opacity(0.45)))
             let glass = Path(roundedRect: glassRect, cornerRadius: glassCorner, style: .continuous)
-            context.fill(glass, with: .linearGradient(
-                Gradient(colors: [Color(hex: 0x0F0F10), Color(hex: 0x050505)]),
-                startPoint: CGPoint(x: 0, y: glassRect.minY), endPoint: CGPoint(x: 0, y: glassRect.maxY)))
-            context.drawLayer { layer in
-                layer.clip(to: glass)
-                // A window across the room, softly reflected on the right.
-                let band = CGRect(x: glassRect.minX + glassRect.width * 0.66, y: glassRect.minY, width: glassRect.width * 0.24, height: glassRect.height)
-                layer.fill(Path(band), with: .linearGradient(
-                    Gradient(colors: [Color.white.opacity(0), Color.white.opacity(0.035), Color.white.opacity(0)]),
-                    startPoint: CGPoint(x: band.minX, y: 0), endPoint: CGPoint(x: band.maxX, y: 0)))
-                // The glass sits a little below the rim: a thin shadow along its top.
-                layer.fill(Path(CGRect(x: glassRect.minX, y: glassRect.minY, width: glassRect.width, height: max(1, w * 0.012))),
-                           with: .linearGradient(Gradient(colors: [Color.black.opacity(0.85), .clear]),
-                                                 startPoint: CGPoint(x: 0, y: glassRect.minY),
-                                                 endPoint: CGPoint(x: 0, y: glassRect.minY + max(1, w * 0.012))))
-            }
-            context.stroke(glass, with: .color(Color.white.opacity(0.07)), lineWidth: 0.5)
+            context.fill(glass, with: .color(.black))
         }
         .accessibilityHidden(true)
     }
@@ -153,16 +137,14 @@ struct DeviceView: View {
     var interactive = true
     /// Changes whenever the screen wants the eyes to hop (after linking, say).
     var hopSignal = 0
-    var bloom: Double = 0.5
 
     @State private var controller: EyesController
 
-    init(mood: EyeMood = .rest, wakeUp: Bool = false, interactive: Bool = true, hopSignal: Int = 0, bloom: Double = 0.5, seed: UInt64 = 1) {
+    init(mood: EyeMood = .rest, wakeUp: Bool = false, interactive: Bool = true, hopSignal: Int = 0, seed: UInt64 = 1) {
         self.mood = mood
         self.wakeUp = wakeUp
         self.interactive = interactive
         self.hopSignal = hopSignal
-        self.bloom = bloom
         _controller = State(initialValue: EyesController(mood: mood, seed: seed, wakeUp: wakeUp))
     }
 
@@ -172,7 +154,7 @@ struct DeviceView: View {
             let eyes = CaseShape.eyes(geo.size.width, geo.size.height)
             ZStack {
                 DeviceCase()
-                EyesView(controller: controller, bloom: bloom)
+                EyesView(controller: controller, color: Color(hex: 0xF7F7F5))
                     .frame(width: eyes.width, height: eyes.height)
                     .position(x: eyes.midX, y: eyes.midY)
                 if interactive {

@@ -59,7 +59,7 @@ struct LinkPanel: View {
         VStack(alignment: .leading, spacing: 20) {
             if model.linked && !flow.celebrating {
                 PageHeading("Linked to \(model.boardName).", spec: headingSpec)
-                Text("This phone can change NOCTIS’s settings. You can unlink it any time in the NOCTIS tab.")
+                Text("This phone can change NOCTIS’s settings. You can unlink it any time in Settings.")
                     .noctis(.body, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {

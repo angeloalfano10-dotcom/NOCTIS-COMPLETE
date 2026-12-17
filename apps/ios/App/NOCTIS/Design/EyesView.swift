@@ -5,16 +5,12 @@ import NoctisCore
 /// Everything that moves comes from the controller; with Reduce Motion on the eyes stay still.
 struct EyesView: View {
     let controller: EyesController
-    /// How much soft light the eyes throw around themselves, 0 to 1.
-    var bloom: Double = 0
     var color: Color = .white
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    /// Room around the eyes for their glow, as a share of the frame on each side, so the light fades out instead of stopping
-    /// at a square edge.
-    private var overscan: CGFloat { bloom > 0 ? 0.6 : 0.05 }
+    private let overscan: CGFloat = 0.25
 
     var body: some View {
         GeometryReader { geo in
@@ -27,14 +23,6 @@ struct EyesView: View {
                     let domes = EyesLayout.domes(for: pose, width: Double(inner.width), height: Double(inner.height))
                     for d in domes {
                         let box = CGRect(x: d.x, y: d.y, width: d.width, height: d.height)
-                        if bloom > 0 {
-                            let center = CGPoint(x: box.midX, y: box.midY)
-                            let radius = box.width * 1.5
-                            let halo = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-                            context.fill(halo, with: .radialGradient(
-                                Gradient(colors: [color.opacity(0.22 * bloom), color.opacity(0.06 * bloom), color.opacity(0)]),
-                                center: center, startRadius: box.width * 0.3, endRadius: radius))
-                        }
                         // Soft ovals, as on the device's own screen; a blink squeezes them to a line.
                         context.fill(Path(ellipseIn: box), with: .color(color))
                     }

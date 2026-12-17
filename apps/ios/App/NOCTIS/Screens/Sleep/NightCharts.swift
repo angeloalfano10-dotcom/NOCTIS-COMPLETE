@@ -27,7 +27,7 @@ struct RoomSoundChart: View {
 
     private static func rowName(_ state: RoomSampleState) -> String {
         switch state {
-        case .disturbed: return "Sound"
+        case .disturbed: return "Louder"
         case .quiet: return "Quiet"
         case .missing: return "Missing"
         }
@@ -44,7 +44,7 @@ struct RoomSoundChart: View {
             .foregroundStyle(SleepInk.room(run.state, onNight: onNight))
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         }
-        .chartYScale(domain: ["Sound", "Quiet", "Missing"])
+        .chartYScale(domain: ["Louder", "Quiet", "Missing"])
         .chartXScale(domain: night.start...max(night.end, night.start.addingTimeInterval(60)))
         .chartXAxis {
             AxisMarks(values: .stride(by: .hour)) { _ in

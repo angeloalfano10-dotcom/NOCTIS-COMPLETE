@@ -1,7 +1,6 @@
 import SwiftUI
 import NoctisCore
 
-/// NOCTIS itself: tap it and its eyes hop. Now, Alarms and Software lead the controls; Unlink comes last.
 struct DeviceTab: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -12,59 +11,49 @@ struct DeviceTab: View {
     @Binding var path: [MainTab]
 
     @State private var flow = LinkFlow()
-    @State private var confirmUnlink = false
-    @State private var showSharing = false
-    @State private var promisesOpen = false
+    @Environment(\.noctisActions) private var actions
+    @State private var firstAlarm = false
     @FocusState private var codeFocus: Bool
 
     /// Asking for the code (or just done with it), rather than showing how NOCTIS is.
     private var isLinking: Bool { !model.linked || flow.celebrating }
 
     var body: some View {
-        // NOCTIS's own clock across the sky, NOCTIS looking at you, and one card: how it is, or the code to link it.
         NavigationStack(path: $path) {
-        StagePage(
-            numerals: { Numerals.time($0) },
-            caption: { _ in captionLine },
-            numeralsLabel: { "It is \($0.formatted(date: .omitted, time: .shortened)) on NOCTIS" },
-            mood: stageMood,
-            active: active,
-            embedded: true
-        ) {
-            panel
-        } details: {
-            if isLinking {
-                yours
-            } else {
-                linkedContent
+            StagePage(title: model.boardName, mood: stageMood, active: active) {
+                panel
+            } details: {
+                if model.linked {
+                    AlarmsSection()
+                    NavigationLink(value: MainTab.assistant) {
+                        Label("Voice and personality", systemImage: "waveform").frame(minHeight: 44)
+                    }
+                    if model.hasPendingChanges { PendingNote() }
+                    if model.firmware?.updateReady == true {
+                        Button("Software update available", action: actions.profile).frame(minHeight: 44)
+                    }
+                }
             }
-        }
         .navigationDestination(for: MainTab.self) { page in
             switch page {
-            case .assistant: AssistantTab(pushed: true).clearsTabBar()
-            default: ConnectionsTab(pushed: true).clearsTabBar()
+            case .assistant: AssistantTab(pushed: true)
+            default: ConnectionsTab(pushed: true)
             }
         }
         }
-        .sheet(isPresented: $showSharing) { ShareConsentSheet(mode: .review) }
-        .onChange(of: model.linked) { _, now in if now { NoctisScene.shared.hop() } }
-        .confirmationDialog("Unlink NOCTIS?", isPresented: $confirmUnlink, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) { Task { await model.unlink() } }
-            Button("Cancel", role: .cancel) {}
+        .alert("NOCTIS is linked", isPresented: $firstAlarm) {
+            if model.alarms != nil && model.reach == .online && model.remote?.boardOffline != true {
+                Button("Set my first alarm") { actions.editAlarm(nil) }
+            }
+            Button("Not now", role: .cancel) {}
         } message: {
-            Text("This phone stops changing NOCTIS’s settings. NOCTIS keeps working and keeps what you told it. To have it forget that too, turn off sharing under Privacy. You can link again with a new code.")
+            Text("An alarm is confirmed only after the clock sends it back.")
         }
     }
 
-    // MARK: The card
-
-    private var captionLine: String {
-        // The card below says NOCTIS isn't linked; the line over the clock is the date.
-        guard model.linked else { return Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) }
-        switch model.reach {
-        case .offline: return "NOCTIS can’t be reached"
-        default: return model.boardName == "NOCTIS" ? "On NOCTIS now" : "On \(model.boardName) now"
-        }
+    private var connection: String {
+        if model.remote?.boardOffline == true || model.reach == .offline { return "Offline" }
+        return model.reach == .online ? "Connected" : "Checking connection…"
     }
 
     private var stageMood: StageMood {
@@ -76,135 +65,120 @@ struct DeviceTab: View {
 
     @ViewBuilder private var panel: some View {
         if isLinking {
-            StagePanel(flow.celebrating ? "Linked." : "Link NOCTIS.", soft: flow.celebrating ? "Say hello." : "Enter the code on its screen.") {
+            StagePanel(flow.celebrating ? "Linked." : "Link NOCTIS.", soft: flow.celebrating ? "Say hello." : "Enter the code it reads aloud.") {
                 VStack(alignment: .leading, spacing: 14) {
                     if let note = model.reachNote, !flow.celebrating { Notice(text: note, kind: .info) }
-                    LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) {}
+                    LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) { firstAlarm = true }
                     LinkButton(flow: flow)
                 }
-                .padding(.top, 4)
+                .padding(.horizontal, 16)
             }
         } else {
-            StagePanel(model.reach == .offline ? "NOCTIS is offline." : "NOCTIS is online.", soft: softwareLine) {
-                if let next = sleep.nextAlarm {
-                    PanelRow(label: "Next alarm", value: "\(StageWords.day(of: next.at, from: adjustNow(Date()))) \(next.at.formatted(date: .omitted, time: .shortened))")
+            StagePanel(connection) {
+                if let next = model.nextDisplayedAlarm(at: adjustNow(Date())) {
+                    PanelRow(label: model.reach == .online && model.remote?.boardOffline != true ? "Next alarm" : "Last known alarm",
+                             value: next.at.formatted(date: .abbreviated, time: .shortened))
                 }
-                PanelRow(label: "Assistant", value: assistantLine)
-                StatusLine(onNight: true)
-                    .padding(.vertical, 8)
-                NavigationLink(value: MainTab.assistant) {
-                    Text("How NOCTIS talks")
-                        .font(.system(.body, weight: .semibold))
-                        .foregroundStyle(Brand.ink)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Brand.cream, in: Capsule())
-                        .contentShape(Capsule())
+                if model.reach == .offline || model.remote?.boardOffline == true {
+                    StageButton(title: "Reconnect", busy: model.isRefreshing) { model.refresh(force: true) }
+                } else if model.alarms != nil {
+                    StageButton(title: "Add alarm") { actions.editAlarm(nil) }
+                        .disabled((model.alarms?.count ?? 0) >= DeviceAlarm.limit || model.reach != .online)
                 }
-                .buttonStyle(PressStyle(scale: 0.97))
             }
         }
     }
+}
 
-    private var softwareLine: String? {
-        guard let fw = model.firmware else { return nil }
-        if fw.updateReady { return "New software is ready." }
-        if fw.working { return "Updating its software." }
-        return "Software is up to date."
+struct ClockSettings: View {
+    @Environment(AppModel.self) private var model
+    @Environment(SleepSession.self) private var sleep
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.noctisActions) private var actions
+    @State private var account = false
+    @State private var people = false
+    @State private var place = false
+    @State private var unlink = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    NavigationLink {
+                        device
+                    } label: { Label("Device", systemImage: "deskclock") }
+                    NavigationLink {
+                        ConnectionsTab(pushed: true)
+                            .environment(\.noctisActions, NoctisActions(people: { people = true }, place: { place = true },
+                                tab: { destination in dismiss(); actions.tab(destination) }))
+                            .sheet(isPresented: $people) { PeopleSheet(initial: model.local.contacts) }
+                            .sheet(isPresented: $place) { PlaceSheet() }
+                    } label: { Label("Connections", systemImage: "link") }
+                    NavigationLink {
+                        AssistantTab(pushed: true)
+                    } label: { Label("Assistant", systemImage: "waveform") }
+                }
+                Section {
+                    Button { account = true } label: { Label("Account & Privacy", systemImage: "hand.raised") }
+                    NavigationLink {
+                        support
+                    } label: { Label("About & Support", systemImage: "info.circle") }
+                }
+            }
+            .navigationTitle("Settings")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $account) { ProfileSheet() }
+        }
     }
 
-    // MARK: Linked
-
-    /// Important owner controls are near the top, below the clock’s status.
-    @ViewBuilder private var linkedContent: some View {
-        LabeledSection("Now", detail: "How NOCTIS is right now.") {
-            VStack(spacing: 12) {
-                Tile(padding: 0) {
-                    VStack(spacing: 0) {
-                        RowItem(glyph: .voice, title: "Assistant", detail: assistantLine)
-                        divider
-                        RowItem(glyph: .link, title: "Linked to this phone",
-                                detail: model.link.map { $0.linkedAt.formatted(date: .abbreviated, time: .omitted) } ?? "")
+    private var device: some View {
+        List {
+            Section("Pairing") {
+                if model.linked {
+                    LabeledContent("Linked clock", value: model.boardName)
+                    NavigationLink("Software updates") {
+                        TabPage(title: "Software updates", pushed: true) { software }
                     }
+                } else {
+                    Button("Link my NOCTIS") { dismiss(); actions.tab(.device) }
                 }
-                if model.reach == .offline {
-                    Notice(text: Say.noAnswer, kind: .info)
+                DisclosureGroup("Wi-Fi help") {
+                    Text("Swipe up on the clock face and tap Wi-Fi. Choose a 2.4 GHz network.")
                 }
-                if model.hasPendingChanges { PendingNote() }
-                SmallPill(title: "Check again", busy: model.reach == .checking && model.isRefreshing) { model.refresh(force: true) }
-                    .frame(maxWidth: .infinity)
             }
-        }
-
-        AlarmsSection()
-        software
-
-        LabeledSection("Calendar and email", detail: "What’s first tomorrow, and notes NOCTIS sends for you.") {
-            Tile(padding: 0) {
-                VStack(spacing: 0) {
-                    if nothingConnected {
-                        RowItem(glyph: .calendar, title: "No calendar yet", detail: "Connect it to see what’s first.")
-                        divider
-                    } else {
-                        RowItem(glyph: .calendar, title: "Google Calendar", detail: connLine(model.remote?.calendar))
-                        divider
-                        RowItem(glyph: .mail, title: "Gmail", detail: connLine(model.remote?.gmail))
-                        divider
-                    }
-                    NavigationLink(value: MainTab.connections) {
-                        RowItem(glyph: .link, title: nothingConnected ? "Connect" : "Calendar, email and weather",
-                                detail: connectionsLine) { Chevron() }
-                    }
-                    .buttonStyle(RowPressStyle())
+            Section("Alarm defaults") {
+                Text("New alarms start at 7:00 on weekdays with Chimes and a 10-minute sunrise. Adjust the wake window, sound and screen in each alarm.")
+            }
+            if model.linked {
+                Section {
+                    Button("Unlink NOCTIS", role: .destructive) { unlink = true }.disabled(model.isUnlinking)
                 }
             }
         }
+        .navigationTitle("Device")
+        .confirmationDialog("Unlink NOCTIS?", isPresented: $unlink, titleVisibility: .visible) {
+            Button("Unlink", role: .destructive) { Task { await model.unlink() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Your clock keeps its settings and alarms. You’ll need a new code to link again.") }
+    }
 
-        voice
-
-        LabeledSection("Privacy", detail: "What NOCTIS keeps, who receives it, and how to stop it.") {
-            VStack(spacing: 12) {
-                Tile(padding: 0) {
-                    VStack(spacing: 0) {
-                        PrivacyNoticeRow()
-                        divider
-                        Button { showSharing = true } label: {
-                            RowItem(glyph: .lock, title: "Sharing", detail: model.sharingAllowed ? "On" : "Off") { Chevron() }
-                        }
-                        .buttonStyle(RowPressStyle())
-                    }
-                }
-                Tile(padding: 0) {
-                    DropdownRow(glyph: .shield, title: "What NOCTIS promises", open: $promisesOpen) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(Self.promises.enumerated()), id: \.offset) { _, promise in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(promise.title).noctis(.label)
-                                    Text(promise.detail).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Metric.rowPadding)
-                    }
-                }
+    private var support: some View {
+        List {
+            Section("offhours") {
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                SwiftUI.Link("Contact support", destination: Legal.contact)
+                SwiftUI.Link("Privacy policy", destination: Legal.privacy)
+            }
+            Section("Diagnostics") {
+                LabeledContent("Software", value: model.firmware?.version ?? "Unknown")
+                if let date = model.alarmsConfirmedAt { LabeledContent("Last alarm check", value: date.formatted()) }
+                if let rev = model.remote?.revision { LabeledContent("Alarm revision", value: String(describing: rev)) }
+                if let note = model.reachNote { Text(note) }
+                if model.linked { Button("Check connection") { model.refresh(force: true) } }
             }
         }
-
-        LabeledSection("About", detail: "Things you do on NOCTIS itself.") {
-            Tile(padding: 0) {
-                VStack(spacing: 0) {
-                    RowItem(glyph: .sun, title: "Screen glow", detail: "Its screen can brighten slowly before an alarm. Choose how long in each alarm.")
-                    divider
-                    RowItem(glyph: .wifi, title: "Wi-Fi", detail: "Swipe up on its face, then tap Wi-Fi. 2.4 GHz networks only.")
-                }
-            }
-        }
-
-        LabeledSection("Unlink", detail: "This phone stops changing NOCTIS. NOCTIS keeps working.") {
-            PillButton(title: "Unlink NOCTIS", kind: .destructive, busy: model.isUnlinking) { confirmUnlink = true }
-        }
-        .padding(.top, 12)
+        .navigationTitle("About & Support")
     }
 
     private var divider: some View { Hairline().padding(.leading, Metric.rowInset) }
@@ -303,74 +277,4 @@ struct DeviceTab: View {
         .accessibilityIdentifier("refreshSoftwareStatus")
     }
 
-    private var nothingConnected: Bool {
-        model.remote?.calendar.linked != true && model.remote?.gmail.linked != true
-    }
-
-    // MARK: Voice, and the two pages inside this tab
-
-    private var voice: some View {
-        LabeledSection("Voice", detail: "How NOCTIS talks to you, and how to start a conversation.") {
-            Tile(padding: 0) {
-                VStack(spacing: 0) {
-                    NavigationLink(value: MainTab.assistant) {
-                        RowItem(glyph: .voice, title: "How it talks", detail: talkLine) { Chevron() }
-                    }
-                    .buttonStyle(RowPressStyle())
-                    divider
-                    RowItem(glyph: .quote, title: "Talk to it", detail: "Hold its face, then ask.")
-                }
-            }
-        }
-    }
-
-    /// While linking: the two pages, so the owner can set NOCTIS up before the code arrives.
-    private var yours: some View {
-        LabeledSection("Make it yours") {
-            Tile(padding: 0) {
-                VStack(spacing: 0) {
-                    NavigationLink(value: MainTab.assistant) {
-                        RowItem(glyph: .voice, title: "How it talks", detail: talkLine) { Chevron() }
-                    }
-                    .buttonStyle(RowPressStyle())
-                    divider
-                    NavigationLink(value: MainTab.connections) {
-                        RowItem(glyph: .calendar, title: "Calendar, email and weather", detail: connectionsLine) { Chevron() }
-                    }
-                    .buttonStyle(RowPressStyle())
-                }
-            }
-        }
-    }
-
-    private var talkLine: String {
-        let ai = model.local.ai
-        return "\(ai.personality.rawValue), \(VoicePicker.gender(ai.voice).lowercased()) voice"
-    }
-
-    private var connectionsLine: String {
-        var parts: [String] = []
-        if model.remote?.calendar.linked == true { parts.append("Calendar") }
-        if model.remote?.gmail.linked == true { parts.append("Gmail") }
-        if let place = model.local.place { parts.append(place.name) }
-        return parts.isEmpty ? "Nothing connected yet" : parts.joined(separator: ", ")
-    }
-
-    private var assistantLine: String {
-        guard let remote = model.remote else { return "Unknown" }
-        return remote.assistant ? "Ready to talk" : "Resting. It wakes when NOCTIS is online."
-    }
-
-    private func connLine(_ conn: Conn?) -> String {
-        guard let conn else { return "Unknown" }
-        return conn.linked ? (conn.account.isEmpty ? "Connected" : conn.account) : "Not connected"
-    }
-
-    private static let promises: [(title: String, detail: String)] = [
-        ("Your phone stays quiet", "NOCTIS measures room sound during a tracked night. Only numbers leave the device for your sleep report."),
-        ("Shared only when you agree", "What you set up here goes to NOCTIS’s online services after you say yes. You can take that back in your profile."),
-        ("Nothing to scroll", "No feeds, no social apps and no notifications."),
-        ("Estimates, labelled", "Room-sound reports show observed quiet time, bursts and missing gaps, never sleep stages or medical claims."),
-        ("Not a medical device", "NOCTIS doesn’t diagnose or treat any sleep condition."),
-    ]
 }

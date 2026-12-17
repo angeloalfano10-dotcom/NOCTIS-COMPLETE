@@ -17,11 +17,11 @@ struct AlarmsSection: View {
         var id: String { alarm.id }
     }
 
-    private var list: [DeviceAlarm] { draft ?? model.alarms ?? [] }
+    private var list: [DeviceAlarm] { draft ?? model.displayedAlarms ?? [] }
 
     var body: some View {
         LabeledSection("Alarms", trailing: confirmedBadge, detail: "Set on NOCTIS. Rings even if your phone is off.") {
-            if model.alarms == nil {
+            if model.displayedAlarms == nil {
                 Tile(padding: 0) {
                     if model.remote?.boardOffline == true {
                         RowItem(glyph: .moon, title: "Alarms aren’t loaded", detail: Say.noAnswer)
@@ -52,15 +52,8 @@ struct AlarmsSection: View {
                             }
                         }
                     }
-                    if list.count < DeviceAlarm.limit {
-                        SmallPill(title: list.isEmpty ? "Add an alarm" : "Add another") {
-                            var alarm = DeviceAlarm()
-                            alarm.tone = 0
-                            alarm.sunrise = 10
-                            editing = Editing(alarm: alarm, isNew: true)
-                        }
-                    } else {
-                        Footnote("All \(DeviceAlarm.limit) alarm slots on NOCTIS are used. Edit or delete one to add another.")
+                    if list.count >= DeviceAlarm.limit {
+                        Footnote("All alarm slots are in use. Edit or delete one to add another.")
                     }
                     if model.isSavingAlarms {
                         HStack(spacing: 10) {
@@ -68,15 +61,10 @@ struct AlarmsSection: View {
                             Text("Saving on NOCTIS").noctis(.small, .secondary)
                         }
                         .accessibilityElement(children: .combine)
-                    } else {
-                        SmallPill(title: "Refresh alarms") {
-                            inlineFeedback = nil
-                            model.refresh(force: true)
-                        }
                     }
                     Footnote("Times follow the clock on NOCTIS.")
                 }
-                .disabled(model.isSavingAlarms)
+                .disabled(model.isSavingAlarms || model.reach != .online || model.remote?.boardOffline == true || model.alarms == nil)
                 .animation(Pace.page, value: list)
             }
         }
@@ -98,10 +86,7 @@ struct AlarmsSection: View {
     private var confirmedBadge: String? {
         guard let confirmedAt = model.alarmsConfirmedAt else { return nil }
         let time = confirmedAt.formatted(date: .omitted, time: .shortened)
-        if let rev = model.remote?.revision {
-            return "Rev \(rev) · \(time)"
-        }
-        return "Confirmed \(time)"
+        return "Last checked \(time)"
     }
 
     private func binding(for alarm: DeviceAlarm) -> Binding<Bool> {

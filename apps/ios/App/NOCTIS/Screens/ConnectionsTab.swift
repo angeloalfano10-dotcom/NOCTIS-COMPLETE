@@ -5,6 +5,7 @@ import NoctisCore
 /// for tomorrow's forecast.
 struct ConnectionsTab: View {
     @Environment(AppModel.self) private var model
+    @Environment(SleepSession.self) private var sleep
     @Environment(\.noctisActions) private var actions
     /// Opened from the NOCTIS tab.
     var pushed = false
@@ -27,6 +28,7 @@ struct ConnectionsTab: View {
                     }
                 }
             }
+            LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: sleep.book.latest) }
             LabeledSection("Weather") { weather }
         }
     }

@@ -11,14 +11,18 @@ struct WeeklyReviewCard: View {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 WeekChart(days: review.days)
-                facts
-                Hairline()
-                comparisonRow
-                Hairline()
-                suggestionRow
-                Text("By local end date. A session needs 30 minutes of readings and 80% coverage to count. If several qualify, the one with the most measured time counts.")
-                    .noctis(.footnote, .tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("Weekly details") {
+                    VStack(alignment: .leading, spacing: 14) {
+                        facts
+                        Hairline()
+                        comparisonRow
+                        Hairline()
+                        suggestionRow
+                        Text("By local end date. A session needs 30 minutes of readings and 80% coverage to count. If several qualify, the one with the most measured time counts.")
+                            .noctis(.footnote, .tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }.padding(.top, 12)
+                }.frame(minHeight: 44)
             }
         }
     }

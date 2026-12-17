@@ -25,7 +25,7 @@ enum WidgetPublisher {
             bedside: model.remote?.bedside == true,
             isTracking: sleep.isTracking || model.remote?.tracking == true,
             trackingStarted: sleep.started ?? model.remote?.night,
-            alarms: model.alarms,
+            alarms: model.displayedAlarms,
             latestNight: sleep.book.latest,
             weather: model.current,
             firstEvent: { t in
@@ -35,15 +35,15 @@ enum WidgetPublisher {
             time: { $0.formatted(date: .omitted, time: .shortened) },
             clock: { Numerals.time($0) })
         let moments = WidgetPlanner.moments(from: now, inputs: inputs)
-        let alarmAt = model.alarms.flatMap { DeviceAlarm.nextRing($0, after: now)?.at }
+        let alarmAt = model.displayedAlarms.flatMap { DeviceAlarm.nextRing($0, after: now)?.at }
         let place = model.local.place
 
         var night: WidgetNight?
-        if let last = sleep.book.latest {
+        if let last = sleep.book.latest, last.hasObservedData {
             let review = WeeklySleepReview.build(from: sleep.book.nights, endingOn: now)
-            night = WidgetNight(start: last.fellAsleep ?? last.start, end: last.wokeUp ?? last.end, rest: SleepTab.rest(last),
+            night = WidgetNight(start: last.start, end: last.end, rest: last.observedQuietTime,
                                 weekAverage: review.averageEstimatedDuration,
-                                levels: WidgetNight.bars(last.stages.map { Double($0.depth) / 3 }, count: 48))
+                                levels: [])
         }
 
         let board = WidgetBoard(

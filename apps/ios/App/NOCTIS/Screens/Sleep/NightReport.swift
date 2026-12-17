@@ -43,28 +43,7 @@ struct NightReport: View {
     }
 
     private var sounds: some View {
-        let heard = SleepSound.allCases.map { ($0, night.minutes(of: $0)) }.filter { $0.1 > 0 }
-        return Tile(padding: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                RoomActivity(night: night).padding(18)
-                if !heard.isEmpty {
-                    Hairline().padding(.leading, Metric.rowPadding)
-                    Text("Legacy sound labels")
-                        .noctis(.footnote, .secondary)
-                        .padding(.horizontal, Metric.rowPadding)
-                        .padding(.top, 12)
-                        .padding(.bottom, 4)
-                    ForEach(Array(heard.enumerated()), id: \.offset) { index, item in
-                        if index > 0 { Hairline().padding(.leading, Metric.rowPadding) }
-                        Text(Self.sentence(item.0, minutes: item.1))
-                            .noctis(.label)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .padding(.horizontal, Metric.rowPadding)
-                    }
-                }
-            }
-        }
+        Tile { RoomActivity(night: night) }
     }
 
     /// Legacy formatted tag description so older imported reports remain readable.

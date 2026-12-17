@@ -144,7 +144,6 @@ extension EnvironmentValues {
 
 /// The mockup's glass, drawn rather than left to the system: the sky blurred behind, then a deep navy wash (or, under a
 /// bright sky, a milky white one), a fine bright edge, a highlight along the top and a soft shadow under it. The system's
-/// Liquid Glass came out as solid black over the sky on a phone, so it isn't used here.
 struct StageGlass<S: InsettableShape>: ViewModifier {
     enum Kind {
         /// The card, the weather pill and the tab bar.
@@ -158,44 +157,12 @@ struct StageGlass<S: InsettableShape>: ViewModifier {
     @Environment(\.stageInk) private var ink
 
     func body(content: Content) -> some View {
-        let l = ink.light
-        content
-            .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                        .environment(\.colorScheme, l > 0.5 ? .light : .dark)
-                    switch kind {
-                    case .tinted:
-                        shape.fill(LinearGradient(colors: [Color(red: 10 / 255, green: 12 / 255, blue: 30 / 255).opacity(0.62),
-                                                           Color(red: 10 / 255, green: 12 / 255, blue: 30 / 255).opacity(0.48)],
-                                                  startPoint: .top, endPoint: .bottom))
-                            .opacity(1 - l)
-                        shape.fill(LinearGradient(colors: [.white.opacity(0.82), .white.opacity(0.62)], startPoint: .top, endPoint: .bottom))
-                            .opacity(l)
-                    case .clear:
-                        shape.fill(LinearGradient(colors: [.white.opacity(0.17), .white.opacity(0.07)], startPoint: .top, endPoint: .bottom))
-                            .opacity(1 - l)
-                        shape.fill(LinearGradient(colors: [.white.opacity(0.72), .white.opacity(0.42)], startPoint: .top, endPoint: .bottom))
-                            .opacity(l)
-                    }
-                }
-                .shadow(color: l > 0.5 ? Color(red: 20 / 255, green: 60 / 255, blue: 120 / 255).opacity(0.18 * l)
-                                       : Color(red: 0, green: 0, blue: 10 / 255).opacity(0.28),
-                        radius: kind == .tinted ? 20 : 15, y: kind == .tinted ? 14 : 10)
-            }
-            .overlay {
-                ZStack {
-                    // The fine edge all round.
-                    shape.strokeBorder(Color.white.opacity((kind == .tinted ? 0.24 : 0.22) + ((kind == .tinted ? 0.85 : 0.8) - 0.24) * l),
-                                       lineWidth: 1)
-                    // The highlight along the top, where the light catches the glass.
-                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.45 + 0.55 * l), location: 0),
-                                                              .init(color: .white.opacity(0), location: 0.12)],
-                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                        .padding(0.5)
-                }
-                .allowsHitTesting(false)
-            }
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+        }
     }
 }
 
@@ -238,8 +205,8 @@ struct StagePanel<Content: View>: View {
     static var radius: CGFloat { 32 }
 
     private var headline: some View {
-        (Text(strong).font(.system(size: 18, weight: .heavy)).foregroundStyle(ink.fg)
-            + Text(soft.map { " " + $0 } ?? "").font(.system(size: 18, weight: .bold)).foregroundStyle(ink.soft))
+        (Text(strong).font(.headline).foregroundStyle(ink.fg)
+            + Text(soft.map { " " + $0 } ?? "").font(.subheadline).foregroundStyle(ink.soft))
             .kerning(-0.54)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
@@ -287,20 +254,21 @@ struct StageButton: View {
         Button(action: action) {
             ZStack {
                 Text(title)
-                    .font(.system(size: 17, weight: .heavy))
+                    .font(.headline)
                     .kerning(-0.34)
-                    .foregroundStyle(ink.buttonText)
+                    .foregroundStyle(Brand.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 46, color: ink.buttonText) }
+                if busy { EyesLoader(width: 46, color: Brand.ink) }
             }
             .padding(.horizontal, 20)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(ink.button, in: Capsule())
+
             .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle(scale: 0.97))
+        .modifier(PrimaryGlass())
+        .disabled(busy)
         .padding(.horizontal, 12)
         .padding(.top, 2)
         .accessibilityLabel(title)
@@ -356,85 +324,6 @@ struct WeatherPill: View {
 }
 
 /// The way to the profile: NOCTIS's two eyes in a round clear-glass button, 44 points across.
-struct ProfileEyesButton: View {
-    @Environment(\.stageInk) private var ink
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            let eye = ink.isLight ? ink.fg : Color(hex: 0xF6EEE6)
-            HStack(spacing: 6) {
-                Capsule().fill(eye).frame(width: 6, height: 13)
-                Capsule().fill(eye).frame(width: 6, height: 13)
-            }
-            .frame(width: 44, height: 44)
-            .stageGlass(Circle(), .clear)
-            .contentShape(Circle())
-        }
-        .buttonStyle(PressStyle(scale: 0.92))
-        .accessibilityLabel("Profile")
-        .accessibilityHint("Your account and the app’s settings")
-    }
-}
-
-// MARK: - The tab bar
-
-/// Tonight, Sleep, NOCTIS: three words in one glass capsule, 300 by 62 points. The page you're on sits in a lighter pill,
-/// 92 by 50, that slides between them.
-struct BrandTabBar: View {
-    @Binding var selection: MainTab
-    @Environment(\.stageInk) private var ink
-    @Namespace private var pill
-
-    private let tabs: [(MainTab, String, String)] = [
-        (.tonight, "Tonight", "tab.tonight"), (.sleep, "Sleep", "tab.sleep"), (.device, "NOCTIS", "tab.device"),
-    ]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(tabs, id: \.0) { item in
-                let (tab, title, id) = item
-                let on = selection == tab
-                Button {
-                    guard selection != tab else { return }
-                    Haptics.selection()
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { selection = tab }
-                } label: {
-                    Text(title)
-                        .font(.system(size: 15, weight: on ? .semibold : .bold))
-                        .kerning(-0.15)
-                        .foregroundStyle(on ? (ink.isLight ? ink.fg : .white) : (ink.isLight ? ink.soft : Color(red: 242 / 255, green: 239 / 255, blue: 233 / 255).opacity(0.58)))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .frame(width: 100, height: 62)
-                        .background {
-                            if on {
-                                Capsule()
-                                    .fill(Color.white.opacity(ink.isLight ? 0.9 : 0.16))
-                                    .overlay {
-                                        Capsule().strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(ink.isLight ? 0 : 0.35), location: 0),
-                                                                                      .init(color: .white.opacity(0), location: 0.15)],
-                                                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                                    }
-                                    .shadow(color: .black.opacity(ink.isLight ? 0.08 : 0), radius: 4, y: 2)
-                                    .frame(width: 92, height: 50)
-                                    .matchedGeometryEffect(id: "pill", in: pill)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(id)
-                .accessibilityLabel(title)
-                .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
-            }
-        }
-        .frame(width: 300, height: 62)
-        .stageGlass(Capsule())
-    }
-}
-
-/// The small print at the very end of a page: the company that makes NOCTIS, in its own wordmark.
 struct MadeByOffhours: View {
     var body: some View {
         HStack(spacing: 6) {
@@ -450,5 +339,15 @@ struct MadeByOffhours: View {
         .padding(.top, 8)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("NOCTIS by offhours")
+    }
+}
+
+private struct PrimaryGlass: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).tint(Brand.dawn)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Brand.dawn)
+        }
     }
 }

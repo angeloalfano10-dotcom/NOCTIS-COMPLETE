@@ -8,6 +8,9 @@ struct WelcomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
 
+    @Environment(\.preview) private var preview
+    @Environment(\.dismiss) private var dismiss
+    var signingIn = false
     private enum Provider { case google, apple }
 
     @State private var showEmail = LaunchState.current.showsEmail
@@ -25,9 +28,8 @@ struct WelcomeView: View {
                             .padding(.top, 12)
                             .opacity(arrived ? 1 : 0)
                         Spacer(minLength: 12)
-                        DeviceView(wakeUp: true, bloom: 0.6)
+                        DeviceView(wakeUp: true)
                             .frame(width: deviceWidth(in: geo.size))
-                            .background { LampGlow().scaleEffect(1.6) }
                             .frame(maxWidth: .infinity)
                             .scaleEffect(arrived || reduceMotion ? 1 : 0.9)
                             .offset(y: arrived || reduceMotion ? 0 : 24)
@@ -46,6 +48,7 @@ struct WelcomeView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .onChange(of: model.person != nil) { _, signed in if signed && signingIn { dismiss() } }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showEmail) { EmailSheet().toasts() }
         .onAppear {
@@ -66,12 +69,12 @@ struct WelcomeView: View {
                     Text(Words.nowLine(at: adjustNow(timeline.date))).noctis(.small, .nightSecondary, tabular: true)
                 }
             }
-            Text("Own your off hours.")
+            Text(signingIn ? "Sign in" : "Own your off hours.")
                 .noctis(.display, .night)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .secretDemoUnlock()
-            Text("Set up NOCTIS, choose how it talks to you, connect your calendar, and see how you really sleep.")
+            Text(signingIn ? "Your clock stays linked to this phone." : "Set your alarm on the clock and put your phone away.")
                 .noctis(.body, .nightSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -80,6 +83,11 @@ struct WelcomeView: View {
     private var actions: some View {
         VStack(spacing: 10) {
             if let notice { Notice(text: notice.text, kind: notice.kind).padding(.bottom, 2) }
+            if !signingIn {
+                StageButton(title: model.local.onboarded ? "Continue" : "Link my NOCTIS") { model.continueAsGuest() }
+                Button("Explore without a device") { preview.start() }
+                    .frame(minHeight: 44).accessibilityHint("Uses sample data only")
+            } else {
             // Apple's own button and Google's button as its branding guidelines draw it: not redrawn by us.
             if model.appleSignInEnabled {
                 AppleSignInButton(busy: busy == .apple) { start(.apple) }
@@ -92,13 +100,9 @@ struct WelcomeView: View {
                 showEmail = true
             }
             .disabled(busy != nil)
-            HStack(spacing: 4) {
-                PillButton(title: "Use without an account", kind: .quiet, fills: false) { model.continueAsGuest() }
-                    .disabled(busy != nil)
-                Text("·").noctis(.small, .secondary).accessibilityHidden(true)
-                PillButton(title: "Privacy", kind: .quiet, fills: false) { openURL(Legal.privacy) }
+            Button("Cancel") { dismiss() }.frame(minHeight: 44)
             }
-            .frame(maxWidth: .infinity)
+            SwiftUI.Link("Privacy", destination: Legal.privacy).font(.footnote).frame(minHeight: 44)
         }
         .padding(.horizontal, Metric.margin)
         .padding(.top, 12)
@@ -125,24 +129,6 @@ struct WelcomeView: View {
                 notice = (AccountError.failed("").message, .error)
             }
         }
-    }
-}
-
-/// The warm light a bedside lamp throws behind NOCTIS, breathing slowly, the way a room's light does at night.
-private struct LampGlow: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var breathe = false
-
-    var body: some View {
-        RadialGradient(colors: [Ink.lamp.opacity(breathe ? 0.22 : 0.13), Ink.lamp.opacity(0)], center: .center,
-                       startRadius: 0, endRadius: 200)
-            .blur(radius: 8)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(Pace.ambient(4.5)) { breathe = true }
-            }
     }
 }
 

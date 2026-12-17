@@ -34,11 +34,14 @@ private struct NightView: View {
             // The sky and its dimming reach every edge, under the clock and the home bar too.
             NightSky(strength: 1.2).ignoresSafeArea()
             Color.black.opacity(0.35).ignoresSafeArea()
+            GeometryReader { geometry in
+                ScrollView {
             VStack(spacing: 0) {
+                SampleBanner()
                 listeningPill.padding(.top, 12)
                 Spacer(minLength: 12)
                 clock
-                DeviceView(mood: .sleep, bloom: 0.25)
+                DeviceView(mood: .sleep5)
                     .frame(width: 150)
                     .padding(.top, 28)
                 if let error = sleep.syncError {
@@ -55,7 +58,7 @@ private struct NightView: View {
                     if sleep.syncing {
                         ProgressView("Bringing your night home").tint(Ink.lamp)
                     } else {
-                        HoldButton(title: sleep.syncError == nil ? "I’m up · Tap or hold" : "Retry · Tap or hold",
+                        HoldButton(title: sleep.syncError == nil ? "I’m up" : "Retry report",
                                    done: sleep.syncError == nil ? "I’m up" : "Retry report",
                                    retry: sleep.syncError != nil) { sleep.wakeUp() }
                     }
@@ -67,6 +70,9 @@ private struct NightView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 40)
                     .padding(.bottom, 8)
+            }
+            .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                }.scrollBounceBehavior(.basedOnSize)
             }
             .opacity(awake ? 1 : 0.18)
             .animation(awake ? Pace.page : Pace.sunrise, value: awake)
@@ -113,7 +119,8 @@ private struct NightView: View {
             let now = adjustNow(timeline.date)
             VStack(spacing: 4) {
                 Text(Numerals.time(now))
-                    .font(.sora(96, .thin, relativeTo: .largeTitle))
+                    .font(.sora(92, .light, relativeTo: .largeTitle))
+                    .lineLimit(1).minimumScaleFactor(0.35)
                     .monospacedDigit()
                     .foregroundStyle(Color.white.opacity(0.92))
                     .contentTransition(.numericText())
@@ -130,7 +137,7 @@ private struct NightView: View {
         if let next = sleep.nextAlarm {
             let at = next.at.formatted(date: .omitted, time: .shortened)
             let line = next.alarm.window > 0
-                ? "NOCTIS may wake you between \(next.at.addingTimeInterval(-Double(next.alarm.window) * 60).formatted(date: .omitted, time: .shortened)) and \(at)."
+                ? "Room sound may trigger the alarm between \(next.at.addingTimeInterval(-Double(next.alarm.window) * 60).formatted(date: .omitted, time: .shortened)) and \(at)."
                 : "NOCTIS rings at \(at)."
             Label {
                 Text(line).noctis(.small, .night).fixedSize(horizontal: false, vertical: true)
@@ -274,7 +281,7 @@ private struct MorningView: View {
         ZStack(alignment: .bottomLeading) {
             DawnSky()
             VStack(alignment: .leading, spacing: 12) {
-                DeviceView(mood: .rest, hopSignal: hop, bloom: 0.6)
+                DeviceView(mood: .rest, hopSignal: hop)
                     .frame(width: 120)
                     .frame(maxWidth: .infinity)
                 Text(greeting).noctis(.hero, .night).accessibilityAddTraits(.isHeader)

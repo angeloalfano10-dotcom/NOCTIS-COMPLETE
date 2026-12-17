@@ -9,6 +9,7 @@ struct ProfileSheet: View {
     @Environment(\.preview) private var preview
     @Environment(SleepSession.self) private var sleep
 
+    @State private var signIn = false
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
     @State private var confirmErase = false
@@ -22,13 +23,14 @@ struct ProfileSheet: View {
     private var person: Person? { model.person }
 
     var body: some View {
-        SheetPage(title: "Profile", onClose: { dismiss() }) {
+        SheetPage(title: "Account & Privacy", onClose: { dismiss() }) {
             Tile { header }
             LabeledSection("Account") { account }
             LabeledSection("Privacy") { privacy }
             LabeledSection("About") { about }
             footer
         }
+        .sheet(isPresented: $signIn) { WelcomeView(signingIn: true) }
         .task { await model.reloadPerson() }
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
@@ -127,7 +129,7 @@ struct ProfileSheet: View {
                         tapRow(.trash, "Delete account and data", detail: "Removes your account and everything here, and asks NOCTIS to forget you.",
                                tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }
                     } else {
-                        tapRow(.person, "Sign in", detail: "With Google or email. Optional.") { Task { await model.signOut() } }
+                        tapRow(.person, "Sign in", detail: "With Google or email. Optional.") { signIn = true }
                         divider
                         tapRow(.trash, "Clear data on this phone", detail: "Removes everything here, and asks NOCTIS to forget you.",
                                tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }

@@ -41,6 +41,12 @@ struct StageEntry: TimelineEntry {
     /// The words for this moment: the app's own, or plain ones from the last confirmed alarm when the app has not written
     /// any for this time.
     var moment: WidgetMoment {
+        if !sample && !snapshot.linked { return Self.fallback(snapshot: snapshot, at: date) }
+        if !sample && (snapshot.offlineAtLastCheck || snapshot.confirmedAt.map({ date.timeIntervalSince($0) > 1800 }) == true) {
+            return WidgetMoment(at: date, numerals: alarmAt.map { WidgetText.clock($0) } ?? "–",
+                                caption: "Last checked", strong: "Check clock", button: "Refresh",
+                                action: .refresh, mood: .open, countsDown: alarmAt != nil)
+        }
         if let found = board?.moment(at: date) { return found }
         return Self.fallback(snapshot: snapshot, at: date)
     }
@@ -338,12 +344,12 @@ struct WidgetNumerals: View {
             .font(.custom("Sora-Thin", fixedSize: size))
             .kerning(tracking * size)
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(0.62)
         switch anchor {
         case .centre:
             line.frame(width: width).offset(y: top + 0.852 * size - ascender)
         case .left(let x):
-            line.offset(x: x, y: top + 0.852 * size - ascender)
+            line.frame(width: width - x - 10, alignment: .leading).offset(x: x, y: top + 0.852 * size - ascender)
         }
     }
 }
@@ -373,28 +379,21 @@ struct NoctisPicture: View {
         }
     }
 
-    /// The mockup's renders of NOCTIS, as they were placed on the page (top 199.95, 402.48 by 382.64), with the sill's
-    /// own stone repeated out to the widget's edges.
     private var bundled: some View {
-        let name = mood == .closed ? "night-closed" : (look.isDay ? "day-open" : "night-open")
-        let k = window.k, o = window.origin
-        return ZStack(alignment: .topLeading) {
-            if let sill = UIImage(named: "noctis-\(name)-sill.png") {
-                Image(uiImage: sill).resizable(resizingMode: .tile)
-                    .frame(width: window.size.width, height: 130 * k)
-                    .offset(y: o.y + 452.6 * k)
-                    .scaleEffect(x: 1, y: 1)
-            }
-            if let picture = UIImage(named: "noctis-\(name).png") {
-                accented(Image(uiImage: picture).resizable())
-                    .frame(width: 402.48 * k, height: 382.64 * k)
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0.02), .init(color: .black, location: 0.16),
-                                                 .init(color: .black, location: 0.84), .init(color: .clear, location: 0.98)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .offset(x: o.x - 0.24 * k, y: o.y + 199.95 * k)
+        let k = window.k
+        let anchor = window.layout.window
+        return ZStack {
+            RoundedRectangle(cornerRadius: 18 * k).fill(WidgetInk.cream)
+            RoundedRectangle(cornerRadius: 12 * k).fill(.black).padding(10 * k)
+            HStack(spacing: 18 * k) {
+                ForEach(0..<2, id: \.self) { _ in
+                    Capsule().fill(Color(white: 0.97))
+                        .frame(width: 26 * k, height: (mood == .closed ? 5 : 32) * k)
+                }
             }
         }
-        .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
+        .frame(width: 195 * k, height: 208 * k)
+        .position(x: anchor.anchorX, y: anchor.anchorY - 112 * k)
     }
 }
 
@@ -423,9 +422,7 @@ struct StageCanvas<Numbers: View, Words: View>: View {
                 numbers().foregroundStyle(.white).widgetAccentable()
             }
             NoctisPicture(window: window, mood: mood, look: look)
-                .opacity(full ? 1 : 0.75)
                 .allowsHitTesting(false)
-            if full { WidgetSkyFront(look: look, date: entry.date, window: window) }
             words()
         }
         .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
@@ -534,7 +531,7 @@ struct TonightWidgetView: View {
     private var m: WidgetMoment { entry.moment }
 
     /// The big numbers: the next alarm, or with none the clock at this entry (the widget redraws each minute then).
-    private var numerals: String { m.countsDown ? m.numerals : (m.mood == .closed ? m.numerals : WidgetText.clock(entry.date)) }
+    private var numerals: String { m.countsDown ? m.numerals : (m.action == .device ? "Link" : m.numerals) }
 
     /// "in 8 h 15 min", for this entry's minute.
     private var countdown: String? {
@@ -550,7 +547,7 @@ struct TonightWidgetView: View {
 
     private var small: some View {
         StageCanvas(entry: entry, layout: .small, mood: m.mood) {
-            WidgetNumerals(text: numerals, size: 60, top: 26, anchor: .left(11), width: 170)
+            WidgetNumerals(text: numerals, size: 41, top: 32, anchor: .left(11), width: 170)
         } words: {
             ZStack(alignment: .topLeading) {
                 Caption(text: dayWord, closed: m.mood == .closed, dark: dark)
@@ -559,17 +556,17 @@ struct TonightWidgetView: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .lineSpacing(0)
                     .foregroundStyle(dark ? Color(red: 20 / 255, green: 18 / 255, blue: 16 / 255).opacity(0.78) : .white.opacity(0.92))
-                    .frame(width: 66, alignment: .leading)
+                    .frame(width: 63, alignment: .leading)
                     .lineLimit(3)
                     .offset(x: 14, y: 88)
             }
         }
-        .widgetURL(m.countsDown ? WidgetLink.wakeTime.url : m.action.url)
+        .widgetURL(m.countsDown && m.action != .refresh ? WidgetLink.wakeTime.url : m.action.url)
     }
 
     private var medium: some View {
         StageCanvas(entry: entry, layout: .medium, mood: m.mood) {
-            WidgetNumerals(text: numerals, size: 62, top: 22, anchor: .left(186), tracking: -0.06, width: 364)
+            WidgetNumerals(text: numerals, size: 43, top: 32, anchor: .left(186), tracking: -0.06, width: 364)
         } words: {
             ZStack(alignment: .topLeading) {
                 Caption(text: m.caption, closed: m.mood == .closed)
@@ -595,7 +592,7 @@ struct TonightWidgetView: View {
 
     private var large: some View {
         StageCanvas(entry: entry, layout: .large, mood: m.mood) {
-            WidgetNumerals(text: numerals, size: 132, top: 54, width: 364)
+            WidgetNumerals(text: numerals, size: 44, top: 54, width: 364)
         } words: {
             ZStack(alignment: .topLeading) {
                 HStack {
@@ -615,7 +612,7 @@ struct TonightWidgetView: View {
                     .foregroundStyle(.white.opacity(0.85 * 0.88))
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(width: 364)
-                    .offset(y: 40)
+                    .offset(y: 36)
                 panel
                     .frame(width: 364 - 20, height: 150)
                     .offset(x: 10, y: 382 - 10 - 150)
@@ -648,10 +645,6 @@ struct TonightWidgetView: View {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 LinkButton(title: m.button, link: m.action)
-                if m.countsDown {
-                    Spacer(minLength: 12)
-                    LinkButton(title: "Change", link: .wakeTime, cream: false).frame(width: 112)
-                }
             }
             .padding(.bottom, -2)
         }
@@ -776,26 +769,25 @@ struct LastNightWidgetView: View {
         let rest = night.map { WidgetText.duration($0.rest) } ?? "–"
         if family == .systemMedium {
             StageCanvas(entry: entry, layout: .medium, mood: mood) {
-                WidgetNumerals(text: rest, size: 62, top: 22, anchor: .left(186), tracking: -0.06, width: 364)
+                WidgetNumerals(text: rest, size: 43, top: 32, anchor: .left(186), tracking: -0.06, width: 364)
             } words: {
                 ZStack(alignment: .topLeading) {
                     Caption(text: title).offset(x: 190, y: 14)
                     if let night {
-                        Text(night.comparison ?? "Estimated from room sound.")
+                        Text(night.comparison ?? "Quiet room time")
                             .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                             .frame(width: 160, alignment: .leading)
                             .offset(x: 190, y: 84)
-                        bars(night.levels).frame(width: 104, alignment: .leading).offset(x: 190, y: 106)
                         Text(span(night))
                             .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.75 * 0.88))
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .frame(width: 110, alignment: .leading)
-                            .offset(x: 190, y: 170 - 13 - 14)
+                            .offset(x: 190, y: 112)
                         Text(night.weekAverage.map { "Week " + WidgetText.hoursAndMinutes($0) } ?? "").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.75 * 0.88))
                             .frame(width: 160, alignment: .trailing)
                             .offset(x: 190, y: 170 - 13 - 14)
                     } else {
-                        Text("No nights yet. Start sleep tonight and the morning’s report is here.")
+                        Text("No room readings yet.")
                             .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(3)
                             .frame(width: 160, alignment: .leading)
                             .offset(x: 190, y: 84)
@@ -805,11 +797,11 @@ struct LastNightWidgetView: View {
             .widgetURL(WidgetLink.sleep.url)
         } else {
             StageCanvas(entry: entry, layout: .small, mood: mood) {
-                WidgetNumerals(text: rest, size: 60, top: 26, anchor: .left(11), width: 170)
+                WidgetNumerals(text: rest, size: 41, top: 32, anchor: .left(11), width: 170)
             } words: {
                 ZStack(alignment: .topLeading) {
                     Caption(text: title).offset(x: 14, y: 13)
-                    Text(night.map { "Slept " + span($0).replacingOccurrences(of: " to ", with: "\nto ") } ?? "No nights yet")
+                    Text(night.map { "Quiet · " + span($0).replacingOccurrences(of: " to ", with: "\nto ") } ?? "No readings")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.92))
                         .frame(width: 72, alignment: .leading)
@@ -822,28 +814,11 @@ struct LastNightWidgetView: View {
     }
 
     private var title: String {
-        let hour = Calendar.current.component(.hour, from: entry.date)
-        return hour >= 4 && hour < 11 && entry.board?.lastNight != nil ? "Good morning" : "Last night"
+        "Room quiet"
     }
 
     private func span(_ night: WidgetNight) -> String {
         "\(WidgetText.time(night.start)) to \(WidgetText.time(night.end))"
     }
 
-    /// The night as thin bars, estimated from room sound: deep sleep low and amber, awake high and bright.
-    @ViewBuilder private func bars(_ levels: [Double]) -> some View {
-        if levels.isEmpty {
-            Text("Estimated from room sound").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.7))
-        } else {
-            HStack(alignment: .bottom, spacing: 1.2) {
-                ForEach(Array(levels.enumerated()), id: \.offset) { _, depth in
-                    Capsule()
-                        .fill(depth > 0.9 ? WidgetInk.amber : Color.white.opacity(depth < 0.1 ? 0.95 : 0.5))
-                        .frame(height: 6 + (1 - depth) * 18)
-                }
-            }
-            .frame(height: 26, alignment: .bottom)
-            .accessibilityLabel("The night, estimated from room sound")
-        }
-    }
 }

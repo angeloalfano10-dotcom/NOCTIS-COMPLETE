@@ -6,6 +6,8 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var firstAlarm = false
+
     var body: some View {
         ZStack {
             Ink.page.ignoresSafeArea()
@@ -14,6 +16,7 @@ struct RootView: View {
         .animation(Pace.page, value: model.gate)
         .animation(Pace.page, value: model.loaded)
         .safeAreaInset(edge: .top, spacing: 0) { if model.gate != .main { SampleBanner() } }
+        .onChange(of: model.gate) { _, gate in if gate == .main { firstAlarm = false } }
         .toasts()
         .task { model.start() }
         .onChange(of: scenePhase) { _, phase in
@@ -40,8 +43,8 @@ struct RootView: View {
     @ViewBuilder private var gate: some View {
         switch model.gate {
         case .welcome: WelcomeView().transition(.opacity)
-        case .setup: SetupView().transition(.opacity)
-        case .main: MainView().transition(.opacity)
+        case .setup: SetupView(firstAlarm: $firstAlarm).transition(.opacity)
+        case .main: MainView(firstAlarm: firstAlarm).transition(.opacity)
         }
     }
 
