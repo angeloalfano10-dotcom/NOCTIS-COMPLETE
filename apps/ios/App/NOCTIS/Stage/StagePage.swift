@@ -78,7 +78,8 @@ struct StagePage<Panel: View, Details: View>: View {
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshAndWait(force: true) }
         }
-        .background(Brand.night.ignoresSafeArea())
+        .background { WeatherCanvas() }
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { SettingsButton() }
@@ -93,19 +94,19 @@ struct StagePage<Panel: View, Details: View>: View {
             let sill = (top: edges.top / h, front: edges.front / h)
             if active && visible && phase == .active {
                 ZStack {
-                    SkyView(fade: stage.fade, place: stage.place, sill: sill)
                     SkyView(fade: stage.fade, place: stage.place, layer: .fall, sill: sill)
                     TimelineView(.periodic(from: .now, by: 5)) { time in
                         NoctisStageView(look: stage.look(at: time.date, adjust: adjust), duration: 2,
                                         mood: mood, active: true, framing: frame)
                     }
                 }
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.89), .init(color: .clear, location: 1)],
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.83), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
                 .contentShape(Rectangle())
-                .onTapGesture { if !reduce { NoctisScene.shared.hop() } }
+                .onTapGesture { if !reduce { Haptics.tap(); NoctisScene.shared.hop() } }
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
                     guard !reduce, dragging || abs(value.translation.width) > abs(value.translation.height) else { return }
+                    if !dragging { Haptics.selection() }
                     dragging = true
                     NoctisScene.shared.drag(by: value.translation.width)
                 }.onEnded { _ in settle() })
@@ -119,6 +120,47 @@ struct StagePage<Panel: View, Details: View>: View {
 
     private func settle() {
         if dragging { dragging = false; NoctisScene.shared.endDrag() }
+    }
+}
+
+/// One stationary sky behind the whole scroll view, including both safe areas.
+struct WeatherCanvas: View {
+    @Environment(StageState.self) private var stage
+    @Environment(\.noctisNow) private var adjust
+    @Environment(\.activePage) private var active
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    var quiet = false
+
+    var body: some View {
+        TimelineView(.everyMinute) { tick in
+            let look = stage.look(at: tick.date, adjust: adjust)
+            let horizon = look.gradient.last?.color ?? Brand.dawn
+            let zenith = look.gradient.first?.color ?? Brand.night
+            ZStack {
+                if active && !quiet && phase == .active {
+                    SkyView(fade: stage.fade, place: stage.place)
+                } else {
+                    LinearGradient(colors: look.gradient.map { $0.color }, startPoint: .top, endPoint: .bottom)
+                }
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(quiet ? 0.54 : 0.34), location: 0),
+                    .init(color: .clear, location: 0.24),
+                    .init(color: zenith.opacity(0.44), location: 0.55),
+                    .init(color: Color(hex: 0x18233F).opacity(0.82), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [horizon.opacity(0.46), .clear],
+                               center: UnitPoint(x: 1.12, y: 0.72), startRadius: 0, endRadius: 355)
+                RadialGradient(colors: [Brand.dawn.opacity(look.isDay ? 0.19 : 0.10), .clear],
+                               center: UnitPoint(x: -0.08, y: 0.98), startRadius: 0, endRadius: 300)
+                LinearGradient(colors: [.clear, .black.opacity(opaque ? 0.65 : 0.38)],
+                               startPoint: UnitPoint(x: 0.5, y: quiet ? 0 : 0.32), endPoint: .center)
+                if quiet { Color(hex: 0x151C37).opacity(0.35) }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

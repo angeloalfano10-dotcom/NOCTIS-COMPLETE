@@ -171,7 +171,8 @@ struct Tile<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Ink.card, in: shape)
+            .background(Ink.card.opacity(0.54), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.5))
             .overlay { if selected { shape.strokeBorder(Ink.accent, lineWidth: 2) } }
             .clipShape(shape)
     }

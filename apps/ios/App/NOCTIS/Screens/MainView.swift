@@ -79,6 +79,7 @@ struct MainView: View {
         }
         .background(Brand.night.ignoresSafeArea())
         .environment(stage)
+        .sensoryFeedback(.selection, trigger: tab)
         .tint(Ink.accent)
         .onAppear { stage.update(weather: model.current, place: model.local.place) }
         .onChange(of: model.current) { _, now in
@@ -89,7 +90,7 @@ struct MainView: View {
         .environment(\.noctisActions, actions)
         .sheet(item: $sheet) { which in
             switch which {
-            case .profile: ClockSettings()
+            case .profile: ClockSettings().environment(stage)
             case .people: PeopleSheet(initial: model.local.contacts)
             case .place: PlaceSheet()
             case .consent: ShareConsentSheet(mode: .ask)

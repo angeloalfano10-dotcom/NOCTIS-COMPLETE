@@ -24,6 +24,7 @@ struct DeviceTab: View {
                 if model.linked {
                     if let state = model.remote, state.speakerVolume != nil || state.brightness != nil {
                         ClockLevels(state: state)
+                            .padding(18).stageGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     }
                     AlarmsSection()
                     NavigationLink(value: MainTab.assistant) {
@@ -310,7 +311,11 @@ private struct ClockLevels: View {
 
     private func level(_ name: String, icon: String, control: AppModel.ClockControl,
                        value: Int, draft: Binding<Double?>) -> some View {
-        let current = Binding<Double>(get: { draft.wrappedValue ?? Double(value) }, set: { draft.wrappedValue = $0 })
+        let current = Binding<Double>(get: { draft.wrappedValue ?? Double(value) }, set: { next in
+            let previous = draft.wrappedValue ?? Double(value)
+            if Int(previous / 10) != Int(next / 10) { Haptics.selection() }
+            draft.wrappedValue = next
+        })
         return VStack(spacing: 0) {
             HStack {
                 Label(name, systemImage: icon)

@@ -47,6 +47,8 @@ struct TonightTab: View {
                             Label(event, systemImage: "calendar").lineLimit(2)
                         }
                     }
+                    .padding(18)
+                    .stageGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
                 if state.primaryAction != .reviewLastNight, let last = sleep.book.latest { lastNight(last, now: now) }
             }
@@ -214,7 +216,7 @@ struct TonightTab: View {
 
     @ViewBuilder private var weatherRow: some View {
         if let m = model.morning, model.weatherState == .ready {
-            MorningRow(glyph: .sun, title: "\(m.tempAt7)° at 7:00 · \(m.words)", detail: Words.weatherDetail(m) + " · " + m.place)
+            MorningRow(glyph: .sun, condition: m.words, title: "\(m.tempAt7)° at 7:00 · \(m.words)", detail: Words.weatherDetail(m) + " · " + m.place)
         } else {
             switch model.weatherState {
             case .loading, .ready:
@@ -241,12 +243,30 @@ struct TonightTab: View {
 
 private struct MorningRow: View {
     let glyph: GlyphData.Name
+    var condition: String? = nil
+    private var symbol: String {
+        switch condition {
+        case "Cloudy": return "cloud.fill"
+        case "Partly cloudy", "Mostly clear": return "cloud.sun.fill"
+        case "Rain", "Showers": return "cloud.rain.fill"
+        case "Drizzle": return "cloud.drizzle.fill"
+        case "Thunderstorms": return "cloud.bolt.rain.fill"
+        case "Snow", "Snow showers": return "cloud.snow.fill"
+        case "Fog": return "cloud.fog.fill"
+        default: return "sun.max.fill"
+        }
+    }
     let title: String
     let detail: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Glyph(name: glyph, size: 22, color: Ink.accent).frame(width: 22).padding(.top, 1)
+            if condition != nil {
+                Image(systemName: symbol).symbolRenderingMode(.multicolor)
+                    .font(.title2).frame(width: 28).accessibilityHidden(true)
+            } else {
+                Glyph(name: glyph, size: 22, color: Ink.accent).frame(width: 22).padding(.top, 1)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).noctis(.headline).fixedSize(horizontal: false, vertical: true)
                 Text(detail).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
