@@ -41,7 +41,7 @@ struct SleepTab: View {
                 HowItWorks()
             }
             .navigationDestination(for: UUID.self) { id in
-                if let night = sleep.book.nights.first(where: { $0.id == id }) { NightPage(night: night) }
+                if let night = sleep.book.nights.first(where: { $0.id == id }) { NightPage(night: night).clearsTabBar() }
             }
         }
     }

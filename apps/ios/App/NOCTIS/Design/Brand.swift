@@ -73,13 +73,14 @@ struct StageNumerals: View {
     var body: some View {
         GeometryReader { geo in
             Text(text)
-                .font(.custom(SoraWeight.thin.fontName, fixedSize: geo.size.width * 0.5))
+                .font(.custom(SoraWeight.thin.fontName, fixedSize: geo.size.width * 0.42))
                 .monospacedDigit()
-                .kerning(-geo.size.width * 0.012)
+                .kerning(-geo.size.width * 0.01)
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .frame(width: geo.size.width - 20)
+                // The same side margins as the card and the pills: the numbers never run off the edge.
+                .frame(width: max(geo.size.width - Metric.margin * 2, 10))
                 .frame(maxWidth: .infinity)
                 .contentTransition(.numericText())
                 .animation(.smooth(duration: 0.6), value: text)
@@ -151,12 +152,16 @@ struct StagePanel<Content: View>: View {
         .padding(.top, 20)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .skyGlass(RoundedRectangle(cornerRadius: 30, style: .continuous), tint: tint + 0.1)
+        .skyGlass(RoundedRectangle(cornerRadius: StagePanel.radius, style: .continuous), tint: tint + 0.06)
         .environment(\.colorScheme, .dark)
     }
 
+    /// The card's corners: half the tab bar's height plus its inset, so the card and the bar under it share one curve.
+    static var radius: CGFloat { 32 }
+
     private var headline: some View {
-        (Text(strong).foregroundStyle(.white) + Text(soft.map { " " + $0 } ?? "").foregroundStyle(Brand.soft))
+        // The website's two-tone heading: white, then the warm dawn colour, never grey.
+        (Text(strong).foregroundStyle(.white) + Text(soft.map { " " + $0 } ?? "").foregroundStyle(Brand.dawn))
             .font(.system(.title3, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
@@ -265,21 +270,17 @@ struct WeatherPill: View {
     }
 }
 
-/// The way to the profile: NOCTIS's two eyes, small, in a round glass button. They blink now and then.
+/// The way to the profile: the system's person symbol in a round glass button, the shape people already know.
 struct ProfileEyesButton: View {
     @Environment(\.glassTint) private var tint
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let action: () -> Void
-    @State private var blink = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                ForEach(0..<2, id: \.self) { _ in
-                    Capsule().fill(Brand.cream).frame(width: 6.5, height: blink ? 1.5 : 12)
-                }
-            }
-            .frame(width: 40, height: 40)
+            Image(systemName: "person.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
             .skyGlass(Circle(), tint: tint)
             .contentShape(Circle())
         }
@@ -287,18 +288,6 @@ struct ProfileEyesButton: View {
         .environment(\.colorScheme, .dark)
         .accessibilityLabel("Profile")
         .accessibilityHint("Your account and the app’s settings")
-        .task {
-            #if DEBUG
-            if Demo.scenario != nil { return }
-            #endif
-            guard !reduceMotion else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Double.random(in: 4...9)))
-                withAnimation(.easeIn(duration: 0.07)) { blink = true }
-                try? await Task.sleep(for: .milliseconds(110))
-                withAnimation(.easeOut(duration: 0.12)) { blink = false }
-            }
-        }
     }
 }
 

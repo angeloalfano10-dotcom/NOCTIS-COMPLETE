@@ -65,8 +65,9 @@ struct TonightTab: View {
         if presentation.kind == .activeTracking, let started = sleep.started ?? model.remote?.night {
             return "Asleep since \(started.formatted(date: .omitted, time: .shortened))"
         }
+        // With no alarm the numbers are the clock, so the line above is the date; the card says why there's no alarm.
         guard let next = sleep.nextAlarm else {
-            return model.linked ? "No alarm set" : "NOCTIS isn’t linked"
+            return now.formatted(.dateTime.weekday(.wide).month(.wide).day())
         }
         return "Next alarm · \(StageWords.day(of: next.at, from: now)) · \(StageWords.until(next.at.timeIntervalSince(now)))"
     }

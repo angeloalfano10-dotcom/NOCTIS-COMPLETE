@@ -8,6 +8,8 @@ struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(SleepSession.self) private var sleep
     @State private var tab: MainTab
+    /// Where the tab bar starts on the screen: pages keep their last lines clear of it.
+    @State private var barTop: CGFloat = 0
     @State private var noctisPath: [MainTab]
     @State private var sheet: Sheet?
     @State private var stage = StageState()
@@ -66,10 +68,12 @@ struct MainView: View {
             page(.sleep) { SleepTab() }
             page(.device) { DeviceTab(path: $noctisPath) }
         }
+        .environment(\.tabBarTop, barTop)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BrandTabBar(selection: $tab)
                 .padding(.bottom, 2)
-                .environment(\.glassTint, 0.35)
+                .environment(\.glassTint, 0.2)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
         }
         .background(Brand.night.ignoresSafeArea())
         .environment(stage)

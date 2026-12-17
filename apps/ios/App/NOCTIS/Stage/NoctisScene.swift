@@ -25,6 +25,8 @@ final class NoctisScene {
     // The device
     private static let W: CGFloat = 8.4, H: CGFloat = 9.0, FD: CGFloat = 3.9
     private static let RW: CGFloat = 7.7, RD: CGFloat = 4.5
+    /// The screen's glass.
+    private static let SW: CGFloat = W - 0.56, SH: CGFloat = H - 0.62
     /// The pose NOCTIS rests in: turned a little so its right side, with the vents, shows.
     static let restAngle: Float = -0.42
 
@@ -66,19 +68,42 @@ final class NoctisScene {
 
     private func buildCamera() {
         let cam = SCNCamera()
-        cam.fieldOfView = 16
         cam.projectionDirection = .vertical
         cam.zNear = 5
-        cam.zFar = 800
+        cam.zFar = 900
         camera.camera = cam
-        // Raised 8 degrees, far enough that NOCTIS fills about a third of the page's height, centred a little above the
-        // middle so the card fits under it.
-        let distance: Float = 106
-        let elevation: Float = 8 * .pi / 180
-        let target = SCNVector3(0, 2.9, 0)
-        camera.position = SCNVector3(0, target.y + distance * sin(elevation), distance * cos(elevation))
-        camera.look(at: target)
         scene.rootNode.addChildNode(camera)
+        frame(Framing(screenHeight: 874, floor: 560, modelHeight: 190), animated: false)
+    }
+
+    /// Where NOCTIS stands on the page, in points of the view it is drawn in: its base on `floor` (just above the card)
+    /// and `modelHeight` tall. The camera stays 150 cm away and 8 degrees up; only its lens and aim change.
+    struct Framing: Equatable {
+        var screenHeight: Double
+        var floor: Double
+        var modelHeight: Double
+    }
+
+    private var framing: Framing?
+
+    func frame(_ f: Framing, animated: Bool = true) {
+        guard f.screenHeight > 100, f != framing else { return }
+        if let framing, abs(framing.floor - f.floor) < 1, abs(framing.modelHeight - f.modelHeight) < 1,
+           abs(framing.screenHeight - f.screenHeight) < 1 { return }
+        framing = f
+        let distance: Float = 150
+        let pitch: Float = 8 * .pi / 180
+        let visible = Float(Self.H) * Float(f.screenHeight / max(f.modelHeight, 40))
+        // The base is this far below the middle of the picture; the camera aims that far above it.
+        let below = Float(f.floor / f.screenHeight - 0.5) * visible
+        let target = SCNVector3(0.35, below / cos(pitch), 0)
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = animated ? 0.45 : 0
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        camera.camera?.fieldOfView = CGFloat(2 * atan(visible / 2 / distance) * 180 / .pi)
+        camera.position = SCNVector3(target.x, target.y + distance * sin(pitch), distance * cos(pitch))
+        camera.eulerAngles = SCNVector3(-pitch, 0, 0)
+        SCNTransaction.commit()
     }
 
     /// A camera for one widget picture: the same height and tilt as the page's, aimed so NOCTIS's middle lands at `centre`
@@ -138,23 +163,23 @@ final class NoctisScene {
         front.transform = shear
         body.addChildNode(front)
 
-        let block = SCNNode(geometry: SCNBox(width: W, height: H, length: FD, chamferRadius: 0.32))
+        let block = SCNNode(geometry: SCNBox(width: W, height: H, length: FD, chamferRadius: 0.24))
         block.geometry?.materials = [plastic]
         block.position = SCNVector3(0, Float(H / 2), Float(FD / 2))
         block.castsShadow = true
         front.addChildNode(block)
 
-        // The screen: a glossy black panel in a thin dark gasket.
-        let SW = W - 0.74, SH = H - 0.84
+        // The screen: a glossy black panel in a thin dark gasket, nearly edge to edge like the real one.
+        let SW = Self.SW, SH = Self.SH
         let gasket = SCNPlane(width: SW + 0.08, height: SH + 0.08)
-        gasket.cornerRadius = 0.54
+        gasket.cornerRadius = 0.5
         gasket.materials = [Self.matte(0x1B1B1D, roughness: 0.6)]
         let gasketNode = SCNNode(geometry: gasket)
         gasketNode.position = SCNVector3(0, Float(H / 2), Float(FD + 0.004))
         front.addChildNode(gasketNode)
 
         let screen = SCNPlane(width: SW, height: SH)
-        screen.cornerRadius = 0.5
+        screen.cornerRadius = 0.46
         let glass = SCNMaterial()
         glass.lightingModel = .physicallyBased
         glass.diffuse.contents = UIColor(white: 0.012, alpha: 1)
@@ -170,7 +195,7 @@ final class NoctisScene {
         // The eyes sit just in front of the glass.
         eyes.position = SCNVector3(0, Float(H / 2 + 0.015 * SH), Float(FD + 0.016))
         front.addChildNode(eyes)
-        let glowPlane = SCNPlane(width: 0.13 * SW * 6.5, height: 0.13 * SW * 1.25 * 3.2)
+        let glowPlane = SCNPlane(width: 0.11 * SW * 5.2, height: 0.11 * SW * 1.9 * 2.4)
         let glowMaterial = SCNMaterial()
         glowMaterial.lightingModel = .constant
         glowMaterial.diffuse.contents = Self.glowImage
@@ -187,9 +212,10 @@ final class NoctisScene {
         let details = SCNNode()
         for side: CGFloat in [-1, 1] {
             let x = Float(side * (W / 2 + 0.005))
-            for i in 0..<9 {
-                details.addChildNode(Self.slot(x: x, y: Float(H * 0.42 + CGFloat(i) * H * 0.30 / 8), z: Float(FD * 0.22),
-                                               length: 0.42, height: 0.15, material: deep))
+            // Seven even slots, the same length, in one neat column.
+            for i in 0..<7 {
+                details.addChildNode(Self.slot(x: x, y: Float(H * 0.40 + CGFloat(i) * H * 0.30 / 6), z: Float(FD * 0.3),
+                                               length: 1.0, height: 0.11, material: deep))
             }
             details.addChildNode(Self.slot(x: x, y: Float(H * 0.83), z: Float(FD * 0.74), length: 0.3, height: 0.13, material: deep))
             details.addChildNode(Self.slot(x: x, y: Float(H * 0.17), z: Float(FD * 0.74), length: 0.3, height: 0.13, material: deep))
@@ -303,8 +329,8 @@ final class NoctisScene {
 
     /// The two eyes for a mood, centred on the eyes' line.
     private static func face(for mood: StageMood) -> SCNNode {
-        let SW = W - 0.74
-        let ew = 0.13 * SW, eh = ew * 1.25, gap = 0.08 * SW
+        // Upright capsules, nearly twice as tall as wide, the device's own open eyes.
+        let ew = 0.105 * SW, eh = ew * 1.9, gap = 0.075 * SW
         let node = SCNNode()
         let white = constant(0xF6EEE6)
         for side: CGFloat in [-1, 1] {
@@ -351,6 +377,8 @@ final class NoctisScene {
         let angle = Self.restAngle + Float(points / 160)
         spin.removeAction(forKey: "settle")
         spin.eulerAngles.y = max(min(angle, 1.1), -1.6)
+        contactTurn.removeAction(forKey: "settle")
+        contactTurn.eulerAngles.y = spin.eulerAngles.y
         eyes.position.x = Float(max(min(points / 260, 1), -1)) * 0.45
     }
 
@@ -359,6 +387,7 @@ final class NoctisScene {
         let settle = SCNAction.rotateTo(x: 0, y: CGFloat(Self.restAngle), z: 0, duration: 1.1, usesShortestUnitArc: true)
         settle.timingMode = .easeInEaseOut
         spin.runAction(.sequence([.wait(duration: 0.25), settle]), forKey: "settle")
+        contactTurn.runAction(.sequence([.wait(duration: 0.25), settle]), forKey: "settle")
         var dx: Float = 0
         if case let .look(x, _) = mood { dx = Float(x) * 0.5 }
         SCNTransaction.begin()
@@ -376,6 +405,9 @@ final class NoctisScene {
         down.timingMode = .easeIn
         let squash = SCNAction.sequence([Self.scaleY(from: 1, to: 0.95, duration: 0.06), Self.scaleY(from: 0.95, to: 1, duration: 0.12)])
         spin.runAction(.sequence([up, down, squash]), forKey: "hop")
+        // The footprint fades as NOCTIS leaves the stone and comes back as it lands.
+        let base = contact.opacity
+        contact.runAction(.sequence([.fadeOpacity(to: base * 0.45, duration: 0.17), .fadeOpacity(to: base, duration: 0.2)]))
     }
 
     /// Squeezes a node to `to` of its height (SceneKit's own scale action is the same on every axis).
@@ -407,13 +439,46 @@ final class NoctisScene {
         slabNode.position = SCNVector3(0, -30, Float(frontZ - depth / 2))
         slabNode.castsShadow = false
         scene.rootNode.addChildNode(slabNode)
-        // A bright worn edge along the front.
-        let lip = SCNNode(geometry: SCNBox(width: 240, height: 0.12, length: 0.14, chamferRadius: 0.04))
-        lip.geometry?.materials = [Self.matte(0xFFFFFF, roughness: 0.5)]
-        lip.position = SCNVector3(0, -0.06, Float(frontZ - 0.07))
-        lip.castsShadow = false
-        scene.rootNode.addChildNode(lip)
+
+        // Where NOCTIS touches the stone the light can't reach: a soft dark footprint that turns with it and stays on the
+        // sill when it hops, so it never looks pasted on.
+        let plane = SCNPlane(width: 15.5, height: 15.5)
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = UIColor.black
+        m.transparent.contents = Self.contactImage
+        m.transparencyMode = .aOne
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = false
+        plane.materials = [m]
+        contact.geometry = plane
+        contact.eulerAngles.x = -.pi / 2
+        contact.castsShadow = false
+        contact.renderingOrder = 5
+        let holder = SCNNode()
+        holder.position = SCNVector3(0, 0.02, 0.3)
+        holder.addChildNode(contact)
+        contactTurn.addChildNode(holder)
+        contactTurn.eulerAngles.y = Self.restAngle
+        scene.rootNode.addChildNode(contactTurn)
     }
+
+    private let contact = SCNNode()
+    private let contactTurn = SCNNode()
+
+    /// The footprint's soft edge: a rounded square, blurred.
+    private static let contactImage: UIImage = {
+        UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: imageFormat).image { ctx in
+            let c = ctx.cgContext
+            let side: CGFloat = 256 * 8.6 / 15.5
+            let rect = CGRect(x: 128 - side / 2, y: 128 - side / 2, width: side, height: side)
+            // Drawn off the canvas with its shadow falling on it: only the blurred shadow is left.
+            c.setShadow(offset: CGSize(width: 0, height: 600), blur: 26, color: UIColor(white: 0, alpha: 0.9).cgColor)
+            c.setFillColor(UIColor.black.cgColor)
+            c.addPath(UIBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: -600), cornerRadius: 26).cgPath)
+            c.fillPath()
+        }
+    }()
 
     // MARK: - The light
 
@@ -478,6 +543,8 @@ final class NoctisScene {
         sillTopMaterial.multiply.contents = look.sillTop.uiColor
         sillFrontMaterial.multiply.contents = look.sillFront.uiColor
         sillTopMaterial.roughness.contents = 0.82 - 0.55 * look.sillWetness
+        // Under a grey sky there is no sharp shadow, so the footprint does the work; in sun it only darkens the contact.
+        contact.opacity = CGFloat(0.42 + 0.3 * (1 - min(look.shadowStrength, 1)))
         SCNTransaction.commit()
 
         // The screen's glass reflects the sky: redrawn only when the sky has changed enough to see.
@@ -485,7 +552,7 @@ final class NoctisScene {
         if environmentGradient.isEmpty || change > 0.05 {
             environmentGradient = look.gradient
             scene.lightingEnvironment.contents = Self.environment(look)
-            scene.lightingEnvironment.intensity = look.isDay ? 1.0 : 0.6
+            scene.lightingEnvironment.intensity = look.isDay ? 1.5 : 1.0
         }
         lastLook = look
     }
@@ -516,8 +583,11 @@ final class NoctisScene {
         m.diffuse.wrapS = .repeat
         m.diffuse.wrapT = .repeat
         m.diffuse.contentsTransform = SCNMatrix4MakeScale(count, count, 1)
-        m.roughness.contents = 0.78
+        // Printed marble plastic, finished smooth: soft highlights and a clear coat that picks up the sky.
+        m.roughness.contents = 0.4
         m.metalness.contents = 0.0
+        m.clearCoat.contents = 0.65
+        m.clearCoatRoughness.contents = 0.14
         return m
     }
 
@@ -548,7 +618,7 @@ final class NoctisScene {
         let n = 1024
         return UIGraphicsImageRenderer(size: CGSize(width: n, height: n), format: imageFormat).image { ctx in
             let c = ctx.cgContext
-            c.setFillColor(UIColor(red: 0.886, green: 0.886, blue: 0.875, alpha: 1).cgColor)
+            c.setFillColor(UIColor(red: 0.93, green: 0.928, blue: 0.918, alpha: 1).cgColor)
             c.fill(CGRect(x: 0, y: 0, width: n, height: n))
             var seed: UInt64 = 11
             func rnd() -> CGFloat {
@@ -565,13 +635,13 @@ final class NoctisScene {
                     if i == 0 { c.move(to: p) } else { c.addLine(to: p) }
                 }
                 c.closePath()
-                let g = (80 + rnd() * 50) / 255
-                c.setFillColor(UIColor(red: g, green: g, blue: g + 0.012, alpha: 1).cgColor)
+                let g = (95 + rnd() * 60) / 255
+                c.setFillColor(UIColor(red: g, green: g, blue: g + 0.012, alpha: 0.55 + rnd() * 0.3).cgColor)
                 c.fillPath()
             }
-            for _ in 0..<1400 { shard(rnd() * CGFloat(n), rnd() * CGFloat(n), 1.2 + rnd() * 2.2) }
-            for _ in 0..<800 { shard(rnd() * CGFloat(n), rnd() * CGFloat(n), 3 + pow(rnd(), 2) * 8) }
-            for _ in 0..<40 { shard(rnd() * CGFloat(n), rnd() * CGFloat(n), 8 + rnd() * 6) }
+            // Fine flecks, a few a little larger: marble filament, not foam.
+            for _ in 0..<700 { shard(rnd() * CGFloat(n), rnd() * CGFloat(n), 0.8 + rnd() * 1.2) }
+            for _ in 0..<160 { shard(rnd() * CGFloat(n), rnd() * CGFloat(n), 2 + pow(rnd(), 2) * 3) }
         }
     }()
 
@@ -602,12 +672,14 @@ final class NoctisScene {
     /// The soft light the eyes throw on the glass around them.
     private static let glowImage: UIImage = {
         UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: imageFormat).image { ctx in
-            let colors = [UIColor(red: 1, green: 0.94, blue: 0.88, alpha: 0.5).cgColor,
-                          UIColor(red: 1, green: 0.88, blue: 0.78, alpha: 0.14).cgColor,
-                          UIColor(red: 1, green: 0.86, blue: 0.75, alpha: 0).cgColor]
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.4, 1])!
-            ctx.cgContext.drawRadialGradient(gradient, startCenter: CGPoint(x: 128, y: 128), startRadius: 8,
-                                             endCenter: CGPoint(x: 128, y: 128), endRadius: 128, options: [])
+            // A clean warm white, faint, and filled right to the middle (a gap there showed as a dark dot between the eyes).
+            let colors = [UIColor(red: 1, green: 0.97, blue: 0.93, alpha: 0.26).cgColor,
+                          UIColor(red: 1, green: 0.95, blue: 0.9, alpha: 0.08).cgColor,
+                          UIColor(red: 1, green: 0.95, blue: 0.9, alpha: 0).cgColor]
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.45, 1])!
+            ctx.cgContext.drawRadialGradient(gradient, startCenter: CGPoint(x: 128, y: 128), startRadius: 0,
+                                             endCenter: CGPoint(x: 128, y: 128), endRadius: 128,
+                                             options: [.drawsBeforeStartLocation])
         }
     }()
 
@@ -620,6 +692,10 @@ final class NoctisScene {
             let locations: [CGFloat] = [0, 0.12, 0.25, 0.38, 0.49, 0.51, 1]
             let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: locations)!
             ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 128), options: [])
+            // A long soft light high in the sky, so the glass and the clear coat carry one clean highlight.
+            let strip = CGRect(x: 40, y: 14, width: 96, height: 14)
+            ctx.cgContext.setFillColor(UIColor(white: 1, alpha: look.isDay ? 0.75 : 0.4).cgColor)
+            ctx.cgContext.fill(strip)
         }
     }
 
@@ -638,6 +714,8 @@ struct NoctisStageView: UIViewRepresentable {
     var duration: TimeInterval = 2
     let mood: StageMood
     let active: Bool
+    /// Where NOCTIS stands in this view; nil keeps the last framing.
+    var framing: NoctisScene.Framing?
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
@@ -664,6 +742,7 @@ struct NoctisStageView: UIViewRepresentable {
             if view.scene === stage.scene { view.scene = nil }
             return
         }
+        if let framing { stage.frame(framing) }
         stage.apply(look, duration: duration)
         stage.setMood(mood)
     }
