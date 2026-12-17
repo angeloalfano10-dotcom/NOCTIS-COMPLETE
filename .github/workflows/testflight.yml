@@ -8,16 +8,21 @@ name: TestFlight
 # It runs the store check first and stops there if the App Store would turn the app away.
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: "Send the build to Apple. Turn off for a practice run after any change to this file: it builds the archive and stops before the upload."
+        type: boolean
+        default: true
 
 jobs:
   upload:
     name: Build and send to TestFlight
     # Intel Macs: GitHub had no arm64 Macs free for hours on 17 Dec 2026. Same macOS 26 image and Xcode.
     runs-on: macos-26-intel
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/ios
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
 
@@ -94,26 +99,8 @@ jobs:
             CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
             -quiet
 
-      - name: Put the entitlements into the archive
-        run: |
-          # An unsigned archive carries no entitlements, and the App Store signature made while exporting keeps only the
-          # ones already in the binary: without this the App Group (the widgets' shared folder), HealthKit and Sign in
-          # with Apple are missing on the phone. A local signature here records them; the export replaces it.
-          set -euo pipefail
-          APP=build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app
-          ENT=Config/NOCTIS.entitlements
-          if grep -q '^SIGN_IN_WITH_APPLE *= *YES' Config/Features.xcconfig; then ENT=Config/NOCTIS-AppleSignIn.entitlements; fi
-          nested() { find "$1" -mindepth 1 -maxdepth 2 \( -name '*.framework' -o -name '*.dylib' \) -print0 | xargs -0 -I{} codesign --force --sign - --timestamp=none {} ; }
-          for appex in "$APP"/PlugIns/*.appex; do
-            [ -d "$appex/Frameworks" ] && nested "$appex/Frameworks"
-            codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements Config/NOCTIS-Widgets.entitlements "$appex"
-            echo "Entitlements of $(basename "$appex"):"; codesign -d --entitlements - --xml "$appex" 2>/dev/null | plutil -p - || true
-          done
-          [ -d "$APP/Frameworks" ] && nested "$APP/Frameworks"
-          codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements "$ENT" "$APP"
-          echo "Entitlements of NOCTIS.app ($ENT):"; codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || true
-
       - name: Send it to TestFlight
+        if: inputs.upload
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -134,21 +121,6 @@ jobs:
           PLIST
           echo "Device family in the archive:"
           /usr/libexec/PlistBuddy -c "Print :UIDeviceFamily" build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app/Info.plist || true
-          # First a copy on the Mac, to check what Apple's signature gave the app and the widgets.
-          sed 's#<string>upload</string>#<string>export</string>#' build/ExportOptions.plist > build/ExportLocal.plist
-          xcodebuild -exportArchive \
-            -archivePath build/NOCTIS.xcarchive \
-            -exportOptionsPlist build/ExportLocal.plist -exportPath build/export \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" -quiet
-          mkdir -p build/ipa && unzip -q -o build/export/NOCTIS.ipa -d build/ipa
-          for bundle in build/ipa/Payload/NOCTIS.app build/ipa/Payload/NOCTIS.app/PlugIns/*.appex; do
-            echo "Signed entitlements of $(basename "$bundle"):"
-            codesign -d --entitlements - --xml "$bundle" 2>/dev/null | plutil -p - || true
-            codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep -q group.tech.offhours.noctis \
-              || echo "::warning::$(basename "$bundle") has no App Group in its App Store signature: the widgets will not get the app's pictures."
-          done
           xcodebuild -exportArchive \
             -archivePath build/NOCTIS.xcarchive \
             -exportOptionsPlist build/ExportOptions.plist \
