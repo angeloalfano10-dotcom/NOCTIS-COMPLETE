@@ -371,16 +371,15 @@ struct NoctisPicture: View {
 
     var body: some View {
         if let image = WidgetStore.picture(layout, mood) {
-            Self.image(image).resizable().scaledToFill()
+            if #available(iOS 18.0, *) {
+                // In a tinted Home Screen the picture keeps its light and shade, in the owner's colour.
+                Image(uiImage: image).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFill()
+            } else {
+                Image(uiImage: image).resizable().scaledToFill()
+            }
         } else {
             GeometryReader { geo in drawn(in: geo.size) }
         }
-    }
-
-    private static func image(_ ui: UIImage) -> Image {
-        let image = Image(uiImage: ui)
-        if #available(iOS 18.0, *) { return image.widgetAccentedRenderingMode(.desaturated) }
-        return image
     }
 
     /// The sill, and NOCTIS as a white box with its black screen and eyes.
