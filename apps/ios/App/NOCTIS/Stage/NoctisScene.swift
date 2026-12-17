@@ -408,6 +408,13 @@ final class NoctisScene {
     // MARK: - Touch
 
     /// While a finger drags across the page: NOCTIS turns with it, and its eyes follow.
+    func followPull(_ fraction: CGFloat) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = fraction == 0 ? 0.18 : 0
+        eyes.position.y = Float(Self.H / 2 + 0.015 * Self.SH - fraction * 0.72)
+        SCNTransaction.commit()
+    }
+
     func drag(by points: CGFloat) {
         let angle = Self.restAngle + Float(points / 160)
         spin.removeAction(forKey: "settle")

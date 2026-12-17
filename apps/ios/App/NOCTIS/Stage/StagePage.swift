@@ -54,6 +54,10 @@ struct StagePage<Panel: View, Details: View>: View {
     let title: String
     let mood: StageMood
     let active: Bool
+    var startSleep: (() -> Void)? = nil
+    @GestureState private var touching = false
+    @State private var pulling = false
+    @State private var armed = false
     @ViewBuilder let panel: () -> Panel
     @ViewBuilder let details: () -> Details
 
@@ -105,11 +109,31 @@ struct StagePage<Panel: View, Details: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if !reduce { Haptics.tap(); NoctisScene.shared.hop() } }
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
-                    guard !reduce, dragging || abs(value.translation.width) > abs(value.translation.height) else { return }
+                    guard !pulling, !reduce, dragging || abs(value.translation.width) > abs(value.translation.height) else { return }
                     if !dragging { Haptics.selection() }
                     dragging = true
                     NoctisScene.shared.drag(by: value.translation.width)
                 }.onEnded { _ in settle() })
+                .overlay {
+                    if startSleep != nil {
+                        Color.clear
+                            .frame(width: frame.pointsPerCentimetre * 8, height: frame.pointsPerCentimetre * 8)
+                            .contentShape(Rectangle())
+                            .highPriorityGesture(sleepPull)
+                            .offset(x: -w * 0.045, y: -h * 0.04)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if pulling {
+                        Label(armed ? "Release to start sleep" : "Pull down to sleep",
+                              systemImage: armed ? "moon.fill" : "arrow.down")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(.black.opacity(0.7), in: Capsule())
+                            .padding(.bottom, 24).allowsHitTesting(false)
+                    }
+                }
+                .onChange(of: touching) { _, down in if !down { settle() } }
                 .onDisappear { settle() }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("NOCTIS bedside clock")
@@ -118,7 +142,42 @@ struct StagePage<Panel: View, Details: View>: View {
         }
     }
 
+    // Limit the shortcut to the face so pulling down beside the clock still refreshes.
+    private var sleepPull: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating($touching) { _, down, _ in down = true }
+            .onChanged { value in
+                let x = value.translation.width, y = value.translation.height
+                if !pulling && !reduce && (dragging || abs(x) > abs(y)) {
+                    if !dragging { Haptics.selection() }
+                    dragging = true
+                    NoctisScene.shared.drag(by: x)
+                    return
+                }
+                guard !dragging else { return }
+                if !pulling {
+                    guard y > abs(x) * 1.3 else { return }
+                    pulling = true
+                }
+                let ready = y >= 76 && y > abs(x) * 1.3
+                if ready && !armed { Haptics.land() }
+                armed = ready
+                if !reduce { NoctisScene.shared.followPull(max(0, min(y / 76, 1))) }
+            }
+            .onEnded { value in
+                let delta = value.translation
+                let commit = pulling && armed && delta.height >= 76 && delta.height > abs(delta.width) * 1.3
+                settle()
+                if commit && active && phase == .active { startSleep?() }
+            }
+    }
+
     private func settle() {
+        if pulling {
+            pulling = false
+            armed = false
+            NoctisScene.shared.followPull(0)
+        }
         if dragging { dragging = false; NoctisScene.shared.endDrag() }
     }
 }
