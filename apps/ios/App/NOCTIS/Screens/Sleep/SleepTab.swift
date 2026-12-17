@@ -10,7 +10,7 @@ struct SleepTab: View {
     @Environment(SleepSession.self) private var sleep
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
-    @Environment(\.activePage) private var active
+    @Environment(AppModel.self) private var model
     @State private var path: [UUID] = []
 
     var body: some View {
@@ -42,6 +42,9 @@ struct SleepTab: View {
                         description: Text("Start sleep on NOCTIS to see room activity here in the morning."))
                     StageButton(title: "Go to Tonight") { actions.tab(.tonight) }
                 }
+                if model.externalSleepAccess == .allowed {
+                    LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: last) }
+                }
                 HowItWorks()
             }
             .toolbar { SettingsButton() }
@@ -56,7 +59,7 @@ struct SleepTab: View {
     private func history(now: Date) -> some View {
         LabeledSection("Earlier nights") {
             Tile(padding: 0) {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(sleep.book.nights.dropFirst().enumerated()), id: \.element.id) { index, night in
                         if index > 0 { Hairline().padding(.leading, Metric.rowPadding) }
                         NavigationLink(value: night.id) {

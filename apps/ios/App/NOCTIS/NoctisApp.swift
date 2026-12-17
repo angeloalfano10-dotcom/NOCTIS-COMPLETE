@@ -95,6 +95,9 @@ struct NoctisApp: App {
                 .environment(sampleSleep ?? sleep)
                 .environment(\.preview, preview)
                 .tint(Ink.accent)
+                .onChange(of: model.remote?.tracking) { _, _ in
+                    if widgetsLive { sleep.receiveBoardNight(model.remote) }
+                }
                 .onChange(of: model.alarmsConfirmedAt) { _, _ in
                     if sample == nil {
                         sleep.receiveBoardNight(model.remote)
@@ -123,7 +126,8 @@ struct NoctisApp: App {
                     guard widgetsLive else { return }
                     try? await Task.sleep(for: .seconds(2))
                     guard !Task.isCancelled else { return }
-                    await WidgetPublisher.publish(model: model, sleep: sleep, pictures: true)
+                    // Metal snapshots and PNG encoding run only during the background grace period.
+                    await WidgetPublisher.publish(model: model, sleep: sleep, pictures: false)
                 }
                 .task {
                     connectivity.start { [model] online in model.connectionChanged(online: online) }
