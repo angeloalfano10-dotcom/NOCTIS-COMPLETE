@@ -35,9 +35,27 @@ enum Demo {
         return args[i + 1]
     }()
 
-    /// The clock the demo keeps: 8:15 AM for morning scenario, 21:14 everywhere else.
+    /// `-NOCTIS_SKY rain` (or clear, partlyCloudy, cloudy, fog, storm, snow): the weather the sample sky shows.
+    static let sky: SkyCondition? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-NOCTIS_SKY"), i + 1 < args.count else { return nil }
+        return SkyCondition(rawValue: args[i + 1])
+    }()
+
+    /// `-NOCTIS_TIME 07:05`: the time of day the demo's clock stands at, for pictures of the sky at other hours.
+    static let time: (hour: Int, minute: Int)? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-NOCTIS_TIME"), i + 1 < args.count else { return nil }
+        let parts = args[i + 1].split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? (parts[0], parts[1]) : nil
+    }()
+
+    /// The clock the demo keeps: 8:15 AM for morning scenario, 21:14 everywhere else, or the time asked for.
     static let clock: Date = {
         let base = Date()
+        if let time {
+            return Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: base) ?? base
+        }
         if scenario == .tonightMorning {
             return Calendar.current.date(bySettingHour: 8, minute: 15, second: 0, of: base) ?? base
         }

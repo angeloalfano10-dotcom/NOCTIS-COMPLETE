@@ -34,6 +34,12 @@ public protocol WeatherServing: Sendable {
     /// A first guess with no location permission: the city in the phone's time zone.
     func guess(timeZoneIdentifier: String) async -> Place?
     func tomorrow(at place: Place) async throws -> Morning
+    /// The weather right now, with today's sunrise and sunset: what the sky behind every page shows.
+    func now(at place: Place) async throws -> CurrentWeather
+}
+
+extension WeatherServing {
+    public func now(at place: Place) async throws -> CurrentWeather { throw WeatherError.unavailable }
 }
 
 /// Open-Meteo: no key and no account. Only the place's name or coordinates leave the phone.
@@ -91,6 +97,32 @@ public struct OpenMeteo: WeatherServing {
             ("timezone", "auto"), ("forecast_days", "3"),
         ])
         return try Self.morning(from: j, place: place)
+    }
+
+    public func now(at place: Place) async throws -> CurrentWeather {
+        let j = try await get("https://api.open-meteo.com/v1/forecast", [
+            ("latitude", String(place.lat)), ("longitude", String(place.lon)),
+            ("current", "temperature_2m,weather_code,is_day"),
+            ("daily", "sunrise,sunset"),
+            ("timezone", "auto"), ("forecast_days", "2"),
+        ])
+        return try Self.current(from: j, place: place)
+    }
+
+    /// Open-Meteo gives local times without a zone ("2026-12-17T06:48") and the place's offset from UTC beside them.
+    static func current(from j: JSON, place: Place) throws -> CurrentWeather {
+        guard let temp = j["current"]["temperature_2m"].double, let code = j["current"]["weather_code"].int else {
+            throw WeatherError.unavailable
+        }
+        let offset = j["utc_offset_seconds"].int ?? 0
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: offset)
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        func time(_ list: JSON, _ i: Int) -> Date? { list[i].string.flatMap { f.date(from: $0) } }
+        return CurrentWeather(place: place.name, condition: SkyCondition(wmo: code), temperature: roundHalfUp(temp),
+                              sunrise: time(j["daily"]["sunrise"], 0), sunset: time(j["daily"]["sunset"], 0),
+                              nextSunrise: time(j["daily"]["sunrise"], 1))
     }
 
     /// Tomorrow is the second day the forecast lists, in the place's own time zone, so the 7:00 slot is the right one

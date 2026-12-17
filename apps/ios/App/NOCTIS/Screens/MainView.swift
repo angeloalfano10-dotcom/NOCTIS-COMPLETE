@@ -1,14 +1,16 @@
 import SwiftUI
 import NoctisCore
 
-/// The app once it is set up: Tonight, Sleep and NOCTIS, the sheets that open over them, and the night screen that covers
-/// everything while a night is tracked.
+/// The app once it is set up: Tonight, Sleep and NOCTIS over one shared sky, the bar to move between them, the sheets that
+/// open over them, and the night screen that covers everything while a night is tracked. Each page keeps its place while
+/// another is shown.
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(SleepSession.self) private var sleep
     @State private var tab: MainTab
     @State private var noctisPath: [MainTab]
     @State private var sheet: Sheet?
+    @State private var stage = StageState()
 
     private enum Sheet: Identifiable {
         case profile, people, place, consent
@@ -59,20 +61,26 @@ struct MainView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            TonightTab()
-                .tabItem { Label("Tonight", systemImage: "moon.stars") }
-                .tag(MainTab.tonight)
-            SleepTab()
-                .tabItem { Label("Sleep", systemImage: "bed.double") }
-                .tag(MainTab.sleep)
-            DeviceTab(path: $noctisPath)
-                .tabItem { Label { Text("NOCTIS") } icon: { Image(uiImage: GlyphImage.template(.device)) } }
-                .tag(MainTab.device)
+        ZStack {
+            page(.tonight) { TonightTab() }
+            page(.sleep) { SleepTab() }
+            page(.device) { DeviceTab(path: $noctisPath) }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            BrandTabBar(selection: $tab)
+                .padding(.bottom, 2)
+                .environment(\.glassTint, 0.35)
+        }
+        .background(Brand.night.ignoresSafeArea())
+        .environment(stage)
         .tint(Ink.accent)
+        .onAppear { stage.update(weather: model.current, place: model.local.place) }
+        .onChange(of: model.current) { _, now in
+            // A new place clears the weather for a moment: keep the sky as it is until the new weather arrives.
+            if now != nil || model.local.place == nil { stage.update(weather: now, place: model.local.place) }
+        }
+        .onChange(of: model.local.place) { _, place in stage.update(weather: stage.fade.weather, place: place) }
         .environment(\.noctisActions, actions)
-        .onChange(of: tab) { _, _ in Haptics.selection() }
         .sheet(item: $sheet) { which in
             switch which {
             case .profile: ProfileSheet()
@@ -98,6 +106,18 @@ struct MainView: View {
             SleepModeView()
                 .environment(\.noctisActions, actions)
         }
+    }
+
+    /// One page: on screen and drawing NOCTIS when it is the tab chosen, kept (with its scroll and its open pages) when not.
+    private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
+        let on = tab == which
+        return content()
+            .environment(\.activePage, on)
+            .opacity(on ? 1 : 0)
+            .allowsHitTesting(on)
+            .accessibilityHidden(!on)
+            .zIndex(on ? 1 : 0)
+            .animation(.easeInOut(duration: 0.28), value: on)
     }
 
     private var nightShowing: Binding<Bool> {

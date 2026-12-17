@@ -55,6 +55,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        UIUserInterfaceStyle: Dark
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIAppFonts:
@@ -63,6 +64,11 @@ targets:
           - Manrope-SemiBold.ttf
           - Manrope-Bold.ttf
           - Manrope-ExtraBold.ttf
+          - Sora-Thin.ttf
+          - Sora-ExtraLight.ttf
+          - Sora-Light.ttf
+          - Sora-Regular.ttf
+          - Sora-SemiBold.ttf
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIRequiredDeviceCapabilities:

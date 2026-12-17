@@ -52,6 +52,8 @@ public final class AppModel {
     /// True while the app is asking NOCTIS something it hasn't had an answer to.
     public private(set) var isRefreshing = false
     public private(set) var morning: Morning?
+    /// The weather right now where the owner lives, for the sky behind the pages. Nil until it has loaded.
+    public private(set) var current: CurrentWeather?
     public private(set) var weatherState: WeatherState = .loading
     /// The next week from Google Calendar, nil until NOCTIS has sent it (or when it isn't connected).
     public private(set) var googleEvents: [CalendarEvent]?
@@ -1144,6 +1146,12 @@ public final class AppModel {
             weatherState = .noPlace
             return
         }
+        async let now: Void = loadCurrent(at: p)
+        await loadTomorrow(at: p, hadForecast: hadForecast)
+        await now
+    }
+
+    private func loadTomorrow(at p: Place, hadForecast: Bool) async {
         do {
             let m = try await weatherService.tomorrow(at: p)
             guard local.place == p else { return }           // another place was chosen meanwhile
@@ -1157,9 +1165,15 @@ public final class AppModel {
         }
     }
 
+    private func loadCurrent(at p: Place) async {
+        guard let c = try? await weatherService.now(at: p), local.place == p else { return }
+        current = c
+    }
+
     public func setPlace(_ p: Place) {
         mutate { $0.place = p }
         morning = nil
+        current = nil
         weatherState = .loading
         say("Weather for \(p.name)")
         Task { [weak self] in await self?.loadWeather() }

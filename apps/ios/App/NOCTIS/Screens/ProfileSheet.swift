@@ -209,7 +209,7 @@ struct ProfileSheet: View {
                 divider
                 tapRow(.mail, "Contact us", detail: "hello@offhours.tech", trailing: true) { openURL(Legal.contact) }
                 divider
-                tapRow(.info, "Licences", detail: "Manrope, and the software NOCTIS is built on", trailing: true) { showLicences = true }
+                tapRow(.info, "Licences", detail: "Sora, Manrope, and the software NOCTIS is built on", trailing: true) { showLicences = true }
             }
         }
     }
@@ -347,8 +347,11 @@ struct LicencesSheet: View {
 
     var body: some View {
         SheetPage(title: "Licences", detail: "NOCTIS is built on open work. Thank you to the people who made it.", onClose: { dismiss() }) {
-            LabeledSection("Typeface") {
-                licenceCard(id: "manrope", title: "Manrope", detail: "For the offhours wordmark. The Manrope Project Authors. SIL Open Font License 1.1.", text: Licences.ofl)
+            LabeledSection("Typefaces") {
+                VStack(spacing: 12) {
+                    licenceCard(id: "sora", title: "Sora", detail: "For the big numbers. The Sora Project Authors. SIL Open Font License 1.1.", text: Licences.oflSora)
+                    licenceCard(id: "manrope", title: "Manrope", detail: "For the offhours wordmark. The Manrope Project Authors. SIL Open Font License 1.1.", text: Licences.ofl)
+                }
             }
             LabeledSection("Software") {
                 VStack(spacing: 12) {
@@ -407,6 +410,7 @@ struct LicencesSheet: View {
 /// The licence texts that ship inside the app, set so they read on a phone.
 enum Licences {
     static let ofl = reflow(bundled("OFL-Manrope"))
+    static let oflSora = reflow(bundled("OFL-Sora"))
     static let apache = reflow(bundled("Apache-2.0"))
 
     /// The notice for the small IsAppEncrypted helper that comes inside Google Utilities.

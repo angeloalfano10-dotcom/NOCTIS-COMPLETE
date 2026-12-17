@@ -329,6 +329,22 @@ struct AlarmSheet: View {
                 Notice(text: staleWarning ? "\(saveError) Keep your edits open and retry when NOCTIS answers." : saveError, kind: .error)
             }
 
+            // The wake time in the same thin numbers as the sky behind Tonight; the wheel under it sets it.
+            VStack(spacing: 0) {
+                Text(Numerals.time(time))
+                    .font(.sora(88, .thin, relativeTo: .largeTitle))
+                    .monospacedDigit()
+                    .foregroundStyle(Ink.primary)
+                    .contentTransition(.numericText())
+                    .animation(.smooth(duration: 0.25), value: time)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("\(StageWords.day(of: timeline.latestRing, from: now)), \(StageWords.until(timeline.latestRing.timeIntervalSince(now)))")
+                    .noctis(.small, .secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+
             DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
