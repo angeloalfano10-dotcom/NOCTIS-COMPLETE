@@ -88,19 +88,19 @@ struct WelcomeView: View {
                 Button("Explore without a device") { preview.start() }
                     .frame(minHeight: 44).accessibilityHint("Uses sample data only")
             } else {
-            // Apple's own button and Google's button as its branding guidelines draw it: not redrawn by us.
-            if model.appleSignInEnabled {
-                AppleSignInButton(busy: busy == .apple) { start(.apple) }
+                // Apple's own button and Google's button as its branding guidelines draw it: not redrawn by us.
+                if model.appleSignInEnabled {
+                    AppleSignInButton(busy: busy == .apple) { start(.apple) }
+                        .disabled(busy != nil)
+                }
+                GoogleSignInButton(busy: busy == .google) { start(.google) }
                     .disabled(busy != nil)
-            }
-            GoogleSignInButton(busy: busy == .google) { start(.google) }
+                PillButton(title: "Continue with email", kind: .secondary, icon: .glyph(.mail)) {
+                    notice = nil
+                    showEmail = true
+                }
                 .disabled(busy != nil)
-            PillButton(title: "Continue with email", kind: .secondary, icon: .glyph(.mail)) {
-                notice = nil
-                showEmail = true
-            }
-            .disabled(busy != nil)
-            Button("Cancel") { dismiss() }.frame(minHeight: 44)
+                Button("Cancel") { dismiss() }.frame(minHeight: 44)
             }
             SwiftUI.Link("Privacy", destination: Legal.privacy).font(.footnote).frame(minHeight: 44)
         }

@@ -374,14 +374,23 @@ struct Segmented: View {
     let items: [String]
     @Binding var selection: Int
     var title = "Choose one"
+    @Environment(\.dynamicTypeSize) private var size
+
+    private var picker: some View {
+        Picker(title, selection: $selection) {
+            ForEach(items.indices, id: \.self) { i in Text(items[i]).tag(i) }
+        }
+    }
 
     var body: some View {
-        Picker(title, selection: $selection) {
-            ForEach(items.indices, id: \.self) { i in
-                Text(items[i]).tag(i)
+        Group {
+            if size.isAccessibilitySize || items.count > 4 {
+                picker.pickerStyle(.menu)
+            } else {
+                picker.pickerStyle(.segmented)
             }
         }
-        .pickerStyle(.segmented)
+        .frame(minHeight: 44)
         .onChange(of: selection) { _, _ in Haptics.selection() }
     }
 }

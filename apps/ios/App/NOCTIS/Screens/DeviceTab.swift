@@ -35,12 +35,12 @@ struct DeviceTab: View {
                     }
                 }
             }
-        .navigationDestination(for: MainTab.self) { page in
-            switch page {
-            case .assistant: AssistantTab(pushed: true)
-            default: ConnectionsTab(pushed: true)
+            .navigationDestination(for: MainTab.self) { page in
+                switch page {
+                case .assistant: AssistantTab(pushed: true)
+                default: ConnectionsTab(pushed: true)
+                }
             }
-        }
         }
         .alert("NOCTIS is linked", isPresented: $firstAlarm) {
             if model.alarms != nil && model.reach == .online && model.remote?.boardOffline != true {
@@ -129,6 +129,7 @@ struct ClockSettings: View {
                     } label: { Label("About & Support", systemImage: "info.circle") }
                 }
             }
+            .safeAreaInset(edge: .top) { SampleBanner() }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $account) { ProfileSheet() }
@@ -150,21 +151,23 @@ struct ClockSettings: View {
                     Text("Swipe up on the clock face and tap Wi-Fi. Choose a 2.4 GHz network.")
                 }
             }
-            Section("New alarm defaults") {
-                Picker("Wake window", selection: $window) {
-                    ForEach(DeviceAlarm.windows, id: \.self) { value in
-                        Text(value == 0 ? "Off" : "\(value) min").tag(value)
+            if !preview.isOn {
+                Section("New alarm defaults") {
+                    Picker("Wake window", selection: $window) {
+                        ForEach(DeviceAlarm.windows, id: \.self) { value in
+                            Text(value == 0 ? "Off" : "\(value) min").tag(value)
+                        }
+                    }
+                    Picker("Sunrise", selection: $sunrise) {
+                        ForEach(DeviceAlarm.lights, id: \.self) { value in
+                            Text(value == 0 ? "Off" : "\(value) min").tag(value)
+                        }
+                    }
+                    Picker("Sound", selection: $tone) {
+                        ForEach(DeviceAlarm.tones.indices, id: \.self) { i in Text(DeviceAlarm.tones[i]).tag(i) }
                     }
                 }
-                Picker("Sunrise", selection: $sunrise) {
-                    ForEach(DeviceAlarm.lights, id: \.self) { value in
-                        Text(value == 0 ? "Off" : "\(value) min").tag(value)
-                    }
-                }
-                Picker("Sound", selection: $tone) {
-                    ForEach(DeviceAlarm.tones.indices, id: \.self) { i in Text(DeviceAlarm.tones[i]).tag(i) }
-                }
-            }.disabled(preview.isOn)
+            }
         }
         .navigationTitle("Device")
     }

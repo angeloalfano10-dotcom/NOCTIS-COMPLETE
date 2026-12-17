@@ -15,7 +15,9 @@ struct SetupView: View {
                 if model.linked {
                     Text("Your clock is linked").font(.largeTitle.bold())
                     Text("An alarm is confirmed only when NOCTIS sends it back to this phone.")
-                    if model.alarms != nil && model.reach == .online && model.remote?.boardOffline != true {
+                    if (model.alarms?.count ?? 0) >= DeviceAlarm.limit {
+                        Text("All alarm slots are in use. Open NOCTIS to edit an existing alarm.")
+                    } else if model.alarms != nil && model.reach == .online && model.remote?.boardOffline != true {
                         StageButton(title: "Set my first alarm") {
                             firstAlarm = true
                             model.finishSetup()

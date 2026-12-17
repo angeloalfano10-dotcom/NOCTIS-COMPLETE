@@ -23,6 +23,7 @@ struct SleepModeView: View {
 
 private struct NightView: View {
     @Environment(SleepSession.self) private var sleep
+    @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The screen fades to almost nothing after a little while, so it doesn't light the room. A touch brings it back.
@@ -136,9 +137,11 @@ private struct NightView: View {
     @ViewBuilder private var wakeLine: some View {
         if let next = sleep.nextAlarm {
             let at = next.at.formatted(date: .omitted, time: .shortened)
-            let line = next.alarm.window > 0
+            let schedule = next.alarm.window > 0
                 ? "Room sound may trigger the alarm between \(next.at.addingTimeInterval(-Double(next.alarm.window) * 60).formatted(date: .omitted, time: .shortened)) and \(at)."
                 : "NOCTIS rings at \(at)."
+            let stale = model.reach != .online || model.remote?.boardOffline == true
+            let line = stale ? "Last known alarm · \(at). Check the clock." : schedule
             Label {
                 Text(line).noctis(.small, .night).fixedSize(horizontal: false, vertical: true)
             } icon: {

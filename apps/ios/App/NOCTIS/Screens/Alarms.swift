@@ -318,10 +318,6 @@ struct AlarmSheet: View {
             if let conflictState {
                 conflictBanner(conflictState)
             }
-            if let saveError {
-                Notice(text: staleWarning ? "\(saveError) Keep your edits open and retry when NOCTIS answers." : saveError, kind: .error)
-            }
-
             DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
@@ -335,7 +331,7 @@ struct AlarmSheet: View {
 
             DisclosureGroup("Morning timeline") {
                 AlarmTimelineView(timeline: timeline)
-            }
+            }.frame(minHeight: 44)
 
             LabeledSection("Schedule", trailing: alarm.daysText) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -458,6 +454,12 @@ struct AlarmSheet: View {
             }
         } bar: {
             SheetBar {
+                if let saveError {
+                    Text(staleWarning ? "\(saveError) Retry when NOCTIS answers." : saveError)
+                        .font(.footnote).foregroundStyle(Ink.red)
+                } else if conflictState != nil {
+                    Text("Review the clock’s changes above before retrying.").font(.footnote)
+                }
                 StageButton(title: conflictState != nil ? "Retry save on NOCTIS" : (isNew ? "Set on NOCTIS" : "Save on NOCTIS"), busy: busy) {
                     Task { await run(.save(alarm)) }
                 }
@@ -642,7 +644,7 @@ private struct DayPicker: View {
     @Binding var days: [Int]
 
     var body: some View {
-        HStack(spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 8) {
             ForEach(1...7, id: \.self) { d in
                 let on = days.contains(d)
                 Button {

@@ -27,6 +27,7 @@ struct SheetPage<Content: View, Bar: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
+                    SampleBanner(inline: true)
                     if let detail {
                         Text(detail).noctis(.body, .secondary).fixedSize(horizontal: false, vertical: true)
                     }

@@ -54,7 +54,7 @@ struct TabPage<Content: View>: View {
     @ToolbarContentBuilder private var profileButton: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Button(action: actions.profile) {
-                Label("Profile", systemImage: "person.crop.circle").labelStyle(.iconOnly)
+                Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly)
             }
             .accessibilityHint("Your account and the app’s settings")
         }

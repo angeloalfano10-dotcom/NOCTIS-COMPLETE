@@ -42,9 +42,9 @@ struct StageEntry: TimelineEntry {
     /// any for this time.
     var moment: WidgetMoment {
         if !sample && !snapshot.linked { return Self.fallback(snapshot: snapshot, at: date) }
-        if !sample && (snapshot.offlineAtLastCheck || snapshot.confirmedAt.map({ date.timeIntervalSince($0) > 1800 }) == true) {
+        if !sample && (snapshot.offlineAtLastCheck || snapshot.confirmedAt.map({ date.timeIntervalSince($0) > 1800 }) != false) {
             return WidgetMoment(at: date, numerals: alarmAt.map { WidgetText.clock($0) } ?? "–",
-                                caption: "Last checked", strong: "Check clock", button: "Refresh",
+                                caption: "Last known", strong: "Check clock", button: "Refresh",
                                 action: .refresh, mood: .open, countsDown: alarmAt != nil)
         }
         if let found = board?.moment(at: date) { return found }
@@ -52,8 +52,8 @@ struct StageEntry: TimelineEntry {
     }
 
     var alarmAt: Date? {
-        if let at = board?.alarmAt, at > date { return at }
-        if let at = snapshot.nextRingAt, at > date { return at }
+        if sample { return board?.alarmAt }
+        if snapshot.linked, let at = snapshot.nextRingAt, at > date { return at }
         return nil
     }
 
@@ -519,7 +519,7 @@ struct TonightWidgetView: View {
 
     var body: some View {
         switch family {
-        case .accessoryInline: inline
+        case .accessoryInline: inline.widgetURL(m.action == .device ? WidgetLink.device.url : WidgetLink.tonight.url)
         case .accessoryRectangular: rectangular
         case .accessoryCircular: circular
         case .systemMedium: medium
@@ -552,7 +552,7 @@ struct TonightWidgetView: View {
             ZStack(alignment: .topLeading) {
                 Caption(text: dayWord, closed: m.mood == .closed, dark: dark)
                     .offset(x: 14, y: 13)
-                Text(countdown.map { $0.replacingOccurrences(of: " h ", with: " h\n") } ?? m.strong)
+                Text(m.action == .refresh ? "Refresh" : countdown.map { $0.replacingOccurrences(of: " h ", with: " h\n") } ?? m.strong)
                     .font(.system(size: 11.5, weight: .semibold))
                     .lineSpacing(0)
                     .foregroundStyle(dark ? Color(red: 20 / 255, green: 18 / 255, blue: 16 / 255).opacity(0.78) : .white.opacity(0.92))
@@ -658,9 +658,9 @@ struct TonightWidgetView: View {
 
     @ViewBuilder private var inline: some View {
         if let at = entry.alarmAt, m.countsDown {
-            Label("Alarm \(WidgetText.time(at))", systemImage: "alarm")
+            Label((m.action == .refresh ? "Last known " : "Alarm ") + WidgetText.time(at), systemImage: "alarm")
         } else {
-            Text(m.caption)
+            Text(m.action == .device ? "Link NOCTIS" : m.caption)
         }
     }
 
@@ -668,7 +668,7 @@ struct TonightWidgetView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 EyesMark(closed: m.mood == .closed)
-                Text("NOCTIS").font(.system(size: 13, weight: .semibold))
+                Text(m.action == .refresh ? "Last known" : "NOCTIS").font(.system(size: 13, weight: .semibold))
             }
             .widgetAccentable()
             if let at = entry.alarmAt, m.countsDown {
@@ -691,7 +691,7 @@ struct TonightWidgetView: View {
                 } currentValueLabel: {
                     VStack(spacing: 1) {
                         EyesMark(closed: m.mood == .closed)
-                        Text(m.numerals).font(.system(size: 12, weight: .bold)).monospacedDigit().minimumScaleFactor(0.7)
+                        Text(m.action == .device ? "Link" : m.action == .refresh ? "Check" : m.numerals).font(.system(size: 12, weight: .bold)).monospacedDigit().minimumScaleFactor(0.7)
                     }
                 }
                 .progressViewStyle(.circular)
@@ -700,7 +700,7 @@ struct TonightWidgetView: View {
                     AccessoryWidgetBackground()
                     VStack(spacing: 2) {
                         EyesMark(closed: m.mood == .closed)
-                        Text(m.numerals).font(.system(size: 12, weight: .bold)).monospacedDigit().minimumScaleFactor(0.7)
+                        Text(m.action == .device ? "Link" : m.action == .refresh ? "Check" : m.numerals).font(.system(size: 12, weight: .bold)).monospacedDigit().minimumScaleFactor(0.7)
                     }
                 }
             }
@@ -725,7 +725,7 @@ struct WeatherWidgetView: View {
         let w = entry.weather
         let day = entry.look.isDay
         StageCanvas(entry: entry, layout: .small, mood: mood) {
-            WidgetNumerals(text: w.map { "\($0.temperature)°" } ?? "–", size: 70, top: 22, anchor: .left(10), tracking: -0.06, width: 170)
+            WidgetNumerals(text: w.map { "\($0.temperature)°" } ?? "–", size: 43, top: 32, anchor: .left(10), tracking: -0.06, width: 170)
         } words: {
             ZStack(alignment: .topLeading) {
                 Caption(text: w?.place ?? "Add your place", icon: WidgetText.symbol(w?.condition, day: day))
