@@ -22,7 +22,7 @@ final class AlarmInteractionTests: XCTestCase {
         let confirm = app.buttons["End the night"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
         confirm.tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start my day"].waitForExistence(timeout: 5))
     }
 
     func testHoldFinishesWithoutAnExtraTap() {
@@ -30,7 +30,7 @@ final class AlarmInteractionTests: XCTestCase {
         let end = app.buttons["night.end"]
         XCTAssertTrue(end.waitForExistence(timeout: 10))
         end.press(forDuration: 1.4)
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start my day"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["End the night"].exists)
     }
 }

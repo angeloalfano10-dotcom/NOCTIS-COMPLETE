@@ -246,15 +246,24 @@ private struct MorningView: View {
                 if let night = sleep.finished {
                     if sleep.finishedTooShort {
                         Tile {
-                            Text("NOCTIS needs ten minutes of usable room readings to save a report.")
-                                .noctis(.body)
+                            Text("NOCTIS only caught a few minutes of the room, so there’s no report this time. Leave it plugged in by the bed tonight and it’ll have plenty to say.")
+                                .noctis(.body, .night)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
-                        NightReport(night: night)
+                        LastNightHero(night: night, nights: sleep.book.nights, eyebrow: "Last night")
+                        if night.hasObservedData {
+                            FigureGrid(figures: SleepCoach.figures(for: night, among: sleep.book.nights))
+                            Tile { FeelingPicker(night: night) }
+                        }
+                        if let tip = SleepCoach.tips(nights: sleep.book.nights, feelings: Feelings.shared.byNight,
+                                                     nextAlarm: sleep.nextAlarm?.at, now: adjustNow(Date())).first {
+                            LabeledSection("One for tonight") { TipCard(tip: tip, featured: true) }
+                        }
                     }
                 }
-                PillButton(title: "Done") {
+                PillButton(title: "Start my day") {
+                    Haptics.success()
                     let readable = sleep.finished != nil && !sleep.finishedTooShort
                     sleep.closeMorning()
                     if readable && !askedForRating && !preview.isOn && !sleep.book.showsSamples {
@@ -298,7 +307,9 @@ private struct MorningView: View {
 
     private var greeting: String {
         let name = model.name
-        return name.isEmpty ? "Good morning." : "Good morning, \(name)."
+        let hour = Calendar.current.component(.hour, from: adjustNow(Date()))
+        let hello = hour < 5 ? "Up already" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
+        return name.isEmpty ? "\(hello)." : "\(hello), \(name)."
     }
 }
 

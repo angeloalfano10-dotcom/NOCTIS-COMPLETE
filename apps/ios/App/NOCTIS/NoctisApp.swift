@@ -14,6 +14,8 @@ struct NoctisApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // The sleep coach's sentences tell the time the way the phone does (12 or 24 hour).
+        SleepCoach.timeText = { $0.formatted(date: .omitted, time: .shortened) }
         #if DEBUG
         if let scenario = Demo.scenario {
             let demo = Demo.makeModel(scenario)

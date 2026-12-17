@@ -13,34 +13,72 @@ struct SleepTab: View {
     @Environment(AppModel.self) private var model
     @State private var path: [UUID] = []
 
+    @State private var feelings = Feelings.shared
+
     var body: some View {
         let now = adjustNow(Date())
-        let review = WeeklySleepReview.build(from: sleep.book.nights, endingOn: now)
+        let nights = sleep.book.nights
+        let review = WeeklySleepReview.build(from: nights, endingOn: now)
         let last = sleep.book.latest
+        let tips = SleepCoach.tips(nights: nights, feelings: feelings.byNight, nextAlarm: sleep.nextAlarm?.at, now: now)
+        let patterns = SleepCoach.patterns(nights: nights, feelings: feelings.byNight)
         NavigationStack(path: $path) {
             TabPage(title: "Sleep", pushed: true) {
                 if let last {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(last.title(now: now)).font(.headline).foregroundStyle(Brand.dawn)
-                        Text(last.hasObservedData ? "\(roomSummary(last.observedQuietTime)) quiet" :
-                             (last.observedSlotCount > 0 ? "Limited readings" : "No room readings"))
-                            .font(.largeTitle.bold()).monospacedDigit()
-                        Text("Room activity · \(last.start.formatted(date: .omitted, time: .shortened)) – \(last.end.formatted(date: .omitted, time: .shortened))")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        if last.missingDuration > 0 {
-                            Text("\(roomSummary(last.missingDuration)) missing").font(.subheadline)
-                        }
-                        if last.totalSlotCount > 0 { RoomSoundChart(night: last) }
+                    VStack(alignment: .leading, spacing: 12) {
                         NavigationLink(value: last.id) {
-                            Label("View readings", systemImage: "chart.xyaxis.line").frame(minHeight: 44)
+                            LastNightHero(night: last, nights: nights, eyebrow: last.title(now: now))
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityHint("Opens the whole night")
+                        if last.hasObservedData {
+                            FigureGrid(figures: SleepCoach.figures(for: last, among: nights))
+                        }
+                    }
+                    if last.hasObservedData {
+                        Tile { FeelingPicker(night: last) }
+                    }
+                    LabeledSection("Tonight, try this", detail: "Picked from your own nights, best first.") {
+                        VStack(spacing: 10) {
+                            ForEach(Array(tips.enumerated()), id: \.element.id) { index, tip in
+                                TipCard(tip: tip, featured: index == 0)
+                            }
                         }
                     }
                     LabeledSection("This week") { WeeklyReviewCard(review: review) }
-                    if sleep.book.nights.count > 1 { history(now: now) }
+                    if !patterns.isEmpty {
+                        LabeledSection("What your nights say", detail: "From your last \(min(14, nights.filter(\.isValidForReview).count)) nights with good readings.") {
+                            PatternList(patterns: patterns)
+                        }
+                    } else {
+                        LabeledSection("What your nights say") {
+                            Tile {
+                                Text("Three good nights and NOCTIS starts spotting your patterns: your calmest hours, how long you take to settle, what makes a good morning.")
+                                    .noctis(.body, .custom(CoachInk.soft))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    if nights.count > 1 { history(now: now) }
                 } else {
-                    ContentUnavailableView("No nights yet", systemImage: "moon.stars",
-                        description: Text("Start sleep on NOCTIS to see room activity here in the morning."))
-                    StageButton(title: "Go to Tonight") { actions.tab(.tonight) }
+                    VStack(spacing: 16) {
+                        DeviceView(mood: .sleep, interactive: false).frame(width: 120)
+                        Text("No nights yet").noctis(.hero, .night)
+                        Text("Tap Start sleep tonight and leave NOCTIS by the bed. In the morning this page fills up with how the night went and what to try next.")
+                            .noctis(.body, .custom(CoachInk.soft))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        StageButton(title: "Go to Tonight") { actions.tab(.tonight) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                    LabeledSection("Tonight, try this") {
+                        VStack(spacing: 10) {
+                            ForEach(Array(tips.enumerated()), id: \.element.id) { index, tip in
+                                TipCard(tip: tip, featured: index == 0)
+                            }
+                        }
+                    }
                 }
                 if model.externalSleepAccess == .allowed {
                     LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: last) }
@@ -48,6 +86,7 @@ struct SleepTab: View {
                 HowItWorks()
             }
             .toolbar { SettingsButton() }
+            .onChange(of: path) { _, _ in Haptics.tap() }
             .navigationDestination(for: UUID.self) { id in
                 if let night = sleep.book.nights.first(where: { $0.id == id }) { NightPage(night: night) }
             }
@@ -115,6 +154,13 @@ struct NightPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 12) {
+                    LastNightHero(night: night, nights: sleep.book.nights)
+                    if night.hasObservedData {
+                        FigureGrid(figures: SleepCoach.figures(for: night, among: sleep.book.nights))
+                        Tile { FeelingPicker(night: night) }
+                    }
+                }
                 NightReport(night: night)
                 if !sleep.book.showsSamples {
                     PillButton(title: "Delete this night", kind: .destructive) { confirmDelete = true }

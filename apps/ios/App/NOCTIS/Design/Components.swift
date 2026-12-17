@@ -6,7 +6,7 @@ import NoctisCore
 /// Every button gives a little under the finger and springs back.
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = 0.97
-    var haptic = false
+    var haptic = true
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -79,7 +79,7 @@ struct PillButton: View {
             .background { backdrop }
             .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle(scale: kind == .quiet ? 0.98 : 0.97, haptic: kind != .quiet))
+        .buttonStyle(PressStyle(scale: kind == .quiet ? 0.98 : 0.97))
         .disabled(busy)
         .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(busy ? "\(title), working" : title)

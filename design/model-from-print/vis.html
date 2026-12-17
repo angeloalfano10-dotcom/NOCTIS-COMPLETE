@@ -1,0 +1,27 @@
+<!doctype html><html><body><script type="module">
+import * as THREE from './node_modules/three/build/three.module.js';
+async function bin(u){return new Float32Array(await (await fetch(u)).arrayBuffer());}
+const T=await bin('vis_tris.bin'), O=await bin('vis_occ.bin');
+const n=T.length/9, no=O.length/9;
+const pos=new Float32Array((n+no)*9); pos.set(T); pos.set(O,n*9);
+const col=new Float32Array((n+no)*9);
+for(let i=0;i<n+no;i++){const id=i<n?i+1:0xFFFFFF; const r=(id>>16)&255,g=(id>>8)&255,b=id&255;
+ for(let k=0;k<3;k++){col[i*9+k*3]=r/255;col[i*9+k*3+1]=g/255;col[i*9+k*3+2]=b/255;}}
+const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3)); geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+const scene=new THREE.Scene(); scene.add(new THREE.Mesh(geo,mat)); scene.background=new THREE.Color(0,0,0);
+const R=+(new URLSearchParams(location.search).get("r")||1024); const ren=new THREE.WebGLRenderer({antialias:false,preserveDrawingBuffer:true}); ren.setSize(R,R); ren.setPixelRatio(1);
+ren.outputColorSpace=THREE.LinearSRGBColorSpace; THREE.ColorManagement.enabled=false;
+const rt=new THREE.WebGLRenderTarget(R,R,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+const cam=new THREE.OrthographicCamera(-75,75,75,-75,1,400); const c0=new THREE.Vector3(0,0,43);
+const N=+(location.hash.slice(1)||192); const counts=new Uint32Array(n+1); const buf=new Uint8Array(R*R*4);
+for(let k=0;k<N;k++){const y=1-2*(k+0.5)/N, r=Math.sqrt(1-y*y), ph=k*Math.PI*(3-Math.sqrt(5));
+ const d=new THREE.Vector3(Math.cos(ph)*r,y,Math.sin(ph)*r);
+ cam.position.copy(c0).addScaledVector(d,200); cam.up.set(Math.abs(y)>0.99?1:0,Math.abs(y)>0.99?0:1,0); cam.lookAt(c0); cam.updateMatrixWorld();
+ ren.setRenderTarget(rt); ren.render(scene,cam); ren.readRenderTargetPixels(rt,0,0,R,R,buf);
+ const seen=new Uint8Array(n+1);
+ for(let p=0;p<R*R;p++){const id=(buf[p*4]<<16)|(buf[p*4+1]<<8)|buf[p*4+2]; if(id>0&&id<=n) seen[id]=1;}
+ for(let i=1;i<=n;i++) counts[i]+=seen[i];
+}
+window.RESULT=Array.from(counts.slice(1)); window.N=N; document.title='done';
+</script></body></html>

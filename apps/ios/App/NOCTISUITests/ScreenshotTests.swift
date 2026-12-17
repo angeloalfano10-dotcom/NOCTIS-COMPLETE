@@ -18,7 +18,7 @@ final class ScreenshotTests: XCTestCase {
     /// `dark` opens it in Dark mode (the demo's own switch: the simulator ignores `-AppleInterfaceStyle`) and `text` with a larger
     /// text size, the way a person would set it in Settings.
     private func capture(_ scenario: String, pages: Int = 1, settle: TimeInterval = 2.5, dark: Bool = false, text: String? = nil,
-                         sky: String? = nil, time: String? = nil,
+                         sky: String? = nil, time: String? = nil, extra: [String] = [], label: String = "",
                          file: StaticString = #filePath, line: UInt = #line) {
         let app = XCUIApplication()
         var arguments = ["-NOCTIS_DEMO", scenario, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -26,11 +26,11 @@ final class ScreenshotTests: XCTestCase {
         if let text { arguments += ["-UIPreferredContentSizeCategoryName", text] }
         if let sky { arguments += ["-NOCTIS_SKY", sky] }
         if let time { arguments += ["-NOCTIS_TIME", time] }
-        app.launchArguments = arguments
+        app.launchArguments = arguments + extra
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "The app didn't start for \(scenario)", file: file, line: line)
         Thread.sleep(forTimeInterval: settle)          // let the first animations finish
-        let name = scenario + (dark ? "-dark" : "") + (text == nil ? "" : "-bigtext")
+        let name = scenario + label + (dark ? "-dark" : "") + (text == nil ? "" : "-bigtext")
             + (sky.map { "-sky-\($0)" } ?? "") + (time.map { "-at-" + $0.replacingOccurrences(of: ":", with: "") } ?? "")
         keep(name)
         if pages > 1 {
@@ -52,6 +52,8 @@ final class ScreenshotTests: XCTestCase {
     func testSetupConnect() { capture("setup3") }
     func testTonight() { capture("tonight", pages: 3) }
     func testTonightFresh() { capture("tonightFresh") }
+    /// The moment after an alarm is saved: the time, the tick, the line under it.
+    func testAlarmSet() { capture("tonight", settle: 4.5, extra: ["-NOCTIS_ALARMSET"], label: "-alarmset") }
     func testSleep() { capture("sleep", pages: 4, settle: 3.0) }
     func testSleepEmpty() { capture("sleepEmpty") }
     func testNight() { capture("night", settle: 3.0) }

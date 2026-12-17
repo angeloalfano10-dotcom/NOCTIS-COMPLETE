@@ -38,7 +38,7 @@ struct AlarmsSection: View {
                     }
                     if list.isEmpty {
                         Tile(padding: 0) {
-                            RowItem(glyph: .moon, title: "No alarms yet", detail: "Add one and NOCTIS wakes you gradually, with sound and sunrise glow.")
+                            RowItem(glyph: .moon, title: "No alarms yet", detail: "Add one and NOCTIS wakes you gently, with sound and vibration. Your phone can stay on silent.")
                         }
                     } else {
                         Tile(padding: 0) {
@@ -108,7 +108,8 @@ struct AlarmsSection: View {
                         inlineFeedback = "The alarm list changed. Check it before trying again."
                         return
                     }
-                    _ = await send(next)
+                    let outcome = await send(next)
+                    if case .saved = outcome { if on { AlarmCelebration.shared.show(next[i]) } else { Haptics.success() } }
                 }
             })
     }
@@ -130,7 +131,11 @@ struct AlarmsSection: View {
         case .delete(let id):
             base.removeAll { $0.id == id }
         }
-        return await send(base)
+        let outcome = await send(base)
+        if case .saved = outcome {
+            if case .save(let edited) = result, edited.on { AlarmCelebration.shared.show(edited) } else { Haptics.success() }
+        }
+        return outcome
     }
 
     @discardableResult
@@ -141,7 +146,7 @@ struct AlarmsSection: View {
         if draft == next { draft = nil }
         switch outcome {
         case .saved:
-            Haptics.success()
+            break
         case .conflict(_, _, let message):
             inlineFeedback = message
             Haptics.warning()
@@ -174,7 +179,9 @@ enum AlarmCoordinator {
         }
         let outcome = await model.saveAlarmsWithOutcome(next)
         switch outcome {
-        case .saved: Haptics.success()
+        case .saved:
+            // The celebration brings its own haptic, timed with the tick.
+            if case .save(let edited) = result, edited.on { AlarmCelebration.shared.show(edited) } else { Haptics.success() }
         case .conflict, .failed: Haptics.warning()
         }
         return outcome
@@ -197,7 +204,7 @@ private struct AlarmRow: View {
         var parts = [alarm.daysText]
         if alarm.window > 0 { parts.append("window \(alarm.window) min") }
         let glow = alarm.sunrise ?? 10
-        parts.append(glow > 0 ? "sunrise \(glow) min" : "sunrise off")
+        parts.append(glow > 0 ? "screen glow \(glow) min" : "screen glow off")
         return parts.joined(separator: " · ")
     }
 
@@ -383,15 +390,15 @@ struct AlarmSheet: View {
                 }
             }
 
-            LabeledSection("Sunrise glow") {
+            LabeledSection("Screen glow") {
                 VStack(alignment: .leading, spacing: 10) {
                     Segmented(items: ["Off", "5 min", "10 min", "20 min"], selection: Binding(
                         get: { DeviceAlarm.lights.firstIndex(of: alarm.sunrise ?? 10) ?? 2 },
                         set: { alarm.sunrise = DeviceAlarm.lights[$0] }
-                    ), title: "Sunrise glow")
+                    ), title: "Screen glow")
                     Footnote((alarm.sunrise ?? 10) == 0
-                             ? "Sunrise glow is off for this alarm."
-                             : "Screen glow fades toward dawn amber starting \(alarm.sunrise ?? 10) min before your latest ring.")
+                             ? "The screen stays dark until it rings."
+                             : "NOCTIS’s screen warms up \(alarm.sunrise ?? 10) min before your latest ring. The sound and vibration do the waking.")
                 }
             }
 
@@ -600,13 +607,13 @@ struct AlarmTimelineView: View {
                     )
                     if let sunrise = timeline.plannedSunrise {
                         markerColumn(
-                            title: "Sunrise glow",
+                            title: "Screen glow",
                             value: sunrise.formatted(date: .omitted, time: .shortened),
                             color: Ink.lamp
                         )
                     } else {
                         markerColumn(
-                            title: "Sunrise glow",
+                            title: "Screen glow",
                             value: "Off",
                             color: Ink.tertiary
                         )

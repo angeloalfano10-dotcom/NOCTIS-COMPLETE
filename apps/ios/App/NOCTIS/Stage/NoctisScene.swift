@@ -174,120 +174,107 @@ final class NoctisScene {
     // MARK: - The device
 
     private func buildBody() {
-        let W = Self.W, H = Self.H, FD = Self.FD, RW = Self.RW, RD = Self.RD
-        let plastic = Self.plastic(repeat: 2.25)
+        // The case is the print files themselves: front shell and back shell, put together as they fit, smoothed where
+        // the printer would round them and shaded in the hollows (made by design/model-from-print).
+        let shell = SCNNode(geometry: Self.printedCase)
+        shell.castsShadow = true
+        body.addChildNode(shell)
 
-        // The rear housing: its side profile, extruded across, with rounded edges.
-        let bevel: CGFloat = 0.38
-        let profile = Self.roundedPolygon([
-            CGPoint(x: 0.38, y: 0), CGPoint(x: -1.22, y: H - 0.12), CGPoint(x: -2.12, y: H - 0.12),
-            CGPoint(x: -RD, y: 5.85), CGPoint(x: -RD, y: 0),
-        ], radius: 0.5)
-        let rearShape = SCNShape(path: profile, extrusionDepth: RW)
-        rearShape.chamferRadius = bevel
-        rearShape.chamferProfile = Self.roundChamfer
-        rearShape.materials = [Self.plastic(repeat: 2)]
-        let rear = SCNNode(geometry: rearShape)
-        rear.eulerAngles.y = -.pi / 2
-        rear.castsShadow = true
-        body.addChildNode(rear)
-
-        // The front block: a rounded box leaning back 10 degrees, its base flat on the sill. The lean is a shear, so
-        // the bottom stays level.
-        let k = Float(tan(Double.pi / 18))
-        var shear = SCNMatrix4Identity
-        shear.m23 = -k
-        front.transform = shear
+        // The screen sits just behind the front lip, leaning back with the face (10 degrees).
+        front.position = SCNVector3(0, Self.windowY, Self.windowZ)
+        front.eulerAngles.x = -Float.pi / 18
         body.addChildNode(front)
 
-        let block = SCNNode(geometry: SCNBox(width: W, height: H, length: FD, chamferRadius: 0.27))
-        block.geometry?.materials = [plastic]
-        block.position = SCNVector3(0, Float(H / 2), Float(FD / 2))
-        block.castsShadow = true
-        front.addChildNode(block)
-
-        // The screen: an unlit black panel in a thin dark gasket, nearly edge to edge like the real one.
-        let SW = Self.SW, SH = Self.SH
-        let gasket = SCNPlane(width: SW + 0.08, height: SH + 0.08)
-        gasket.cornerRadius = 0.43
-        gasket.materials = [Self.matte(0x1B1B1D, roughness: 0.6)]
-        let gasketNode = SCNNode(geometry: gasket)
-        gasketNode.position = SCNVector3(0, Float(H / 2), Float(FD + 0.004))
-        front.addChildNode(gasketNode)
-
-        let screen = SCNPlane(width: SW, height: SH)
-        screen.cornerRadius = 0.39
-        screen.materials = [Self.constant(0x000000)]
-        let screenNode = SCNNode(geometry: screen)
-        screenNode.position = SCNVector3(0, Float(H / 2), Float(FD + 0.008))
-        front.addChildNode(screenNode)
+        let screen = SCNPlane(width: Self.SW + 0.1, height: Self.SH + 0.1)
+        screen.cornerRadius = 0.12
+        screen.materials = [Self.glass()]
+        front.addChildNode(SCNNode(geometry: screen))
 
         // The eyes sit just in front of the glass.
-        eyes.position = SCNVector3(0, Float(H / 2 + 0.015 * SH), Float(FD + 0.016))
+        eyes.position = SCNVector3(0, Self.eyeY, Self.eyeZ)
         front.addChildNode(eyes)
 
-
-        // The sides: eight vent slots on 4 mm centres and a small slot at the top and bottom near the front.
-        let deep = Self.constant(0x0C0C0D)
-        let details = SCNNode()
-        for side: CGFloat in [-1, 1] {
-            let x = Float(side * (W / 2 + 0.005))
-            for i in 0..<8 {
-                details.addChildNode(Self.slot(x: x, y: 3.68 + Float(i) * 0.394, z: 0.56,
-                                               length: 0.40, height: 0.24, material: deep))
-            }
-            details.addChildNode(Self.slot(x: x, y: Float(H * 0.83), z: Float(FD * 0.74), length: 0.3, height: 0.13, material: deep))
-            details.addChildNode(Self.slot(x: x, y: Float(H * 0.17), z: Float(FD * 0.74), length: 0.3, height: 0.13, material: deep))
-        }
-        // Recess at the upper right of the printed front shell.
-        let recess = SCNNode(geometry: SCNCylinder(radius: 0.275, height: 0.024))
-        recess.geometry?.materials = [Self.matte(0x343237, roughness: 0.84)]
-        recess.eulerAngles.z = .pi / 2
-        recess.position = SCNVector3(Float(W / 2), 7.80, 0.56)
-        details.addChildNode(recess)
-        let rim = SCNNode(geometry: SCNTorus(ringRadius: 0.255, pipeRadius: 0.027))
-        rim.geometry?.materials = [Self.matte(0x8E8B88, roughness: 0.7)]
-        rim.eulerAngles.z = .pi / 2
-        rim.position = recess.position
-        details.addChildNode(rim)
-        // The microphone hole on top.
-        let mic = SCNNode(geometry: SCNCylinder(radius: 0.08, height: 0.01))
-        mic.geometry?.materials = [deep]
-        mic.position = SCNVector3(0, Float(H + 0.004), Float(FD * 0.5))
-        details.addChildNode(mic)
-        front.addChildNode(details.flattenedClone())
-
-        // The back: 12 by 10 speaker holes and the round USB-C socket.
-        let back = SCNNode()
-        let backZ = Float(-RD - 0.004)
-        let hole = SCNPlane(width: 0.15, height: 0.15)
-        hole.cornerRadius = 0.075
-        hole.materials = [deep]
-        for i in 0..<12 {
-            for j in 0..<10 {
-                let n = SCNNode(geometry: hole)
-                n.position = SCNVector3(Float(-1.98 + Double(i) * 0.36), Float(1.81 + Double(j) * 0.36), backZ)
-                n.eulerAngles.y = .pi
-                back.addChildNode(n)
-            }
-        }
-        let usb = SCNNode(geometry: SCNCylinder(radius: 0.5, height: 0.25))
-        usb.geometry?.materials = [Self.matte(0x0B0B0C, roughness: 0.5)]
-        usb.eulerAngles.x = .pi / 2
-        usb.position = SCNVector3(Float(-(RW / 2 - 1.0)), 1.0, backZ - 0.05)
-        back.addChildNode(usb)
-        body.addChildNode(back.flattenedClone())
+        // The USB-C socket inside the round hole at the back.
+        let socket = SCNNode(geometry: SCNCylinder(radius: 0.62, height: 0.05))
+        socket.geometry?.materials = [Self.matte(0x0B0B0C, roughness: 0.6)]
+        socket.eulerAngles.x = .pi / 2
+        socket.position = SCNVector3(3.1, 0.82, -4.92)
+        body.addChildNode(socket)
+        let port = SCNNode(geometry: SCNBox(width: 0.9, height: 0.32, length: 0.06, chamferRadius: 0.15))
+        port.geometry?.materials = [Self.matte(0x6E6E72, roughness: 0.35)]
+        port.position = SCNVector3(3.1, 0.82, -4.88)
+        body.addChildNode(port)
 
         // Spin round the middle of the device's footprint.
-        body.position = SCNVector3(0, 0, 0.88)
+        body.position = SCNVector3(0, 0, 0.92)
     }
 
-    private static func slot(x: Float, y: Float, z: Float, length: CGFloat, height: CGFloat, material: SCNMaterial) -> SCNNode {
-        let box = SCNBox(width: 0.06, height: height, length: length, chamferRadius: min(height, length) / 2.2)
-        box.materials = [material]
-        let node = SCNNode(geometry: box)
-        node.position = SCNVector3(x, y, z)
-        return node
+    /// The middle of the screen window, in the case's own centimetres (base on y = 0, face forward).
+    private static let windowY: Float = 4.734, windowZ: Float = 2.365
+    static let eyeY = Float(0.015 * SH)
+    private static let eyeZ: Float = 0.012
+
+    /// The case's mesh from `Resources/Model/noctis-body.bin`: "NCM1", vertex count, index count and index size (UInt32
+    /// each), then positions (3 Float32, cm), then per vertex 3 Int8 normal components and a UInt8 of how open that
+    /// spot is to the room (0 inside a vent, 255 on a flat face), then the triangle indices.
+    static let printedCase: SCNGeometry = {
+        guard let url = Bundle.main.url(forResource: "noctis-body", withExtension: "bin"),
+              let data = try? Data(contentsOf: url), let geometry = caseGeometry(data) else {
+            // Never expected: the file ships in the app. A plain block keeps the page whole.
+            let box = SCNBox(width: W, height: H, length: FD + RD, chamferRadius: 0.4)
+            box.materials = [plastic(repeat: 2.25)]
+            return box
+        }
+        return geometry
+    }()
+
+    static func caseGeometry(_ data: Data) -> SCNGeometry? {
+        guard data.count > 16, data.prefix(4) == Data("NCM1".utf8) else { return nil }
+        func u32(_ at: Int) -> Int { Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: at, as: UInt32.self) }) }
+        let nv = u32(4), ni = u32(8), isz = u32(12)
+        let pBytes = nv * 12, nBytes = nv * 4
+        guard isz == 2 || isz == 4, data.count == 16 + pBytes + nBytes + ni * isz else { return nil }
+        let positions = data.subdata(in: 16..<16 + pBytes)
+        var normals = [SIMD3<Float>](), uvs = [SIMD2<Float>](), shade = [SIMD3<Float>]()
+        normals.reserveCapacity(nv); uvs.reserveCapacity(nv); shade.reserveCapacity(nv)
+        data.withUnsafeBytes { raw in
+            for i in 0..<nv {
+                let p = SIMD3<Float>(raw.loadUnaligned(fromByteOffset: 16 + i * 12, as: Float.self),
+                                     raw.loadUnaligned(fromByteOffset: 20 + i * 12, as: Float.self),
+                                     raw.loadUnaligned(fromByteOffset: 24 + i * 12, as: Float.self))
+                let o = 16 + pBytes + i * 4
+                let n = simd_normalize(SIMD3<Float>(Float(raw.load(fromByteOffset: o, as: Int8.self)),
+                                                    Float(raw.load(fromByteOffset: o + 1, as: Int8.self)),
+                                                    Float(raw.load(fromByteOffset: o + 2, as: Int8.self))) + 1e-6)
+                normals.append(n)
+                // Box mapping for the marble flecks: each face takes the two axes it lies along, one tile per 4 cm.
+                let a = simd_abs(n)
+                let uv = a.x >= a.y && a.x >= a.z ? SIMD2(p.z, p.y) : (a.y >= a.z ? SIMD2(p.x, p.z) : SIMD2(p.x, p.y))
+                uvs.append(uv / 4)
+                // Hollows darker: vents and the inside of holes read as depth, not as flat white.
+                let open = Float(raw.load(fromByteOffset: o + 3, as: UInt8.self)) / 255
+                let v = 0.1 + 0.9 * open
+                shade.append(SIMD3(v, v, v))
+            }
+        }
+        let indices = data.subdata(in: 16 + pBytes + nBytes..<data.count)
+        let sources = [
+            SCNGeometrySource(data: positions, semantic: .vertex, vectorCount: nv, usesFloatComponents: true,
+                              componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12),
+            SCNGeometrySource(data: normals.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .normal, vectorCount: nv,
+                              usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0,
+                              dataStride: MemoryLayout<SIMD3<Float>>.stride),
+            SCNGeometrySource(data: uvs.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .texcoord, vectorCount: nv,
+                              usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0,
+                              dataStride: MemoryLayout<SIMD2<Float>>.stride),
+            SCNGeometrySource(data: shade.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: nv,
+                              usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0,
+                              dataStride: MemoryLayout<SIMD3<Float>>.stride),
+        ]
+        let element = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: ni / 3, bytesPerIndex: isz)
+        let geometry = SCNGeometry(sources: sources, elements: [element])
+        geometry.materials = [plastic(repeat: 1)]
+        return geometry
     }
 
     // MARK: - The eyes
@@ -305,7 +292,7 @@ final class NoctisScene {
         SCNTransaction.animationDuration = still ? 0 : 0.35
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         eyes.position.x = dx
-        eyes.position.z = Float(Self.FD + 0.016)
+        eyes.position.z = Self.eyeZ
         SCNTransaction.commit()
 
         // Looking somewhere else is the same eyes moving; any other change draws the new shape and crossfades to it.
@@ -411,7 +398,7 @@ final class NoctisScene {
     func followPull(_ fraction: CGFloat) {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = fraction == 0 ? 0.18 : 0
-        eyes.position.y = Float(Self.H / 2 + 0.015 * Self.SH - fraction * 0.72)
+        eyes.position.y = Self.eyeY - Float(fraction) * 0.72
         SCNTransaction.commit()
     }
 
@@ -649,27 +636,16 @@ final class NoctisScene {
         return m
     }
 
-    private static let roundChamfer: UIBezierPath = {
-        let p = UIBezierPath()
-        p.move(to: CGPoint(x: 0, y: 1))
-        p.addArc(withCenter: CGPoint(x: 1, y: 1), radius: 1, startAngle: .pi, endAngle: .pi * 1.5, clockwise: true)
-        p.flatness = 0.02
-        return p
-    }()
-
-    /// A closed polygon with its corners rounded.
-    private static func roundedPolygon(_ points: [CGPoint], radius: CGFloat) -> UIBezierPath {
-        let path = CGMutablePath()
-        let n = points.count
-        let start = CGPoint(x: (points[0].x + points[n - 1].x) / 2, y: (points[0].y + points[n - 1].y) / 2)
-        path.move(to: start)
-        for i in 0..<n {
-            path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: radius)
-        }
-        path.closeSubpath()
-        let bezier = UIBezierPath(cgPath: path)
-        bezier.flatness = 0.02
-        return bezier
+    /// The screen's glass: black when the screen is dark, with a soft sheen where the light catches it.
+    private static func glass() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = UIColor(white: 0.004, alpha: 1)
+        m.roughness.contents = 0.22
+        m.metalness.contents = 0.0
+        m.clearCoat.contents = 0.6
+        m.clearCoatRoughness.contents = 0.08
+        return m
     }
 
     private static let speckleImage: UIImage = {

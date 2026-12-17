@@ -26,6 +26,7 @@ struct TonightTab: View {
                             VStack(alignment: .leading) { alarmTime(next.at); edit(next.alarm, state) }
                         }
                         if let window = state.wakeWindowText { Text(window).font(.subheadline) }
+                        bedLine(before: next.at, now: now)
                     } else {
                         Text(noAlarmHeadline(for: state.kind)).font(.title2.bold())
                     }
@@ -181,7 +182,7 @@ struct TonightTab: View {
         switch kind {
         case .disconnected: return model.linked ? "NOCTIS is offline" : "NOCTIS isn’t linked"
         case .stale: return "Alarms not confirmed yet"
-        case .noAlarm: return "No alarm set"
+        case .noAlarm: return "No alarm yet. Sleeping in?"
         default: return "No wake time set"
         }
     }
@@ -212,8 +213,25 @@ struct TonightTab: View {
     }
 
     private func lastNightDetail(_ night: SleepNight) -> String {
-        guard night.observedSlotCount > 0 else { return "No quiet time calculated" }
-        return "\(night.coveragePercent)% coverage · \(roomSummary(night.observedDuration)) with readings"
+        guard night.observedSlotCount > 0 else { return "NOCTIS didn’t catch enough of the room" }
+        guard night.hasObservedData else { return "\(night.coveragePercent)% coverage · \(roomSummary(night.observedDuration)) with readings" }
+        return SleepCoach.verdict(for: night, among: sleep.book.nights).title + " Tap for the details."
+    }
+
+    /// When to be in bed for a full night before this alarm, with a nudge once that time has gone.
+    @ViewBuilder private func bedLine(before alarm: Date, now: Date) -> some View {
+        let bed = SleepCoach.bedtime(before: alarm, nights: sleep.book.nights)
+        let left = alarm.timeIntervalSince(now)
+        if left > 0 && left < 20 * 3600 {
+            Label {
+                Text(bed > now ? "In bed by \(bed.formatted(date: .omitted, time: .shortened)) for a full night"
+                     : "Past your ideal bedtime. Every minute counts now.")
+            } icon: {
+                Image(systemName: "bed.double.fill")
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Brand.dawn)
+        }
     }
 
     // MARK: - Tomorrow

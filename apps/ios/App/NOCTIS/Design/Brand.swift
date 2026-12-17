@@ -206,7 +206,10 @@ struct StageButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
             ZStack {
                 Text(title)
                     .font(.headline)

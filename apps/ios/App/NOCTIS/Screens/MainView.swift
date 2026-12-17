@@ -78,6 +78,7 @@ struct MainView: View {
                 .tabItem { Label("NOCTIS", systemImage: "deskclock.fill") }.tag(MainTab.device)
         }
         .background(Brand.night.ignoresSafeArea())
+        .overlay { AlarmSetOverlay() }
         .environment(stage)
         .sensoryFeedback(.selection, trigger: tab)
         .tint(Ink.accent)
