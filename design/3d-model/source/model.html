@@ -1,0 +1,85 @@
+<!doctype html><body style="margin:0;background:transparent"><canvas id=c width=1200 height=1200></canvas>
+<script type=importmap>{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type=module>
+import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const q=new URLSearchParams(location.search);
+const ang=+(q.get('a')||-0.6), dim=+(q.get('dim')||.8), eyes=q.get('eyes')||'open', pitch=+(q.get('p')||0.12), zoom=+(q.get('z')||1), floor=q.get('floor');
+const bg=q.get('bg');
+const r=new THREE.WebGLRenderer({canvas:c,antialias:true,alpha:!bg,preserveDrawingBuffer:true});r.setSize(1200,1200);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=dim;r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+const s=new THREE.Scene();if(bg)s.background=new THREE.Color('#'+bg);
+s.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),0.04).texture;s.environmentIntensity=0.7;
+// ---- speckled plastic: light cool grey with grey shards. Tile = 4 cm.
+function speckle(){const N=1024,cv=document.createElement('canvas');cv.width=cv.height=N;const x=cv.getContext('2d');x.fillStyle='#e2e2df';x.fillRect(0,0,N,N);
+ let sd=11;const rnd=()=>(sd=(sd*1664525+1013904223)%4294967296)/4294967296;
+ const shard=(cx,cy,R)=>{const k=5+(rnd()*4|0),rot=rnd()*6.28,st=.45+rnd()*.5;x.beginPath();for(let i=0;i<k;i++){const a=rot+i/k*6.283,rr=R*(.55+rnd()*.6)*(i%2?st:1);const px=cx+Math.cos(a)*rr,py=cy+Math.sin(a)*rr*(.5+st*.5);i?x.lineTo(px,py):x.moveTo(px,py)}x.closePath();const g=80+rnd()*50|0;x.fillStyle=`rgb(${g},${g},${g+3})`;x.fill()};
+ for(let i=0;i<1400;i++)shard(rnd()*N,rnd()*N,1.2+rnd()*2.2);   // 0.1-0.3 mm
+ for(let i=0;i<800;i++)shard(rnd()*N,rnd()*N,3+Math.pow(rnd(),2)*8); // up to ~1 mm
+ for(let i=0;i<40;i++)shard(rnd()*N,rnd()*N,8+rnd()*6);
+ const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t}
+const tex=speckle();
+const mat=(rep)=>{const t=tex.clone();t.needsUpdate=true;t.repeat.set(rep,rep);return new THREE.MeshStandardMaterial({map:t,roughness:.78,metalness:0,bumpMap:t,bumpScale:.25})};
+const glossy=new THREE.MeshPhysicalMaterial({color:0x030304,roughness:.08,metalness:0,clearcoat:1,clearcoatRoughness:.05});
+const gasket=new THREE.MeshStandardMaterial({color:0x1b1b1d,roughness:.6});
+const hole=new THREE.MeshStandardMaterial({color:0x2a2a2c,roughness:.9});
+const deep=new THREE.MeshBasicMaterial({color:0x0c0c0d});
+const g=new THREE.Group();const fg=new THREE.Group();const fi=new THREE.Group();fg.add(fi);fi.position.z=-3.9;
+// dimensions in cm
+const W=8.4,H=9.0,FD=3.9, RW=7.7, RD=4.5, BACK=5.8;
+const front=new THREE.Mesh(new RoundedBoxGeometry(W,H,FD,6,.32),mat(H/4));front.position.set(0,H/2,FD/2);front.castShadow=true;fi.add(front);
+// rear housing: side profile (z back negative, y up), bevel 0.55 added outside
+const bv=.55,sh=new THREE.Shape();
+const P=[[.2,bv],[.2,H-.3-bv],[-1.55,H-.3-bv],[-(RD-bv),BACK-bv],[-(RD-bv),bv]];
+sh.moveTo(P[0][0],P[0][1]);P.slice(1).forEach(p=>sh.lineTo(p[0],p[1]));sh.closePath();
+const rg=new THREE.ExtrudeGeometry(sh,{depth:RW-2*bv,bevelEnabled:true,bevelSize:bv,bevelThickness:bv,bevelSegments:8,curveSegments:8});
+{const uv=rg.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/4,uv.getY(i)/4)}
+rg.rotateY(-Math.PI/2);rg.translate((RW-2*bv)/2,0,0);
+const rearM=new THREE.MeshStandardMaterial({map:tex,roughness:.78,bumpMap:tex,bumpScale:.25});
+const rear=new THREE.Mesh(rg,rearM);rear.castShadow=true;g.add(rear);
+// screen: recessed glossy panel with a thin dark gasket
+const rrect=(w,h,rad)=>{const s=new THREE.Shape();s.moveTo(-w/2+rad,-h/2);s.lineTo(w/2-rad,-h/2);s.quadraticCurveTo(w/2,-h/2,w/2,-h/2+rad);s.lineTo(w/2,h/2-rad);s.quadraticCurveTo(w/2,h/2,w/2-rad,h/2);s.lineTo(-w/2+rad,h/2);s.quadraticCurveTo(-w/2,h/2,-w/2,h/2-rad);s.lineTo(-w/2,-h/2+rad);s.quadraticCurveTo(-w/2,-h/2,-w/2+rad,-h/2);return s};
+const SW=W-.74,SH=H-.84;
+const gk=new THREE.Mesh(new THREE.ShapeGeometry(rrect(SW+.08,SH+.08,.54),10),gasket);gk.position.set(0,H/2,FD+.004);fi.add(gk);
+const scr=new THREE.Mesh(new THREE.ShapeGeometry(rrect(SW,SH,.5),10),glossy);scr.position.set(0,H/2,FD+.008);fi.add(scr);
+// eyes: white ovals with a soft dark rim (from the renders: 11% of screen width, 1.4 tall, inner gap 7.6%)
+const tint=new THREE.MeshBasicMaterial({color:new THREE.Color('#'+(q.get('tint')||'f7f7f5')),toneMapped:false});
+const rim=new THREE.MeshBasicMaterial({color:0x2a2a2a});
+const oval=(w,h,m)=>{const s=new THREE.Shape();s.absellipse(0,0,w/2,h/2,0,Math.PI*2);return new THREE.Mesh(new THREE.ShapeGeometry(s,40),m)};
+const pill=(w,h,m)=>{const v=h>w,rr=Math.min(w,h)/2,L=Math.max(w,h)/2-rr,s=new THREE.Shape();if(v){s.absarc(0,L,rr,0,Math.PI);s.absarc(0,-L,rr,Math.PI,Math.PI*2)}else{s.absarc(L,0,rr,-Math.PI/2,Math.PI/2);s.absarc(-L,0,rr,Math.PI/2,Math.PI*1.5)}s.closePath();return new THREE.Mesh(new THREE.ShapeGeometry(s,24),m)};
+const EW=.13*SW, EH=EW*1.45, GAP=.08*SW, EY=H/2+.015*SH;
+let dx=+(q.get('dx')||0),dy=+(q.get('dy')||0);if(eyes==='look'){dx=dx||-.45;dy=dy||-.3}
+for(const sx of [-1,1]){
+  const cx=sx*(GAP/2+EW/2)+dx; let w=EW,h=EH,y=EY+dy; const add=(m,z)=>{m.position.set(cx,y,FD+z);fi.add(m);return m};
+  if(eyes==='happy'){const arc=Math.PI*.8,t=new THREE.Mesh(new THREE.TorusGeometry(EW*.55,EW*.13,12,48,arc),tint);t.rotation.z=(Math.PI-arc)/2;y-=EH*.15;add(t,.02);continue}
+  if(eyes==='closed'){add(pill(EW*1.25,EW*.24,rim),.012);add(pill(EW*1.18,EW*.17,tint),.016);continue}
+  if(eyes==='surprised'){w*=1.06;h*=1.16}
+  if(eyes==='sad'){h*=.68;y-=EH*.2}
+  if(eyes==='sleepy'){h*=.5;w*=1.04;y-=EH*.18}
+  add(oval(w+.09,h+.09,rim),.012);add(oval(w,h,tint),.016);
+}
+// side details (both sides of the front block): 8 horizontal vent slots near the back, two small slots near the front
+const slot=(x,y,z,len,ht)=>{const m=new THREE.Mesh(new RoundedBoxGeometry(.06,ht,len,3,Math.min(ht,len)/2.2),deep);m.position.set(x,y,z);fi.add(m)};
+for(const sx of [-1,1]){const X=sx*(W/2+.005);
+  for(let i=0;i<9;i++)slot(X,H*.42+i*(H*.30/8),FD*.22,.42,.15);
+  slot(X,H*.83,FD*.74,.3,.13);slot(X,H*.17,FD*.74,.3,.13);}
+// top mic hole
+{const m=new THREE.Mesh(new THREE.CircleGeometry(.08,16),deep);m.rotation.x=-Math.PI/2;m.position.set(0,H+.005,FD*.5);fi.add(m)}
+// back face: 12 x 10 speaker holes and the round USB-C socket bottom right (seen from behind)
+const BZ=-RD-.004;
+const dg=new THREE.CircleGeometry(.065,14),im=new THREE.InstancedMesh(dg,deep,120);let k=0;
+for(let i=0;i<12;i++)for(let j=0;j<10;j++){const m4=new THREE.Matrix4().makeRotationY(Math.PI);m4.setPosition(-2.1+i*.38,2.1+j*.28,BZ);im.setMatrixAt(k++,m4)}g.add(im);
+const usb=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.25,40),new THREE.MeshStandardMaterial({color:0x0b0b0c,roughness:.5}));usb.rotation.x=Math.PI/2;usb.position.set(-(RW/2-1.0),1.0,BZ-.05);g.add(usb);
+const usbIn=new THREE.Mesh(new RoundedBoxGeometry(.42,.16,.05,2,.06),deep);usbIn.position.set(-(RW/2-1.0),1.0,BZ-.18);g.add(usbIn);
+{const k=Math.tan(+(q.get('front')??0.21));fg.matrixAutoUpdate=false;fg.matrix.set(1,0,0,0, 0,1,0,0, 0,-k,1,FD, 0,0,0,1);}g.add(fg);
+// pose: front leans back a little; the model floats
+const grp=new THREE.Group();grp.add(g);g.rotation.x=-(+(q.get('lean')??0));
+const bb=new THREE.Box3().setFromObject(grp);const ctr=bb.getCenter(new THREE.Vector3());grp.position.sub(ctr);
+const pv=new THREE.Group();pv.add(grp);pv.rotation.set(pitch,ang,0);s.add(pv);
+if(floor){const f=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.ShadowMaterial({opacity:.35}));f.rotation.x=-Math.PI/2;f.position.y=-(bb.max.y-bb.min.y)/2-0.02;f.receiveShadow=true;s.add(f)}
+const fov=+(q.get('fov')||16),dist=72*Math.tan(8*Math.PI/180)/Math.tan(fov*Math.PI/360)/zoom;const cam=new THREE.PerspectiveCamera(fov,1,1,400);cam.position.set(0,+(q.get('cy')||5)*dist/72*zoom,dist);cam.lookAt(0,0,0);
+const kl=new THREE.DirectionalLight(0xffffff,2.0);kl.position.set(-14,26,18);kl.castShadow=true;kl.shadow.mapSize.set(2048,2048);Object.assign(kl.shadow.camera,{left:-20,right:20,top:20,bottom:-20});kl.shadow.radius=8;s.add(kl);
+const fl=new THREE.DirectionalLight(0xfff4ea,.6);fl.position.set(18,6,20);s.add(fl);
+const rl=new THREE.DirectionalLight(0xffffff,+(q.get('rim')||1.2));rl.position.set(16,10,-22);s.add(rl);
+r.render(s,cam);window.done=1;
+</script>
