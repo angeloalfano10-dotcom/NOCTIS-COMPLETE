@@ -60,6 +60,11 @@ extern "C" {
 
 #define TAG "Noctis"
 
+// Fleet OTA marker verified by cloud/src/fleet.js inspectImage() so cloud/CI builds can be pushed wirelessly.
+#ifdef NOCTIS_FLEET_BUILD
+extern "C" __attribute__((used)) const char NOCTIS_FLEET_MARKER[] = "NOCTIS-FLEET-S3-4B-NVS-V1";
+#endif
+
 extern "C" void noctis_feeds_start(void);   // weather and calendar for the clock pages (end of file)
 
 class Pmic : public Axp2101 {
