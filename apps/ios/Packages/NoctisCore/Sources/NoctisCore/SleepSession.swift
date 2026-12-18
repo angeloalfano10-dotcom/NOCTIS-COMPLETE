@@ -161,7 +161,9 @@ public final class SleepSession {
             problem = .microphoneOff
             return
         case .notAsked:
-            guard await listener.requestAccess() else {
+            let granted = await listener.requestAccess()
+            guard generation == sessionGeneration, state == .idle else { return }
+            guard granted else {
                 problem = .microphoneOff
                 return
             }
