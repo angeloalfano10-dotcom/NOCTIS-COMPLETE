@@ -629,11 +629,14 @@ final class NoctisScene {
         // A timer, not a scene action: the colour must come back even when no view is drawing this scene (the night
         // screen took over), or NOCTIS would stay red.
         let start = Date()
-        tintTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { timer in
+        // On the main run loop in every mode, so it keeps fading while a page scrolls.
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { timer in
             let t = min(1, Date().timeIntervalSince(start) / duration)
-            apply(from + (target - from) * t * t * (3 - 2 * t))
+            MainActor.assumeIsolated { apply(from + (target - from) * t * t * (3 - 2 * t)) }
             if t >= 1 { timer.invalidate() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        tintTimer = timer
     }
 
     private var tintTimer: Timer?
