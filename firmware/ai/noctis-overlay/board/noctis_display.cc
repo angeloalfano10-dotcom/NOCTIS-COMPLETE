@@ -167,7 +167,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
             }
         }
     }
-    preload_next(sl, pos_px, len);
+    if (sl != SL_NONE) preload_next(sl, pos_px, len);
     if (s_cap_on && s_cap) memcpy(s_cap + pos_px, buf, len);
     uint32_t c = esp_cpu_get_cycle_count() - c0;
     if (c > s_fill_max_cyc) s_fill_max_cyc = c;
@@ -180,10 +180,13 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     return false;
 }
 
-// wait for the next frame boundary (at most ~50 ms, should the panel ever stop)
+// Always wait until s_frame_no actually increments so a stale binary semaphore token can never flip mid-scan (tearing).
 static void wait_frame() {
     uint32_t f = s_frame_no;
-    if (s_frame_no == f) xSemaphoreTake(s_switched, pdMS_TO_TICKS(50));
+    int tries = 0;
+    while (s_frame_no == f && tries++ < 4) {
+        if (xSemaphoreTake(s_switched, pdMS_TO_TICKS(25)) == pdFALSE) break;
+    }
 }
 
 // LVGL draws through the CPU cache, so new pixels can still sit in it, not yet in PSRAM. Write them out before the

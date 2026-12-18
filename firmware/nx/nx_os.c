@@ -1332,11 +1332,16 @@ static void backlight_update(float dt) {
  * which LVGL renders off-screen every frame; the capsule is a plain rounded rectangle and reads the same on eyes. */
 static void ellipse(lv_obj_t *o, float cx, float cy, float w, float h) {
   int iw = (int)(w + .5f), ih = (int)(h + .5f); if (iw < 2) iw = 2; if (ih < 2) ih = 2;
-  lv_obj_set_size(o, iw, ih); lv_obj_set_pos(o, (int)(cx - iw / 2.f + .5f), (int)(cy - ih / 2.f + .5f));
+  int nx = (int)(cx - iw / 2.f + .5f), ny = (int)(cy - ih / 2.f + .5f);
+  if (lv_obj_get_width(o) != iw || lv_obj_get_height(o) != ih) lv_obj_set_size(o, iw, ih);
+  if (lv_obj_get_x(o) != nx || lv_obj_get_y(o) != ny) lv_obj_set_pos(o, nx, ny);
 }
 static lv_color_t q8(lv_color_t c) { return lv_color_make(c.red & 0xF8, c.green & 0xF8, c.blue & 0xF8); }
 static void apply_color(lv_obj_t *o, lv_color_t c) {
   if (!lv_color_eq(lv_obj_get_style_bg_color(o, 0), c)) lv_obj_set_style_bg_color(o, c, 0);
+}
+static void apply_bg_opa(lv_obj_t *o, lv_opa_t opa) {
+  if (lv_obj_get_style_bg_opa(o, 0) != opa) lv_obj_set_style_bg_opa(o, opa, 0);
 }
 
 static void render(float dt, uint32_t now) {
@@ -1358,7 +1363,7 @@ static void render(float dt, uint32_t now) {
   for (int i = 0; i < 2; i++) {
     eye_o *o = &EO[i]; nx_eye_draw *e = &d[i]; int w = (int)(e->w + .5f), h = (int)(e->h + .5f);
     bool on = e->body_a > .01f; hidden(o->body, !on);
-    if (on) { ellipse(o->body, e->x, e->y, e->w, e->h); apply_color(o->body, S.eye_col); lv_obj_set_style_bg_opa(o->body, (lv_opa_t)(e->body_a * 255), 0); }
+    if (on) { ellipse(o->body, e->x, e->y, e->w, e->h); apply_color(o->body, S.eye_col); apply_bg_opa(o->body, (lv_opa_t)(e->body_a * 255)); }
     float lidf = fmaxf(E.lidT.v, E.lidB.v); float hf = clampf(1 - lidf * 5, 0, 1);
     bool faceish = S.m == M_IDLE || S.m == M_SLEEP || S.m == M_VOICE || S.m == M_BOOT || S.m == M_HELLO;   /* the glow belongs to the face, not the clock */
     bool halo = NX_HALO && faceish && on && e->w > 30 && hf > .02f;
@@ -1379,13 +1384,20 @@ static void render(float dt, uint32_t now) {
       lv_obj_set_style_border_color(o->ring, S.eye_col, 0); lv_obj_set_style_border_opa(o->ring, (lv_opa_t)(255 * .55f * (1 - pulse)), 0); }
   }
   PROF_ADD(4, pe0); pe0 = PROF_NOW();
-  /* edge glow: periwinkle when listening, warm amber when speaking */
-  nx_sp_set(&edge_a, S.listening ? 1 : (S.speaking ? .45f : 0), 90, 14);
-  bool eg = edge_a.v > .01f; float pul = S.listening ? .75f + .25f * sinf(now / 1800.f * 6.283f) : 1;
+  /* edge glow: single crisp perimeter strip (periwinkle listening / amber speaking) for silky-smooth voice animation */
+  nx_sp_set(&edge_a, S.listening ? 1 : (S.speaking ? .55f : 0), 90, 14);
+  bool eg = edge_a.v > .02f;
+  float pul = S.listening ? .78f + .22f * sinf(now / 1800.f * 6.283f) : 1.f;
   lv_color_t edge_col = S.listening ? k->edge_listen : k->edge_speak;
-  static const float EW[4] = {1, .6f, .34f, .16f};
-  for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { lv_obj_t *e = edge[i][j]; hidden(e, !eg);
-    if (eg) { apply_color(e, edge_col); lv_obj_set_style_bg_opa(e, (lv_opa_t)clampf(255 * edge_a.v * pul * EW[i], 0, 255), 0); } }
+  lv_opa_t eo = (lv_opa_t)((int)(clampf(255 * edge_a.v * pul, 0, 255) / 8) * 8);
+  for (int i = 0; i < 4; i++) {
+    bool show_layer = eg && i == 0;
+    for (int j = 0; j < 4; j++) {
+      lv_obj_t *e = edge[i][j];
+      hidden(e, !show_layer);
+      if (show_layer) { apply_color(e, edge_col); apply_bg_opa(e, eo); }
+    }
+  }
   /* dawn */
   bool dw = dawn_a.v > .01f; if (dw) dawn_render(k->scr, nx_mix(k->scr, k->dawn, clampf(dawn_a.v, 0, 1))); hidden(dawn, !dw || !dawn_buf);
   PROF_ADD(5, pe0); pe0 = PROF_NOW();
