@@ -61,9 +61,7 @@ extern "C" {
 #define TAG "Noctis"
 
 // Fleet OTA marker verified by cloud/src/fleet.js inspectImage() so cloud/CI builds can be pushed wirelessly.
-#ifdef NOCTIS_FLEET_BUILD
 extern "C" __attribute__((used)) const char NOCTIS_FLEET_MARKER[] = "NOCTIS-FLEET-S3-4B-NVS-V1";
-#endif
 
 extern "C" void noctis_feeds_start(void);   // weather and calendar for the clock pages (end of file)
 
@@ -324,6 +322,7 @@ private:
     esp_io_expander_handle_t io_expander_ = nullptr;
 
     void InitializeI2c() {
+        ESP_LOGI(TAG, "%s", NOCTIS_FLEET_MARKER);
         i2c_master_bus_config_t cfg = {
             .i2c_port = I2C_NUM_0,
             .sda_io_num = AUDIO_CODEC_I2C_SDA_PIN,
