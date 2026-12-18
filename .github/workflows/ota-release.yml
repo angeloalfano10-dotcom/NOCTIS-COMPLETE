@@ -40,10 +40,13 @@ jobs:
           sed -i '/wrap=lv_thread_init/d' main/CMakeLists.txt
 
       - name: Build fleet OTA image
+        shell: sh
         env:
           CFLAGS: "-DNOCTIS_FLEET_BUILD=1"
           CXXFLAGS: "-DNOCTIS_FLEET_BUILD=1"
         run: |
+          set -eu
+          . "${IDF_PATH:-/opt/esp/idf}/export.sh"
           cd firmware/ai/xiaozhi-esp32
           idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;main/boards/noctis/sdkconfig.noctis" set-target esp32s3
           idf.py build
