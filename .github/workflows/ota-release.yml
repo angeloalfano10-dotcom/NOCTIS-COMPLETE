@@ -25,8 +25,9 @@ jobs:
           path: firmware/ai/xiaozhi-esp32
 
       - name: Apply NOCTIS overlay
+        shell: sh
         run: |
-          set -euxo pipefail
+          set -eux
           git config --global --add safe.directory '*'
           cd firmware/ai/xiaozhi-esp32
           git -c core.autocrlf=false apply --recount --whitespace=nowarn --ignore-whitespace ../noctis-overlay/xiaozhi-changes.patch || patch -p1 -l --batch < ../noctis-overlay/xiaozhi-changes.patch
@@ -48,11 +49,12 @@ jobs:
           idf.py build
 
       - name: Upload to Cloudflare OTA release server
+        shell: sh
         env:
           RELEASE_TOKEN: ${{ secrets.NOCTIS_RELEASE_TOKEN }}
           NOTES: ${{ github.event.inputs.notes || github.ref_name }}
         run: |
-          set -euo pipefail
+          set -eu
           test -n "$RELEASE_TOKEN" || { echo "Missing NOCTIS_RELEASE_TOKEN secret"; exit 1; }
           ENC_NOTES="$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote(os.environ["NOTES"][:240]))')"
           curl -fsSL -X POST \
