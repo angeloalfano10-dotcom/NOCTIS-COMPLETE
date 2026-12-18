@@ -363,6 +363,7 @@ public struct AlarmReceipt: Codable, Equatable, Sendable {
 }
 
 public struct LocalData: Codable, Equatable, Sendable {
+    public var roomPreferences: String?
     public var alarmReceipt: AlarmReceipt?
     public var guest = false
     public var onboarded = false
@@ -386,12 +387,13 @@ public struct LocalData: Codable, Equatable, Sendable {
     public var contactsPending: Bool { contactsRevision != contactsSentRevision }
 
     private enum CodingKeys: String, CodingKey {
-        case alarmReceipt, guest, onboarded, ai, aiRevision, aiSentRevision, contacts, contactsRevision, contactsSentRevision, place, sharingAllowedAt,
+        case roomPreferences, alarmReceipt, guest, onboarded, ai, aiRevision, aiSentRevision, contacts, contactsRevision, contactsSentRevision, place, sharingAllowedAt,
              appleCalendar, appleCalendarWasSent
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        roomPreferences = try? c.decode(String.self, forKey: .roomPreferences)
         alarmReceipt = try? c.decode(AlarmReceipt.self, forKey: .alarmReceipt)
         guest = try c.decodeIfPresent(Bool.self, forKey: .guest) ?? false
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false

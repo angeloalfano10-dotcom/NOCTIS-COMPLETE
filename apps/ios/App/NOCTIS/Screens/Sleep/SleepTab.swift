@@ -11,6 +11,8 @@ struct SleepTab: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(AppModel.self) private var model
+    @State private var room = false
+    @State private var roomPage = "explore"
     @State private var path: [UUID] = []
 
     @State private var feelings = Feelings.shared
@@ -24,6 +26,13 @@ struct SleepTab: View {
         let patterns = SleepCoach.patterns(nights: nights, feelings: feelings.byNight)
         NavigationStack(path: $path) {
             TabPage(title: "Sleep", pushed: true) {
+                HStack {
+                    Button("Explore nights") { roomPage = "explore"; room = true }
+                    Spacer()
+                    Button("Ask my coach") { roomPage = "coach"; room = true }
+                }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $room) { CompanionRoom(page: roomPage).preferredColorScheme(.dark) }
                 if let last {
                     VStack(alignment: .leading, spacing: 12) {
                         NavigationLink(value: last.id) {

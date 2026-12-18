@@ -7,6 +7,7 @@ struct TonightTab: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(\.activePage) private var active
+    @State private var room = false
     @State private var starting = false
 
     @Environment(\.preview) private var preview
@@ -15,25 +16,36 @@ struct TonightTab: View {
         TimelineView(.everyMinute) { tick in
             let now = adjustNow(tick.date)
             let state = presentation(now: now)
-            StagePage(title: "Tonight", mood: mood(state, now: now), active: active,
-                      startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil) {
+            let hour = Calendar.current.component(.hour, from: now)
+            let next = model.nextDisplayedAlarm(at: now)
+            let greeting = Words.greeting(at: now) + (model.name.isEmpty ? "" : ", " + model.name)
+            let caption = next.map { item in
+                let day = state.nextWakeDateText ?? StageWords.day(of: item.at, from: now)
+                return (item.alarm.window > 0 ? "Wake by" : "Alarm") + " · " + day
+            } ?? noAlarmHeadline(for: state.kind)
+            StagePage(title: "NOCTIS", mood: mood(state, now: now), active: active,
+                      startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil,
+                      greeting: greeting, deadline: next?.at, caption: caption) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if let next = model.nextDisplayedAlarm(at: now) {
-                        Text("Next alarm · " + (state.nextWakeDateText ?? StageWords.day(of: next.at, from: now)))
-                            .font(.headline).foregroundStyle(Brand.dawn)
-                        ViewThatFits(in: .horizontal) {
-                            HStack { alarmTime(next.at); Spacer(); edit(next.alarm, state) }
-                            VStack(alignment: .leading) { alarmTime(next.at); edit(next.alarm, state) }
+                    if let next {
+                        HStack {
+                            Label("Next alarm", systemImage: "alarm.fill")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            edit(next.alarm, state)
                         }
                         if let window = state.wakeWindowText { Text(window).font(.subheadline) }
-                        bedLine(before: next.at, now: now)
-                    } else {
-                        Text(noAlarmHeadline(for: state.kind)).font(.title2.bold())
+                        if hour >= 12 { bedLine(before: next.at, now: now) }
                     }
                     if model.linked {
                         Label(status(state), systemImage: statusIcon(state))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
+                    Divider()
+                    Button { room = true } label: {
+                        Label(hour < 6 ? "Help me settle" : hour < 12 ? "Morning check-in" : hour < 17 ? "Plan tonight" : "Wind down", systemImage: "sparkles")
+                            .frame(minHeight: 44)
+                    }.foregroundStyle(Brand.dawn)
                     if let error = sleep.syncError { Notice(text: error, kind: .error) }
                     primaryAction(state, title: state.primaryAction == .startSleep ? "Start sleep" : state.primaryAction.title)
                         .padding(.horizontal, -12)
@@ -42,7 +54,10 @@ struct TonightTab: View {
                 .stageGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
             } details: {
                 if model.linked, let guide = state.deviceStartGuide { Text(guide).foregroundStyle(.secondary) }
-                if model.morning != nil || firstEventLine(now: now) != nil {
+                if (6..<12).contains(hour), let last = sleep.book.latest {
+                    lastNight(last, now: now)
+                }
+                if hour >= 6 && (model.morning != nil || firstEventLine(now: now) != nil) {
                     LabeledSection("Tomorrow morning") {
                         if model.morning != nil { weatherRow }
                         if let event = firstEventLine(now: now) {
@@ -52,14 +67,10 @@ struct TonightTab: View {
                     .padding(18)
                     .stageGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
-                if state.primaryAction != .reviewLastNight, let last = sleep.book.latest { lastNight(last, now: now) }
+                if hour >= 12, state.primaryAction != .reviewLastNight, let last = sleep.book.latest { lastNight(last, now: now) }
             }
         }
-    }
-
-    private func alarmTime(_ date: Date) -> some View {
-        Text(date, style: .time).font(.system(.largeTitle, design: .rounded, weight: .semibold))
-            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+        .sheet(isPresented: $room) { CompanionRoom(page: "auto").preferredColorScheme(.dark) }
     }
 
     @ViewBuilder private func edit(_ alarm: DeviceAlarm, _ state: TonightPresentation) -> some View {
@@ -225,7 +236,7 @@ struct TonightTab: View {
         if left > 0 && left < 20 * 3600 {
             Label {
                 Text(bed > now ? "In bed by \(bed.formatted(date: .omitted, time: .shortened)) for a full night"
-                     : "Past your ideal bedtime. Every minute counts now.")
+                     : "Settle in whenever you’re ready.")
             } icon: {
                 Image(systemName: "bed.double.fill")
             }

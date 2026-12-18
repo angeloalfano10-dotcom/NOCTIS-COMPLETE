@@ -27,6 +27,9 @@ private struct NightView: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The screen fades to almost nothing after a little while, so it doesn't light the room. A touch brings it back.
+    @State private var settle = false
+    @State private var roomPage = "rest"
+    @State private var offeredRitual = false
     @State private var awake = true
     @State private var fade: Task<Void, Never>?
 
@@ -41,6 +44,9 @@ private struct NightView: View {
                         SampleBanner()
                         listeningPill.padding(.top, 12)
                         Spacer(minLength: 12)
+                        Button("Help me settle") { roomPage = "rest"; settle = true }
+                            .foregroundStyle(Ink.lamp).frame(minHeight: 44)
+                            .sheet(isPresented: $settle) { CompanionRoom(page: roomPage).preferredColorScheme(.dark) }
                         clock
                         DeviceView(mood: .sleep, interactive: false)
                             .frame(width: 150)
@@ -82,7 +88,16 @@ private struct NightView: View {
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { wake() })
-        .onAppear { wake() }
+        .onAppear {
+            wake()
+            guard !offeredRitual, let start = sleep.started, (0...15).contains(Date().timeIntervalSince(start)),
+                  let saved = model.local.roomPreferences,
+                  let values = try? JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any],
+                  values["auto"] as? Bool == true else { return }
+            offeredRitual = true
+            roomPage = "ritual"
+            settle = true
+        }
         .onDisappear { fade?.cancel() }
         .statusBarHidden(!awake)
         .persistentSystemOverlays(.hidden)

@@ -1,0 +1,1729 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+  />
+  <title>NOCTIS</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --peach: #ffcea9;
+      --ink: #f7f5ff;
+      --light: 1;
+      --open: 1;
+    }
+    body {
+      margin: 0;
+      background: #060a18;
+      color: var(--ink);
+      font:
+        16px/1.45 -apple-system,
+        system-ui,
+        sans-serif;
+      overflow-wrap: anywhere;
+    }
+    #sky,
+    #veil {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: -1;
+    }
+    #veil {
+      background: linear-gradient(#070d2133, #050c1b18 18%, #080e2066 47%, #080e2088 86%);
+      transition:
+        background 3s,
+        opacity 3s;
+    }
+    header,
+    main {
+      max-width: 560px;
+      margin: auto;
+      padding: 16px 18px;
+    }
+    header,
+    .row,
+    label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding-bottom: 0;
+    }
+    main {
+      padding-bottom: 70px;
+      animation: arrive 0.4s ease-out;
+    }
+    b,
+    small {
+      font-size: 0.76rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+    small {
+      color: var(--peach);
+    }
+    h1,
+    h2,
+    p {
+      margin: 8px 0 16px;
+    }
+    h1,
+    h2 {
+      font-weight: 500;
+      line-height: 1.11;
+      letter-spacing: -0.04em;
+    }
+    h1 {
+      font-size: clamp(2rem, 9vw, 3rem);
+    }
+    h2 {
+      font-size: 1.48rem;
+      margin-top: 28px;
+    }
+    p {
+      opacity: 0.83;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+      min-height: 46px;
+      padding: 10px 15px;
+      border-radius: 26px;
+      background: #a9bcff12;
+      border: 1px solid #e1e9ff35;
+      max-width: 100%;
+      accent-color: var(--peach);
+    }
+    option {
+      background: #12192c;
+    }
+    button {
+      cursor: pointer;
+      transition: transform 0.16s;
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    button.on,
+    .primary {
+      background: var(--peach);
+      color: #251e29;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .primary,
+    .line,
+    textarea {
+      width: 100%;
+      margin: 5px 0;
+    }
+    .line {
+      text-align: left;
+      background: none;
+      border: 0;
+      border-bottom: 1px solid #ffffff20;
+      border-radius: 0;
+      padding: 14px 0;
+    }
+    .line:after {
+      content: '';
+      float: right;
+      width: 8px;
+      height: 8px;
+      margin: 7px 5px;
+      border: solid var(--peach);
+      border-width: 1.5px 1.5px 0 0;
+      transform: rotate(45deg);
+    }
+    label {
+      margin: 12px 0;
+    }
+    input[type='number'] {
+      width: 90px;
+    }
+    input[type='range'] {
+      width: 100%;
+      padding: 0;
+    }
+    textarea {
+      border-radius: 18px;
+    }
+    #face {
+      --rim: #e8e5e0;
+      width: 146px;
+      height: 131px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      margin: 34px auto 28px;
+      border-radius: 10px;
+      background: linear-gradient(156deg, #171c24, #05070c 47%, #0c0e18);
+      border: 7px solid var(--rim);
+      box-shadow:
+        var(--cast, 0px) 25px 24px -11px #030816aa,
+        0 2px 0 #98968e,
+        inset 0 2px 4px #000b,
+        inset 0 0 0 1px #505054;
+      filter: brightness(var(--light));
+      touch-action: none;
+      position: relative;
+    }
+    #face::before {
+      content: '';
+      position: absolute;
+      height: 13px;
+      border-radius: 8px 8px 0 0;
+      background: linear-gradient(to bottom, #ffffff, #c8c7c9);
+      clip-path: polygon(9% 0, 91% 0, 100% 100%, 0 100%);
+      top: -17px;
+      left: -6px;
+      right: -6px;
+      z-index: -1;
+    }
+    .sheet {
+      margin: 14px 0;
+      padding: 14px 16px;
+      border-radius: 22px;
+      border: 1px solid #e8f4ff24;
+      box-shadow: inset 0 1px #ffffff0f;
+      background: linear-gradient(130deg, #142c536b, #142b4c91);
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+    }
+    .sheet .line {
+      margin: 0;
+    }
+    .sheet .line:last-child {
+      border: 0;
+    }
+    .sheet > :first-child {
+      margin-top: 0;
+    }
+    .sheet > :last-child {
+      margin-bottom: 0;
+    }
+    .sheet h2 {
+      font-size: 1.28rem;
+    }
+    .home .summary {
+      text-align: center;
+      padding: 18px 12px;
+    }
+    .home .summary small {
+      font-size: 0.77rem;
+      letter-spacing: 0.025em;
+      text-transform: none;
+      color: #deecff;
+    }
+    .home .summary h1 {
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      font-size: 1.75rem;
+    }
+    .compact {
+      padding-block: 3px;
+    }
+    .plan h1,
+    .explore h1,
+    .wake h1 {
+      font-size: clamp(2rem, 10vw, 3rem);
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+    }
+    small {
+      letter-spacing: 0.08em;
+    }
+    .moods,
+    .sounds {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .sounds {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .moods button,
+    .sounds button {
+      padding: 8px 1px;
+      font-size: 0.85rem;
+    }
+    @media (max-width: 340px) {
+      .moods,
+      .sounds {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .moods button,
+      .sounds button {
+        padding: 9px;
+      }
+    }
+    .rest main,
+    .ritual main,
+    .wake main {
+      text-align: center;
+    }
+    .rest main,
+    .ritual main {
+      padding-top: 5vh;
+    }
+    .rest main .row,
+    .ritual main .row {
+      justify-content: center;
+    }
+    .rest details,
+    .ritual details {
+      border-bottom: 1px solid #ffffff14;
+      text-align: left;
+    }
+    summary {
+      cursor: pointer;
+      min-height: 48px;
+      padding: 14px 0;
+    }
+    summary::marker {
+      color: var(--peach);
+    }
+    #light {
+      text-align: center;
+      font-size: 0.84rem;
+      margin: 10px auto 22px;
+    }
+    textarea::placeholder {
+      color: currentColor;
+      opacity: 0.72;
+    }
+    body:not(.home, .rest, .ritual, .wake) #veil {
+      background: linear-gradient(#05091761, #0a102687 24%, #080e2060 62%);
+    }
+    .rest #face,
+    .ritual #face {
+      --rim: #574d49;
+    }
+    .rest #face::before,
+    .ritual #face::before {
+      background: #463c38;
+    }
+    #face i {
+      background: linear-gradient(180deg, #fff9ec, var(--peach));
+      width: 16px;
+      height: 31px;
+    }
+    i {
+      width: 13px;
+      height: 34px;
+      background: var(--peach);
+      border-radius: 20px;
+      box-shadow: 0 0 23px #ffae7077;
+      transform: translate(var(--x, 0), var(--y, 0)) scaleY(var(--open));
+      transition: transform 0.2s;
+    }
+    #face.sleep i {
+      transform: scale(1.7, 0.1);
+    }
+    #face.yawn:after {
+      content: '';
+      position: absolute;
+      top: 66%;
+      width: 13px;
+      height: 17px;
+      border-radius: 50%;
+      background: var(--peach);
+    }
+    #face.happy i {
+      height: 14px;
+      width: 22px;
+      border-top: 5px solid var(--peach);
+      background: none;
+      box-shadow: none;
+    }
+    #face.breathe {
+      animation: breathe 10s infinite;
+    }
+    @keyframes breathe {
+      0%,
+      100% {
+        transform: scale(0.8);
+      }
+      40% {
+        transform: scale(1.08);
+        box-shadow: 0 0 60px #ffbc9333;
+      }
+    }
+    @keyframes arrive {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+    }
+    body.rest,
+    body.ritual {
+      --ink: #aca0a0;
+      --peach: #c6967c;
+      background: black;
+    }
+    .rest #sky {
+      opacity: 0.05;
+    }
+    .rest #veil,
+    .ritual #veil {
+      background: #000000ad;
+    }
+    .rest #face,
+    .ritual #face {
+      filter: brightness(0.46);
+    }
+    .ritual #sky {
+      transition: opacity 10s;
+      opacity: 0.35;
+    }
+    body.dim {
+      opacity: 0.08;
+      transition: opacity 6s;
+    }
+    #chart {
+      width: 100%;
+      height: 180px;
+      touch-action: none;
+    }
+    progress {
+      width: 100%;
+      accent-color: var(--peach);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+  <canvas id="sky"></canvas>
+  <div id="veil"></div>
+  <header><b id="brand">N O C T I S</b><button id="back">Done</button></header>
+  <main id="panel"></main>
+  <script>
+    'use strict';
+    const data = /*DATA*/null || { history: [], state: 'Unlinked', preview: true, page: 'auto' };
+    const $ = (id) => document.getElementById(id),
+      panel = $('panel'),
+      face = () => $('face');
+    function send(s) {
+      if (window.NativeRoom) window.NativeRoom.send(s);
+      else if (window.webkit?.messageHandlers?.room) window.webkit.messageHandlers.room.postMessage(s);
+      else if (['alarm', 'refresh'].includes(s)) $('brand').textContent = 'Open the app for device controls';
+    }
+    const escapeText = (x) =>
+      String(x)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+    const pad = (n) => String(n).padStart(2, '0'),
+      day = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const minute = (t) => new Date(t).getHours() * 60 + new Date(t).getMinutes();
+    const clock = (m) => pad(Math.floor((((m % 1440) + 1440) % 1440) / 60)) + ':' + pad(((m % 60) + 60) % 60);
+    const time = (t) => clock(minute(t)),
+      average = (a) => a.reduce((s, n) => s + n, 0) / a.length;
+    const now = Date.now(),
+      today = new Date(now).setHours(0, 0, 0, 0),
+      hour = new Date(now).getHours();
+    const duration = (m) => Math.floor(m / 60) + 'h ' + Math.floor(m % 60) + 'm';
+    const alarm = data.alarm ? day(data.alarm) + ' · ' + time(data.alarm) : 'No alarm shown';
+    const initial = data.page === 'auto' ? (hour < 6 ? 'rest' : 'home') : data.page;
+    const defaults = () => ({
+      sound: 'Waves',
+      voice:
+        data.personality === 'Professional' ? 'Quiet' : data.personality === 'Warm' ? 'Cheerful' : 'Gentle',
+      light: 65,
+      lead: 30,
+      cues: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1],
+      breath: true,
+      volume: 25,
+    });
+    let prefs = {
+      profiles: [defaults(), defaults(), defaults()],
+      profile: 0,
+      goal: 480,
+      prep: 40,
+      travel: 20,
+      traffic: 0,
+      moods: {},
+      bounds: {},
+      chat: [],
+      ...JSON.parse(data.saved || '{}'),
+    };
+    for (const [end, rating] of (data.ratings || []).slice().reverse())
+      prefs.moods[new Date(end).setHours(0, 0, 0, 0)] = rating - 1;
+    function save() {
+      if (data.preview) return;
+      const days = Object.keys(prefs.moods).sort((a, b) => b - a);
+      for (const d of days.slice(90)) delete prefs.moods[d];
+      for (const id of Object.keys(prefs.bounds))
+        if (!data.history.some((n) => n[0] === +id)) delete prefs.bounds[id];
+      send('save:' + JSON.stringify(prefs));
+    }
+    for (const profile of prefs.profiles) profile.cues ||= defaults().cues;
+    const routine = () => prefs.profiles[prefs.profile];
+    if (data.preview) $('brand').textContent = 'NOCTIS · SAMPLE';
+    function normalize([start, end, epochs]) {
+      const slots = Array(Math.min(1920, Math.max(0, Math.ceil((end - start) / 30000)))).fill(null);
+      for (const [t, l, b, tags] of epochs) {
+        const k = Math.floor((t - start) / 30000);
+        if (
+          t >= end ||
+          k < 0 ||
+          k >= slots.length ||
+          !Number.isFinite(l) ||
+          l < 0 ||
+          !Number.isInteger(b) ||
+          b < 0
+        )
+          continue;
+        const level = Math.max(l, slots[k]?.level || 0),
+          bursts = Math.max(b, slots[k]?.bursts || 0);
+        slots[k] = { level, bursts, tags, quiet: level < 10 && !bursts };
+      }
+      const observed = slots.filter(Boolean).length,
+        quiet = slots.filter((s) => s?.quiet).length;
+      const coverage = observed / (slots.length || 1);
+      return {
+        start,
+        end,
+        slots,
+        coverage,
+        quiet: quiet / 2,
+        ratio: quiet / (observed || 1),
+        weekday: new Date(end).getDay(),
+        bed: ((minute(start) + 720) % 1440) - 720,
+      };
+    }
+    // Optional user bounds select a subset for analysis. Never rewrite a device sample.
+    const recordings = data.history.filter(([a, b]) => b > a);
+    prefs.bounds = prefs.bounds || {};
+    function bounded(record) {
+      const [a, b, samples] = record;
+      const [start, end] = prefs.bounds[a] || [a, b];
+      return normalize([start, end, samples]);
+    }
+    let nights, valid, usual;
+    function recalculate() {
+      nights = recordings.map(bounded);
+      valid = nights.filter((n) => n.coverage >= 0.85 && n.slots.length >= 480);
+      usual = valid.length >= 5 ? Math.round(average(valid.map((n) => n.bed))) : -60;
+    }
+    recalculate();
+    function target() {
+      return data.alarm ? minute(data.alarm - prefs.goal * 60000) : (usual + 1440) % 1440;
+    }
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let entered = Date.now();
+    let page,
+      timers = [],
+      audio,
+      glow = 0;
+    function later(fn, ms) {
+      timers.push(setTimeout(fn, ms));
+    }
+    function sky() {
+      const el = $('sky'),
+        w = innerWidth,
+        h = innerHeight,
+        c = el.getContext('2d');
+      if (el.width !== w || el.height !== h) {
+        el.width = w;
+        el.height = h;
+      }
+      const t = Date.now(),
+        m = minute(t) / 60,
+        rise = data.rise ? minute(data.rise) / 60 : 6,
+        set = data.set ? minute(data.set) / 60 : 18;
+      const night = ['rest', 'ritual'].includes(page);
+      const progress = reduce ? 1 : Math.min(1, (t - entered) / 8500);
+      const sun =
+        page === 'wake'
+          ? -1 + glow * 1.65
+          : night
+            ? page === 'rest' || data.tracking
+              ? -1
+              : -0.12 - 0.88 * progress
+            : m >= rise && m < set
+              ? Math.sin((Math.PI * (m - rise)) / (set - rise || 12))
+              : -Math.sin((Math.PI * ((m - set + 24) % 24)) / (24 - set + rise || 12));
+      const seasonal = Math.cos(((new Date(t).getMonth() - 6) * Math.PI) / 6) * (data.south ? -1 : 1);
+      const daylight = Math.max(0, sun, glow),
+        warm = Math.max(glow, Math.max(0, 1 - Math.abs(sun) * 3));
+      const g = c.createLinearGradient(0, 0, 0, h * 0.57);
+      g.addColorStop(
+        0,
+        'rgb(' +
+          (12 + daylight * (45 + 12 * seasonal)) +
+          ',' +
+          (19 + daylight * 105) +
+          ',' +
+          (52 + daylight * 144) +
+          ')',
+      );
+      g.addColorStop(
+        0.63,
+        'rgb(' +
+          (34 + daylight * 106 + warm * 145) +
+          ',' +
+          (47 + daylight * 138 + warm * 48) +
+          ',' +
+          (97 + daylight * 119 + warm * 49) +
+          ')',
+      );
+      g.addColorStop(0.85, warm > 0.25 ? (m < 12 ? '#efadba' : '#faac7e') : '#445488');
+      g.addColorStop(
+        1,
+        'rgb(' + (15 + daylight * 50) + ',' + (27 + daylight * 80) + ',' + (59 + daylight * 100) + ')',
+      );
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+      const phase = ((((t - 947182440000) / 2551442880) % 1) + 1) % 1;
+      c.save();
+      const focus = ['home', 'wake', 'ritual', 'rest'].includes(page);
+      if (!focus) c.globalAlpha = 0;
+      const path = Math.min(1, Math.max(0, (m - rise) / (set - rise || 12)));
+      const orbX = w * (m < 12 ? 0.14 : 0.86);
+      const orbY = 139 + 51 * Math.abs(Math.cos(Math.PI * path));
+      c.translate(orbX, orbY);
+      const halo = c.createRadialGradient(0, 0, 10, 0, 0, 95);
+      halo.addColorStop(0, sun > 0 ? '#ffe9b068' : '#abc6ff45');
+      halo.addColorStop(1, '#ffffff00');
+      c.fillStyle = halo;
+      c.fillRect(-95, -95, 190, 190);
+      const f = face();
+      if (f) {
+        f.style.setProperty('--cast', (m < 12 ? 1 : -1) * 12 + 'px');
+        f.style.setProperty(
+          '--rim',
+          night ? '#564a48' : warm > 0.45 ? '#ffe2ce' : daylight > 0.3 ? '#efece6' : '#b8c2db',
+        );
+      }
+      c.fillStyle = '#ffdfb4';
+      if (sun > 0) (c.beginPath(), c.arc(0, 0, 22, 0, 7), c.fill());
+      else
+        for (let y = -18; y <= 18; y++) {
+          const x = Math.sqrt(324 - y * y),
+            a = x * Math.cos(phase * 2 * Math.PI);
+          c.fillRect(phase < 0.5 ? a : -x, y, x - a, 1);
+        }
+      c.restore();
+      const s = reduce ? 0 : t / 1000;
+      for (let j = 1; j < 100; j++) {
+        const x = (j * 179.53) % w,
+          y = (j * j * 17.73) % (h * 0.42);
+        if (/rain|storm|drizzle|shower/.test(data.condition || '')) {
+          c.fillStyle = '#c2dbff66';
+          c.fillRect(x, (y + s * 110) % (h * 0.5), 1, 9);
+        } else if (sun < 0) {
+          const visible = page === 'ritual' ? Math.min(1, progress * 2 - j / 100) : 1;
+          c.fillStyle =
+            'rgba(255,244,232,' + Math.max(0, visible * (0.55 + 0.35 * Math.sin(j + s * 0.6))) + ')';
+          c.fillRect(x, y, j % 3 ? 1 : 2, 1.6);
+        }
+      }
+      for (let j = 0; j < 6; j++) {
+        const x = ((j * 211 + s * 4) % (w + 360)) - 180,
+          y = h * (0.12 + j * 0.045);
+        c.save();
+        c.translate(x, y);
+        c.scale(1, 0.17);
+        const cloud = c.createRadialGradient(0, 0, 0, 0, 0, 180);
+        cloud.addColorStop(0, data.condition === 'cloudy' ? '#dce4ff55' : '#f9d6f01d');
+        cloud.addColorStop(1, '#ffffff00');
+        c.fillStyle = cloud;
+        c.fillRect(-180, -180, 360, 360);
+        c.restore();
+      }
+      if (data.condition === 'snow') {
+        c.fillStyle = '#fffb';
+        for (let i = 0; i < 60; i++)
+          c.fillRect((i * 73 + Math.sin(s + i) * 8 + w) % w, (i * 165 + s * 20) % (h * 0.5), 2, 2);
+      }
+      for (let j = 0; j < 3; j++) {
+        c.beginPath();
+        c.moveTo(0, h);
+        for (let x = 0; x <= w + 3; x += 3)
+          c.lineTo(x, h * (0.35 + j * 0.055 + 0.046 * Math.cos(x / 87 + j * 4) + 0.012 * Math.sin(x / 32)));
+        c.lineTo(w, h);
+        c.fillStyle = [seasonal < -0.45 ? '#7587a377' : '#35406477', '#1a244258', '#0c142b60'][j];
+        c.fill();
+      }
+    }
+    setInterval(() => {
+      if (!document.hidden && !reduce && page !== 'rest' && !document.body.classList.contains('dim')) sky();
+    }, 100);
+    function eyes() {
+      if (face() && !reduce && !['ritual', 'rest', 'wake'].includes(page)) {
+        let left = (target() - minute(Date.now()) + 1440) % 1440;
+        let open = left < 120 ? 0.27 + left / 170 : left > 1320 || hour < 5 ? 0.23 : 1;
+        const f = face();
+        f.style.setProperty('--x', Math.round(Math.random() * 14 - 7) + 'px');
+        f.style.setProperty('--open', '.07');
+        const yawn = open < 0.8 && Math.random() < 0.35;
+        if (yawn) f.classList.add('yawn');
+        setTimeout(
+          () => {
+            f.style.setProperty('--open', open);
+            f.classList.remove('yawn');
+          },
+          yawn ? 1400 : 170,
+        );
+      }
+      setTimeout(eyes, 2700 + Math.random() * 3900);
+    }
+    eyes();
+    function device() {
+      return '<button id="face" aria-label="Greet NOCTIS"><i></i><i></i></button>';
+    }
+    window.receiveBrightness = (value) => {
+      if (value === data.brightness) return;
+      data.brightness = value;
+      if (page !== 'home') return;
+      if (!value || !$('light')) {
+        show('home');
+        return;
+      }
+      face().style.setProperty('--light', 0.5 + value / 140);
+      $('light').textContent = 'Device brightness · ' + value + '%';
+    };
+    function bindFace() {
+      const f = face();
+      if (!f) return;
+      f.onclick = () => {
+        f.classList.add('happy');
+        later(() => f.classList.remove('happy'), 1200);
+      };
+      if (!data.brightness || page !== 'home') return;
+      let start, v;
+      f.style.setProperty('--light', 0.5 + data.brightness / 140);
+      f.onpointerdown = (e) => {
+        start = e.clientX;
+        v = null;
+        f.setPointerCapture(e.pointerId);
+      };
+      f.onpointermove = (e) => {
+        if (!f.hasPointerCapture(e.pointerId) || Math.abs(e.clientX - start) < 5) return;
+        v = Math.max(5, Math.min(100, Math.round(data.brightness + e.clientX - start)));
+        f.style.setProperty('--light', 0.5 + v / 140);
+        $('light').textContent = 'Brightness · ' + v + '%';
+      };
+      f.onpointerup = () => {
+        if (v) {
+          send('light:' + v);
+          $('light').textContent = 'Requested ' + v + '% · Check NOCTIS';
+          // A request alone never replaces the last device reading.
+          f.style.setProperty('--light', 0.5 + data.brightness / 140);
+        }
+      };
+    }
+    const button = (text, action, style = '') =>
+      '<button class="' + style + '" data-go="' + action + '">' + escapeText(text) + '</button>';
+    const link = (text, action) => button(text, action, 'line');
+    const title = (small, big) => '<small>' + escapeText(small) + '</small><h1>' + escapeText(big) + '</h1>';
+    const number = (key, text, min, max) =>
+      '<label>' +
+      text +
+      '<input type="number" min="' +
+      min +
+      '" max="' +
+      max +
+      '" value="' +
+      prefs[key] +
+      '" data-pref="' +
+      key +
+      '"></label>';
+    function home() {
+      const morning = hour >= 6 && hour < 12,
+        n = nights[0],
+        left = (target() - minute(Date.now()) + 1440) % 1440;
+      let intro = morning
+        ? 'How do you feel?'
+        : hour < 17 && hour >= 12
+          ? 'Make room for rest'
+          : 'Ease into tonight';
+      let summary = morning
+        ? n
+          ? day(n.end) +
+            ' · ' +
+            duration(n.quiet) +
+            ' quiet in the room · ' +
+            Math.floor(n.coverage * 100) +
+            '% recorded'
+          : 'No room report yet'
+        : (data.alarm ? 'Bedtime for ' + duration(prefs.goal) + ' in bed' : 'Bedtime guide') +
+          ' · ' +
+          clock(target());
+      return (
+        device() +
+        (data.brightness
+          ? '<p id="light">Drag across the eyes for brightness · ' + data.brightness + '%</p>'
+          : '') +
+        '<section class="sheet summary">' +
+        title(summary, intro) +
+        (morning
+          ? '<div class="moods">' +
+            ['Awful', 'Meh', 'Okay', 'Good', 'Great']
+              .map((x, i) => button(x, 'mood' + i, prefs.moods[today] === i ? 'on' : ''))
+              .join('') +
+            '</div>'
+          : '<p>' +
+            (left < 30 || left > 1320
+              ? 'Lower the lights and put tomorrow’s essentials nearby.'
+              : 'Start winding down at ' + clock(target() - 30) + '.') +
+            '</p>') +
+        '<p>' +
+        alarm +
+        (data.forecast ? ' · Tomorrow, ' + escapeText(data.forecast) : '') +
+        '</p>' +
+        button(morning ? 'Explore my night' : 'Begin wind-down', morning ? 'explore' : 'ritual', 'primary') +
+        '</section><section class="sheet compact">' +
+        link('Alarm check & schedule', 'plan') +
+        link('Morning & evening routines', 'routines') +
+        link('Ask my coach', 'coach') +
+        link('Explore nights', 'explore') +
+        link('My three-week journey', 'journey') +
+        link('Help me settle', 'rest') +
+        link('Local data', 'privacy') +
+        '</section>'
+      );
+    }
+    function plan() {
+      const receipt = data.receipt
+        ? 'Last alarm response · ' + day(data.receipt) + ' ' + time(data.receipt)
+        : 'No alarm confirmation';
+      const event = prefs.eventDate === today ? prefs.event : data.event;
+      let suggestion = '';
+      if (event && /^\d\d:\d\d$/.test(event)) {
+        const [h, m] = event.split(':').map(Number),
+          rain = data.rain >= 60 ? 10 : 0;
+        const wake = h * 60 + m - prefs.prep - prefs.travel - prefs.traffic - rain;
+        suggestion =
+          '<h2>' +
+          clock(wake) +
+          (wake < 0 ? ' tonight' : ' tomorrow') +
+          '</h2><p>For ' +
+          event +
+          ' tomorrow' +
+          (rain ? ' with 10 extra minutes for possible rain' : '') +
+          '. Check travel and any earlier plans. Allow ' +
+          duration(prefs.goal) +
+          ' in bed from ' +
+          clock(wake - prefs.goal) +
+          '.</p>';
+        const tomorrow = new Date(today);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        if (
+          data.alarm &&
+          wake >= 0 &&
+          new Date(data.alarm).setHours(0, 0, 0, 0) === tomorrow.getTime() &&
+          !data.pending &&
+          data.state.toLowerCase() === 'online' &&
+          !data.tracking
+        ) {
+          suggestion +=
+            '<p>This edits the next alarm, including all its repeat days. Check the schedule before saving.</p>' +
+            button('Review ' + clock(wake) + ' in editor', 'draft' + wake, 'primary');
+        }
+      }
+      return (
+        title('Next alarm', alarm) +
+        '<section class="sheet">' +
+        '<p>' +
+        escapeText(data.state) +
+        (data.pending ? ' · Saving' : '') +
+        '<br>' +
+        receipt +
+        '</p>' +
+        '<p>Saved alarms run on NOCTIS. Check power, clock and sound on the device. ' +
+        (data.volume != null ? 'Last volume · ' + data.volume + '%. ' : '') +
+        'Set a separate phone alarm for backup.</p>' +
+        button('Refresh in app', 'refresh') +
+        '</section><section class="sheet">' +
+        '<h2>Tomorrow</h2><label>First commitment<input type="time" id="event" value="' +
+        escapeText(event || '') +
+        '"></label>' +
+        number('prep', 'Getting ready · min', 0, 240) +
+        number('travel', 'Travel · min', 0, 480) +
+        number('traffic', 'Traffic buffer · min', 0, 180) +
+        number('goal', 'Time in bed · min', 180, 840) +
+        suggestion +
+        '<p>Review the time and repeat days in the alarm editor. Your alarm stays unchanged until you save.</p>' +
+        button('Review alarm', 'alarm', 'primary') +
+        link('Keep current alarm', 'home') +
+        '</section>'
+      );
+    }
+
+    const cueNames = ['Amber glow', 'Soundscape', 'Sunrise', 'Eyes open', 'Greeting', 'Music', 'Deadline'];
+    function cueEditor(r) {
+      const end = data.alarm ? minute(data.alarm) : 420;
+      return (
+        '<details><summary>Sequence timing</summary><p>Minutes before the alarm</p>' +
+        r.cues
+          .map((fraction, i) => {
+            const offset = Math.round(r.lead * (1 - fraction));
+            const control =
+              i === 0 || i === 6
+                ? '<span>' + offset + ' min</span>'
+                : '<input type="number" min="0" max="' +
+                  r.lead +
+                  '" data-cue="' +
+                  i +
+                  '" value="' +
+                  offset +
+                  '">';
+            return (
+              '<label><span>' + clock(end - offset) + ' · ' + cueNames[i] + '</span>' + control + '</label>'
+            );
+          })
+          .join('') +
+        '<p>Each step stays between the previous and next one.</p></details>'
+      );
+    }
+    function routines() {
+      const r = routine();
+      return (
+        title('On this phone', 'Your rituals') +
+        '<div class="row">' +
+        ['Everyday', 'Weekend', 'Travel']
+          .map((x, i) => button(x, 'profile' + i, prefs.profile === i ? 'on' : ''))
+          .join('') +
+        '</div>' +
+        '<section class="sheet"><h2>Wake preview</h2><p>Simulate the lead-up to ' +
+        (data.alarm ? time(data.alarm) : '07:00') +
+        ' in 21 seconds. The phone preview does not schedule an alarm or control bedroom lights.</p>' +
+        [
+          ['lead', 'Lead time · minutes', 5, 60],
+          ['light', 'Peach glow', 0, 100],
+          ['volume', 'Sound level', 0, 80],
+        ]
+          .map(
+            ([k, t, min, max]) =>
+              '<label>' +
+              t +
+              '<output>' +
+              r[k] +
+              '</output><input data-setting="' +
+              k +
+              '" type="range" min="' +
+              min +
+              '" max="' +
+              max +
+              '" value="' +
+              r[k] +
+              '"></label>',
+          )
+          .join('') +
+        cueEditor(r) +
+        '<label>Greeting<select data-setting="voice">' +
+        ['Gentle', 'Cheerful', 'Quiet']
+          .map((x) => '<option ' + (r.voice === x ? 'selected' : '') + '>' + x + '</option>')
+          .join('') +
+        '</select></label>' +
+        '<label>Melody<select data-setting="melody">' +
+        ['Off', 'Chimes']
+          .map((x) => '<option ' + ((r.melody || 'Off') === x ? 'selected' : '') + '>' + x + '</option>')
+          .join('') +
+        '</select></label>' +
+        '</section><section class="sheet"><h2>Evening & morning sound</h2>' +
+        sounds() +
+        '<label>Open ritual on Start sleep<input type="checkbox" id="auto" ' +
+        (prefs.auto ? 'checked' : '') +
+        '></label>' +
+        '<label>Guided breathing<input type="checkbox" data-setting="breath" ' +
+        (r.breath ? 'checked' : '') +
+        '></label>' +
+        button('Preview morning', 'wake', 'primary') +
+        button('Begin wind-down', 'ritual', 'primary') +
+        link('Edit device alarm', 'alarm') +
+        '</section>'
+      );
+    }
+    const sounds = () =>
+      '<div class="sounds">' +
+      ['Waves', 'Rain', 'Chimes', 'Silent']
+        .map((x, i) =>
+          button(
+            x,
+            'sound' + i,
+            (page === 'routines' ? routine().sound : audio ? routine().sound : 'Silent') === x ? 'on' : '',
+          ),
+        )
+        .join('') +
+      '</div>';
+    function stopAudio() {
+      if (audio) audio.close().catch(() => {});
+      audio = null;
+    }
+    function play(name) {
+      stopAudio();
+      if (name === 'Silent' || !routine().volume) return;
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      const a = (audio = new Audio()),
+        gain = a.createGain();
+      gain.gain.value = 0;
+      gain.gain.linearRampToValueAtTime(routine().volume * 0.0015, a.currentTime + 3);
+      gain.connect(a.destination);
+      if (name === 'Chimes') {
+        function note(k) {
+          if (audio !== a) return;
+          const o = a.createOscillator(),
+            v = a.createGain();
+          o.frequency.value = [293.66, 440, 554.37, 659.25, 440, 369.99][k % 6];
+          o.connect(v);
+          v.connect(gain);
+          v.gain.value = 0.001;
+          v.gain.exponentialRampToValueAtTime(0.42, a.currentTime + 0.12);
+          v.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 4);
+          o.start();
+          o.stop(a.currentTime + 4);
+          later(() => note(k + 1), 1800);
+        }
+        note(0);
+      } else {
+        const b = a.createBuffer(1, a.sampleRate * 4, a.sampleRate),
+          samples = b.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+        const src = a.createBufferSource(),
+          filter = a.createBiquadFilter();
+        src.buffer = b;
+        src.loop = true;
+        src.connect(filter);
+        filter.connect(gain);
+        filter.frequency.value = name === 'Rain' ? 2800 : 580;
+        if (name === 'Waves') {
+          const osc = a.createOscillator(),
+            depth = a.createGain();
+          osc.frequency.value = 0.11;
+          depth.gain.value = 380;
+          osc.connect(depth);
+          depth.connect(filter.frequency);
+          osc.start();
+        }
+        src.start();
+      }
+    }
+    function wake() {
+      const r = routine(),
+        end = data.alarm ? minute(data.alarm) : 420;
+      const greeting =
+        r.voice === 'Cheerful' ? 'Hello, sunshine!' : r.voice === 'Quiet' ? 'A new day' : 'Good morning';
+      const steps = [
+        'A little warmth',
+        r.sound === 'Silent' ? 'Quiet' : r.sound,
+        'Daylight rises',
+        'Eyes opening',
+        greeting + (data.name && r.voice !== 'Cheerful' ? ', ' + data.name : ''),
+        r.melody === 'Chimes' ? 'Morning chimes' : 'A little brighter',
+        'Alarm deadline',
+      ];
+      if (r.sound !== 'Silent' && r.volume) {
+        play(r.sound);
+        audio?.suspend();
+      }
+      steps.forEach((s, i) =>
+        later(() => {
+          glow = (((i + 1) / 7) * r.light) / 100;
+          sky();
+          $('step').textContent = clock(end - Math.round((1 - r.cues[i]) * r.lead)) + ' · ' + s;
+          $('progress').value = i;
+          if (i === 5 && r.melody === 'Chimes') play('Chimes');
+          face().style.setProperty('--open', i < 3 ? 0.08 : i === 3 ? 0.45 : 1);
+          face().style.setProperty('--light', 0.5 + glow);
+          if (i === 1) audio?.resume();
+          if (i === 4) face().classList.add('happy');
+          if (i === 6) stopAudio();
+        }, r.cues[i] * 18000),
+      );
+      later(() => show('routines'), 21000);
+      return (
+        device() +
+        title('Morning preview', 'A gentle start') +
+        '<p id="step" aria-live="polite"></p><progress id="progress" max="6" value="0"></progress><br><br>' +
+        button('End preview', 'routines')
+      );
+    }
+    let showTime = false;
+    function breathe() {
+      const f = face();
+      if (f.classList.contains('breathe')) {
+        f.classList.remove('breathe');
+        f.dataset.session = '';
+        $('guide').textContent = 'Take your time';
+        panel.querySelector('[data-go=breathe]').textContent = 'Breathe';
+        return;
+      }
+      const session = String(Date.now());
+      f.dataset.session = session;
+      panel.querySelector('[data-go=breathe]').textContent = 'Pause breathing guide';
+      f.classList.add('breathe');
+      function cycle() {
+        if (f.dataset.session !== session) return;
+        $('guide').textContent = 'Breathe in gently';
+        later(() => {
+          if (f.dataset.session === session) $('guide').textContent = 'Let it go slowly';
+        }, 4000);
+        later(cycle, 10000);
+      }
+      cycle();
+    }
+    function rest(ritual) {
+      if (ritual) {
+        if (!data.tracking) play(routine().sound);
+        later(() => face().classList.add('yawn'), 550);
+        later(() => {
+          face().classList.remove('yawn');
+          face().classList.add('sleep');
+          if (routine().breath && face().dataset.session === undefined) breathe();
+        }, 2600);
+        later(() => document.body.classList.add('dim'), 24000);
+      } else later(() => face().classList.add('sleep'), 0);
+      return (
+        device() +
+        '<h1 id="guide" aria-live="polite">' +
+        (ritual ? 'Let the day go' : 'I’m here') +
+        '</h1>' +
+        '<p>Soften your jaw. Let your shoulders sink. Feel the bed holding you.</p>' +
+        '<div class="row">' +
+        button('Breathe', 'breathe') +
+        button('Silence', 'silence') +
+        '</div>' +
+        '<details><summary>Soundscape</summary>' +
+        sounds() +
+        '</details>' +
+        '<details><summary style="padding:16px 0">Check alarm</summary><p>' +
+        alarm +
+        ' · ' +
+        escapeText(data.state) +
+        (data.receipt
+          ? ' · Last response ' + day(data.receipt) + ' ' + time(data.receipt)
+          : ' · Unconfirmed') +
+        '</p></details>' +
+        '<details><summary>Set a thought aside</summary><textarea id="thought"  rows="3" placeholder="Leave a thought here. It clears when you leave." aria-label="Temporary thought"></textarea>' +
+        button('Let it go', 'clear') +
+        '</details><br>' +
+        button('Show clock', 'clock') +
+        '<p id="clock"></p>' +
+        (ritual
+          ? data.tracking
+            ? '<p>Tracking · ' + alarm + '. Tap a sound to play it.</p>'
+            : '<p>For a room report, start sleep on NOCTIS.</p>'
+          : '') +
+        ''
+      );
+    }
+    function comparison(a, b, label, metric = (n) => n.ratio * 100, unit = ' points of quiet coverage') {
+      if (a.length < 4 || b.length < 4) return '';
+      const gap = average(a.map(metric)) - average(b.map(metric));
+      if (Math.abs(gap) < 5) return '';
+      return (
+        label +
+        ' · ' +
+        a.length +
+        ' vs ' +
+        b.length +
+        ' nights. ' +
+        Math.abs(gap).toFixed(1) +
+        unit +
+        (gap > 0 ? ' higher' : ' lower') +
+        ' in the first group. This may be coincidence.'
+      );
+    }
+    function insight(question) {
+      const q = question.toLowerCase(),
+        early = valid.filter((n) => n.bed < -60),
+        late = valid.filter((n) => n.bed >= -60);
+      if (/bedtime|when should|tonight|go to bed/.test(q))
+        return data.alarm
+          ? 'For ' +
+              duration(prefs.goal) +
+              ' in bed before ' +
+              time(data.alarm) +
+              ', aim for ' +
+              clock(target()) +
+              '. Give yourself half an hour to settle.'
+          : 'No wake time available. ' +
+              (valid.length >= 5
+                ? 'Your mean recording start is ' + clock(target()) + '.'
+                : 'Choose a wake time first.');
+      let answer = '';
+      if (/journey|experiment|progress|my goal/.test(q)) {
+        const j = prefs.journey;
+        if (!j) return 'Choose a three-week goal first. We can review it together after a week.';
+        const recent = valid.filter((n) => n.end >= j.start);
+        const before = valid.filter((n) => n.end < j.start).slice(0, 7);
+        return (
+          goals[j.id][0] +
+          ' · ' +
+          j.done.length +
+          ' daily actions. ' +
+          (comparison(recent, before, 'Since starting vs before') ||
+            'Keep checking in. There is no clear change to report yet.')
+        );
+      } else if (/monday|weekend/.test(q)) {
+        const days = /monday/.test(q) ? [1] : [0, 6];
+        answer = comparison(
+          valid.filter((n) => days.includes(n.weekday)),
+          valid.filter((n) => !days.includes(n.weekday)),
+          days.length === 1 ? 'Monday mornings vs other mornings' : 'Weekend vs weekday mornings',
+        );
+      } else if (/change|recent/.test(q)) {
+        answer = comparison(valid.slice(0, 7), valid.slice(7, 14), 'Latest seven vs preceding recordings');
+      } else if (/noise|disturb|loud/.test(q)) {
+        const hours = [];
+        for (let h = 0; h < 24; h++) {
+          const rates = [];
+          for (const n of valid) {
+            const group = n.slots.filter((v, k) => v && new Date(n.start + 30000 * k).getHours() === h);
+            if (group.length >= 100) rates.push(group.filter((v) => !v.quiet).length / group.length);
+          }
+          if (rates.length >= 5 && rates.filter((r) => r > 0.15).length >= 4)
+            hours.push([h, average(rates), rates.length]);
+        }
+        hours.sort((a, b) => b[1] - a[1]);
+        if (hours.length) {
+          const [h, r, count] = hours[0];
+          answer =
+            'In the hour from ' +
+            clock(h * 60) +
+            ', ' +
+            Math.round(r * 100) +
+            '% of readings were active on average across ' +
+            count +
+            ' recordings. The source is unknown. Check timers or street noise.';
+        }
+      } else {
+        const rated = (n) => prefs.moods[new Date(n.end).setHours(0, 0, 0, 0)];
+        const withRating = (a) => a.filter((n) => rated(n) != null);
+        answer =
+          comparison(
+            withRating(early),
+            withRating(late),
+            'Recording before 23:00 vs later',
+            (n) => rated(n) * 25,
+            ' morning mood points out of 100',
+          ) || comparison(early, late, 'Recording before 23:00 vs later');
+      }
+      return (
+        answer ||
+        'I can use ' +
+          valid.length +
+          ' recordings with at least four hours and 85% coverage. No clear comparison yet. Try a steady wake time for a week and check in each morning.'
+      );
+    }
+    function coach() {
+      return (
+        title('On-device coach', 'What’s on your mind?') +
+        '<p>Based on room readings and check-ins. Quiet time can’t tell us whether you slept or why you feel tired.</p>' +
+        (prefs.journey
+          ? '<p>' +
+            escapeText(goals[prefs.journey.id][0]) +
+            ' · ' +
+            prefs.journey.done.length +
+            ' actions completed</p>'
+          : '') +
+        prefs.chat
+          .slice(-3)
+          .map(([q, a]) => '<h2>' + escapeText(q) + '</h2><p>' + escapeText(a) + '</p>')
+          .join('') +
+        '<textarea rows="2" maxlength="160" id="question" placeholder="Ask about bedtime, Mondays or noise" aria-label="Question"></textarea>' +
+        button('Ask', 'ask', 'primary') +
+        [
+          'When should I go to bed tonight?',
+          'What changed recently?',
+          'Why Mondays?',
+          'What disturbs my nights?',
+          'Are weekends different?',
+          'What might help most?',
+        ]
+          .map((q, i) => link(q, 'ask' + i))
+          .join('')
+      );
+    }
+    const goals = [
+      ['Wake up feeling better', 'Get daylight after waking', 'Rate your energy after breakfast'],
+      ['Go to bed earlier', 'Move wind-down earlier', 'Put your phone away before bed'],
+      ['Become a morning person', 'Step outside after waking', 'Bring your morning routine forward'],
+      [
+        'Keep a steady schedule',
+        'Start winding down at the same time',
+        'Keep your wake time steady on days off',
+      ],
+      ['Build an evening ritual', 'Dim the lights before bed', 'Practice slow breathing'],
+      ['Change work schedules', 'Set out work essentials', 'Shift your routine toward the new start'],
+      ['Recover a routine', 'Pick one familiar evening cue', 'Repeat that cue before bed'],
+      ['Prepare for travel', 'Check the destination time', 'Move your routine toward destination time'],
+    ];
+    function journey() {
+      const j = prefs.journey;
+      let s = title('21 days', 'One habit at a time');
+      if (j) {
+        const days = Math.floor((Date.UTC(...dateParts(today)) - Date.UTC(...dateParts(j.start))) / 86400000);
+        const week = Math.max(0, Math.min(2, Math.floor(days / 7)));
+        const counts = [0, 1, 2].map((w) => j.done.filter((d) => d >= 7 * w && d < 7 * w + 7).length);
+        const step = week && counts[week - 1] >= 5 ? 10 : 5;
+        const g = goals[j.id];
+        s +=
+          title('Week ' + (week + 1), g[0]) +
+          '<progress max="21" value="' +
+          j.done.length +
+          '"></progress><p>' +
+          j.done.length +
+          ' daily actions · ' +
+          counts.map((n, i) => 'Week ' + (i + 1) + ' · ' + n + '/7').join(' / ') +
+          '</p>';
+        if (days >= 21)
+          s +=
+            '<p>Three weeks complete. Review your room trends and pick what to keep.</p>' +
+            link('Review changes', 'coach');
+        else
+          s +=
+            '<p>' +
+            g[week === 0 ? 1 : week === 1 ? 2 : 1 + (days % 2)] +
+            '. Try a ' +
+            step +
+            ' minute step. ' +
+            (week ? 'Based on ' + counts[week - 1] + ' actions last week.' : 'Start small.') +
+            '</p>' +
+            (j.done.includes(days)
+              ? '<p>Done for today.</p>'
+              : button('Mark today complete', 'done' + days, 'primary'));
+        s += '<h2>Start another goal</h2>';
+      }
+      return (
+        s +
+        '<section class="sheet compact">' +
+        goals.map(([name], i) => link(name, 'goal' + i)).join('') +
+        '</section>'
+      );
+    }
+    function dateParts(t) {
+      const d = new Date(t);
+      return [d.getFullYear(), d.getMonth(), d.getDate()];
+    }
+
+    let selected = 0,
+      compare = -1,
+      zoom = 1,
+      cursor = 0;
+    // Ten continuous minutes are required at each edge. Unknown slots break a run.
+    function observedRange(n) {
+      let first = -1,
+        last = -1,
+        run = 0,
+        gap = 0,
+        longest = 0;
+      n.slots.forEach((v, i) => {
+        gap = v ? 0 : gap + 1;
+        longest = Math.max(longest, gap);
+        run = v?.quiet ? run + 1 : 0;
+        if (run >= 20) {
+          if (first < 0) first = i - 19;
+          last = i + 1;
+        }
+      });
+      const line =
+        first < 0
+          ? 'No continuous ten-minute quiet period.'
+          : 'First sustained quiet at ' +
+            time(n.start + first * 30000) +
+            '. Last sustained quiet ended at ' +
+            time(Math.min(n.end, n.start + last * 30000)) +
+            '.';
+      return (
+        '<p>' +
+        line +
+        ' These are room readings, not sleep or wake times.' +
+        (longest ? ' Longest gap · ' + longest / 2 + ' min.' : '') +
+        '</p>'
+      );
+    }
+    function explore() {
+      const n = nights[selected];
+      if (!n)
+        return (
+          title('Night explorer', 'No readings yet') +
+          '<p>Start sleep on NOCTIS and sync your report in the morning.</p>'
+        );
+      const options = nights.map(
+        (n, i) => '<option value="' + i + '">' + day(n.start) + ' · ' + time(n.start) + '</option>',
+      );
+      const [start, end] = recordings[selected];
+      const bounds = (name, label, value) =>
+        '<label>' +
+        label +
+        '<input id="' +
+        name +
+        '" type="number" step="1" min="0" max="' +
+        Math.floor((end - start) / 60000) +
+        '" value="' +
+        value +
+        '"></label>';
+      const summary = (n) => duration(n.quiet) + ' quiet · ' + Math.floor(n.coverage * 100) + '% recorded';
+      return (
+        title('Night explorer', time(n.start) + ' – ' + time(n.end)) +
+        '<label>Recording<select id="night">' +
+        options.join('') +
+        '</select></label><p>' +
+        summary(n) +
+        '</p>' +
+        '<canvas id="chart" aria-label="Room activity"></canvas><div class="row">' +
+        button('−', 'out') +
+        '<span id="zoom"></span>' +
+        button('+', 'in') +
+        '</div>' +
+        '<input aria-label="Explore time" type="range" id="scrub" min="0" max="' +
+        (n.slots.length - 1) +
+        '" value="' +
+        cursor +
+        '"><p id="reading" aria-live="polite"></p>' +
+        '<p>Peach marks activity. Blue marks quiet. Gaps have no readings. The source of a sound is unknown.</p>' +
+        '<label>Compare<select id="compare"><option value="-1">Off</option>' +
+        options.join('') +
+        '</select></label>' +
+        (compare >= 0
+          ? '<p>Second row · ' + summary(nights[compare]) + ' · aligned by elapsed time</p>'
+          : '') +
+        (valid.length >= 5
+          ? '<p>Your average across ' +
+            valid.length +
+            ' well-covered recordings · ' +
+            duration(average(valid.map((n) => n.quiet))) +
+            ' quiet</p>'
+          : '') +
+        link('Next activity', 'next') +
+        observedRange(n) +
+        '<details><summary style="padding:18px 0">Correct recording range</summary><p>Exclude minutes at either end for analysis here. Original readings stay intact.</p>' +
+        bounds('trimStart', 'Minutes after ' + time(start), Math.round((n.start - start) / 60000)) +
+        bounds('trimEnd', 'Minutes before ' + time(end), Math.round((end - n.end) / 60000)) +
+        button('Apply', 'trim') +
+        ' ' +
+        button('Reset', 'reset') +
+        '<p id="rangeError"></p></details>'
+      );
+    }
+    function chart() {
+      const el = $('chart');
+      if (!el) return;
+      const n = nights[selected],
+        pointers = new Map();
+      $('night').value = selected;
+      $('compare').value = compare;
+      let left,
+        count,
+        dist = 0;
+      function draw() {
+        const c = el.getContext('2d'),
+          w = (el.width = el.clientWidth * 2),
+          h = (el.height = 360);
+        count = Math.ceil(n.slots.length / zoom);
+        left = Math.max(0, Math.min(n.slots.length - count, cursor - Math.floor(count / 2)));
+        const row = compare >= 0 ? h / 2 : h;
+        for (const [j, night] of [n, nights[compare]].entries()) {
+          if (!night) continue;
+          night.slots.slice(left, left + count).forEach((v, i) => {
+            if (!v) return;
+            const height = Math.min(row - 16, 14 + v.level * 3 + v.bursts * 4);
+            c.fillStyle = v.quiet ? '#8aa9ed' : '#ffb78d';
+            c.fillRect((i * w) / count, (j + 1) * row - height - 6, Math.max(1, w / count), height);
+          });
+        }
+        c.fillStyle = '#fff';
+        c.fillRect(((cursor - left + 0.5) * w) / count, 0, 2, h);
+        const v = n.slots[cursor],
+          t = n.start + cursor * 30000;
+        $('reading').textContent =
+          time(t) +
+          ':' +
+          pad(new Date(t).getSeconds()) +
+          ' · ' +
+          (v
+            ? (v.quiet ? 'Quiet' : 'Active') +
+              ' · ' +
+              v.level.toFixed(1) +
+              ' dB above baseline · ' +
+              v.bursts +
+              ' bursts' +
+              (v.tags?.length ? ' · Legacy tags, confidence unknown · ' + v.tags.join(', ') : '')
+            : 'No reading');
+        $('zoom').textContent = zoom.toFixed(1) + '×';
+        $('scrub').value = cursor;
+      }
+      function scale(z) {
+        zoom = Math.max(1, Math.min(32, z));
+        draw();
+      }
+      el.onpointerdown = (e) => {
+        el.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, e.clientX);
+        dist = 0;
+      };
+      el.onpointermove = (e) => {
+        if (!pointers.has(e.pointerId)) return;
+        const old = pointers.get(e.pointerId);
+        pointers.set(e.pointerId, e.clientX);
+        if (pointers.size === 2) {
+          const [a, b] = pointers.values(),
+            d = Math.abs(a - b);
+          if (dist > 5) scale((zoom * d) / dist);
+          dist = d;
+        } else {
+          cursor = Math.max(
+            0,
+            Math.min(n.slots.length - 1, cursor + ((old - e.clientX) * count) / el.clientWidth),
+          );
+          const raw = cursor;
+          cursor = Math.round(cursor);
+          draw();
+          cursor = raw;
+        }
+      };
+      el.onpointerup = el.onpointercancel = (e) => {
+        pointers.delete(e.pointerId);
+        cursor = Math.round(cursor);
+        draw();
+      };
+      $('scrub').oninput = (e) => {
+        cursor = +e.target.value;
+        draw();
+      };
+      panel.querySelector('[data-go=in]').onclick = () => scale(zoom * 2);
+      panel.querySelector('[data-go=out]').onclick = () => scale(zoom / 2);
+      panel.querySelector('[data-go=next]').onclick = () => {
+        const k = n.slots.findIndex((v, i) => i > cursor && v && !v.quiet);
+        if (k >= 0) {
+          cursor = k;
+          draw();
+        } else $('reading').textContent = 'No later activity recorded.';
+      };
+      draw();
+    }
+    window.addEventListener('resize', sky);
+    function show(next) {
+      timers.forEach(clearTimeout);
+      timers = [];
+      stopAudio();
+      glow = 0;
+      const y = page === next ? scrollY : 0;
+      entered = Date.now();
+      page = next;
+      document.body.className = page;
+      $('back').textContent = page === 'home' || page === initial ? 'Done' : 'Home';
+      if (!reduce)
+        panel.animate(
+          [
+            { opacity: 0, transform: 'translateY(9px)' },
+            { opacity: 1, transform: 'translateY(0px)' },
+          ],
+          { duration: 280, easing: 'ease-out' },
+        );
+      panel.innerHTML = {
+        home,
+        plan,
+        routines,
+        explore,
+        coach,
+        journey,
+        wake,
+        rest: () => rest(false),
+        ritual: () => rest(true),
+        privacy: () =>
+          title('This phone', 'Local data') +
+          '<p>Routine choices, morning ratings, plans and coach conversations stay on this phone. Clear them here. Room recordings are managed separately in the app.</p>' +
+          button('Clear my choices and chats', 'erase'),
+      }[page]();
+      sky();
+      bindFace();
+      chart();
+      scrollTo(0, y);
+    }
+    function closeRoom() {
+      stopAudio();
+      if (window.NativeRoom || window.webkit?.messageHandlers?.room) send('close');
+      else show('home');
+    }
+    $('back').onclick = () => (page === 'home' || page === initial ? closeRoom() : show('home'));
+    document.addEventListener('pointerdown', () => document.body.classList.remove('dim'));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopAudio();
+    });
+    panel.onchange = (e) => {
+      const el = e.target,
+        k = el.dataset.setting,
+        p = el.dataset.pref;
+      if (el.dataset.cue) {
+        const i = +el.dataset.cue,
+          r = routine();
+        r.cues[i] = Math.max(r.cues[i - 1], Math.min(r.cues[i + 1], 1 - Math.round(+el.value) / r.lead));
+        save();
+        const section = el.closest('details');
+        section.outerHTML = cueEditor(r).replace('<details>', '<details open>');
+        return;
+      }
+      if (el.id === 'auto') {
+        prefs.auto = el.checked;
+        save();
+        return;
+      }
+      if (k) {
+        routine()[k] = el.type === 'range' ? +el.value : el.type === 'checkbox' ? el.checked : el.value;
+        if (k === 'lead') {
+          const section = panel.querySelector('details');
+          section.outerHTML = cueEditor(routine()).replace(
+            '<details>',
+            section.open ? '<details open>' : '<details>',
+          );
+        }
+        save();
+        return;
+      }
+      if (p) prefs[p] = Math.min(+el.max, Math.max(+el.min, Math.round(+el.value)));
+      if (el.id === 'event') {
+        prefs.event = el.value;
+        prefs.eventDate = today;
+      }
+      if (el.id === 'night') {
+        selected = +el.value;
+        cursor = 0;
+        zoom = 1;
+      }
+      if (el.id === 'compare') compare = +el.value;
+      if (p || ['event', 'night', 'compare'].includes(el.id)) {
+        save();
+        show(page);
+      }
+    };
+    panel.oninput = (e) => {
+      if (e.target.dataset.setting && e.target.type === 'range')
+        e.target.previousElementSibling.value = e.target.value;
+    };
+    panel.onclick = (e) => {
+      const a = e.target.dataset.go;
+      if (!a || ['in', 'out', 'next'].includes(a)) return;
+      if (a === 'close') return closeRoom();
+      if (a === 'refresh' || a === 'alarm' || /^draft[0-9]+$/.test(a)) return send(a);
+      if (a === 'trim' || a === 'reset') {
+        const [start, end] = recordings[selected];
+        const x = +$('trimStart').value,
+          y = +$('trimEnd').value;
+        if (a === 'reset') delete prefs.bounds[start];
+        else if (
+          x < 0 ||
+          y < 0 ||
+          !Number.isInteger(x + y) ||
+          !Number.isInteger(x) ||
+          (x + y) * 60000 >= end - start
+        ) {
+          $('rangeError').textContent = 'Keep at least one reading in the range. Use whole minutes.';
+          return;
+        } else prefs.bounds[start] = [start + x * 60000, end - y * 60000];
+        recalculate();
+        cursor = 0;
+        zoom = 1;
+        save();
+        return show('explore');
+      }
+      if (a === 'clear') {
+        $('thought').value = '';
+        return;
+      }
+      if (a === 'clock') {
+        showTime = !$('clock').textContent;
+        $('clock').textContent = showTime ? time(Date.now()) : '';
+        e.target.textContent = showTime ? 'Hide clock' : 'Show clock';
+        return;
+      }
+      if (a === 'breathe') return breathe();
+      if (a === 'silence') {
+        stopAudio();
+        document
+          .querySelectorAll('.sounds button')
+          .forEach((b) => b.classList.toggle('on', b.textContent === 'Silent'));
+        return;
+      }
+      const id = Number(a.match(/\d+$/)?.[0]);
+      if (a.startsWith('sound')) {
+        const name = e.target.textContent;
+        if (page === 'routines') {
+          routine().sound = name;
+          save();
+          show(page);
+        } else
+          e.target.parentNode
+            .querySelectorAll('button')
+            .forEach((b) => b.classList.toggle('on', b === e.target));
+        play(name);
+        return;
+      }
+      if (a.startsWith('profile')) prefs.profile = id;
+      else if (a.startsWith('mood')) {
+        prefs.moods[today] = id;
+        if (!data.preview) send('mood:' + (id + 1));
+      } else if (a.startsWith('ask')) {
+        const q = a === 'ask' ? $('question').value.trim() : e.target.textContent;
+        if (!q) return;
+        const tone = routine().voice;
+        prefs.chat.push([
+          q,
+          (tone === 'Gentle' ? 'Let’s take it slowly. ' : tone === 'Cheerful' ? 'Let’s explore! ' : '') +
+            insight(q),
+        ]);
+        prefs.chat = prefs.chat.slice(-12);
+      } else if (a.startsWith('goal')) {
+        if (prefs.journey && e.target.textContent !== 'Confirm new journey') {
+          e.target.textContent = 'Confirm new journey';
+          return;
+        }
+        prefs.journey = { id, start: today, done: [] };
+      } else if (a.startsWith('done')) prefs.journey.done.push(id);
+      else if (a === 'erase') {
+        if (e.target.textContent !== 'Confirm clear') {
+          e.target.textContent = 'Confirm clear';
+          return;
+        }
+        send('save:{}');
+        prefs = {
+          profiles: [defaults(), defaults(), defaults()],
+          profile: 0,
+          goal: 480,
+          prep: 40,
+          travel: 20,
+          traffic: 0,
+          moods: {},
+          bounds: {},
+          chat: [],
+        };
+        recalculate();
+        return show('home');
+      } else return show(a);
+      save();
+      show(page);
+    };
+    show(initial);
+    setInterval(() => {
+      if ($('clock') && $('clock').textContent) $('clock').textContent = time(Date.now());
+    }, 10000);
+  </script>
+</html>

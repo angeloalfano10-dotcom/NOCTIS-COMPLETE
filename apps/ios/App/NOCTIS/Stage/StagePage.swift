@@ -55,6 +55,9 @@ struct StagePage<Panel: View, Details: View>: View {
     let mood: StageMood
     let active: Bool
     var startSleep: (() -> Void)? = nil
+    var greeting: String? = nil
+    var deadline: Date? = nil
+    var caption: String? = nil
     @GestureState private var touching = false
     @State private var pulling = false
     @State private var armed = false
@@ -63,10 +66,33 @@ struct StagePage<Panel: View, Details: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let height = min(340, max(168, proxy.size.height * 0.43))
+            let height = greeting == nil ? min(340, max(168, proxy.size.height * 0.43))
+                : min(252, max(154, proxy.size.height * 0.29))
             ScrollView {
                 VStack(spacing: 0) {
                     SampleBanner()
+                    if let greeting {
+                        VStack(spacing: 3) {
+                            Text(greeting)
+                                .font(.title2.weight(.medium))
+                                .accessibilityAddTraits(.isHeader)
+                            if let deadline {
+                                Text(deadline, style: .time)
+                                    .font(.system(size: 82, weight: .thin, design: .default))
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .lineLimit(1).minimumScaleFactor(0.54)
+                            }
+                            if let caption {
+                                Text(caption).font(.headline.weight(.medium))
+                            }
+                        }
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.48), radius: 8, y: 2)
+                        .padding(.horizontal, 22)
+                        .padding(.top, 8)
+                    }
                     scene(height: height)
                         .frame(height: height)
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY > 0 } action: { visible = $0 }
