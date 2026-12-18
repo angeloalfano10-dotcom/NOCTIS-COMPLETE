@@ -158,7 +158,7 @@ struct TonightTab: View {
     }
 
     private func beginSleep() {
-        guard !starting, !sleep.isTracking else { return }
+        guard !starting, sleep.state == .idle, !sleep.syncing else { return }
         starting = true
         Task {
             // NOCTIS jumps off its sill first; the night screen follows it up.
@@ -171,7 +171,7 @@ struct TonightTab: View {
             }
             await sleep.start()
             starting = false
-            if sleep.syncError == nil { Haptics.success() } else { Haptics.warning() }
+            if sleep.isTracking { Haptics.success() } else { Haptics.warning() }
             if sleep.state == .idle { NoctisScene.shared.land() }
         }
     }
