@@ -19,20 +19,33 @@ jobs:
 
       - name: Fetch Xiaozhi and apply NOCTIS overlay
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           git config --global --add safe.directory '*'
           cd firmware/ai
           rm -rf xiaozhi-esp32
           git clone https://github.com/78/xiaozhi-esp32.git xiaozhi-esp32
           cd xiaozhi-esp32
           git checkout 7e69845d818553ac045efbcde746b22bef6eecf6
-          git apply --whitespace=nowarn --ignore-whitespace ../noctis-overlay/xiaozhi-changes.patch
-          git apply --whitespace=nowarn --ignore-whitespace ../noctis-overlay/ota-changes.patch
+          python3 -c '
+          from pathlib import Path
+          for p in ("../noctis-overlay/xiaozhi-changes.patch", "../noctis-overlay/ota-changes.patch"):
+              data = Path(p).read_bytes().replace(b"\r\n", b"\n")
+              Path(p).write_bytes(data)
+          '
+          git apply --recount --whitespace=nowarn --ignore-whitespace ../noctis-overlay/xiaozhi-changes.patch
+          git apply --recount --whitespace=nowarn --ignore-whitespace ../noctis-overlay/ota-changes.patch
           rm -rf main/boards/noctis
           cp -r ../noctis-overlay/board main/boards/noctis
+          mkdir -p main/assets/common
           cp -f ../noctis-overlay/chimes/*.ogg main/assets/common/
-          sed -i 's/OGG_NOCTIS_\(BIRDS\|RAIN\|TIDE\)_/OGG_NOCTIS_CHIME_/g' main/boards/noctis/noctis_board.cc
-          sed -i '/wrap=lv_thread_init/d' main/CMakeLists.txt
+          python3 -c '
+          import re
+          from pathlib import Path
+          b = Path("main/boards/noctis/noctis_board.cc")
+          b.write_text(re.sub(r"OGG_NOCTIS_(BIRDS|RAIN|TIDE)_", "OGG_NOCTIS_CHIME_", b.read_text()))
+          c = Path("main/CMakeLists.txt")
+          c.write_text("\n".join(l for l in c.read_text().splitlines() if "wrap=lv_thread_init" not in l) + "\n")
+          '
 
       - name: Build fleet OTA image
         env:
