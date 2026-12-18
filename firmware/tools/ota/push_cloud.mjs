@@ -23,6 +23,7 @@ const res = await fetch(`${base}/admin/releases/upload`, {
     Authorization: `Bearer ${token}`,
     "X-Release-Notes": encodeURIComponent(notes.slice(0, 240)),
     "Content-Type": "application/octet-stream",
+    "User-Agent": "noctis-ota-uploader/1.0",
   },
   body: bytes,
 });

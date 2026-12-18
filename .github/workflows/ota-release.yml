@@ -80,6 +80,7 @@ jobs:
                   "Authorization": f"Bearer {token}",
                   "X-Release-Notes": notes,
                   "Content-Type": "application/octet-stream",
+                  "User-Agent": "noctis-ota-uploader/1.0",
               },
           )
           try:
