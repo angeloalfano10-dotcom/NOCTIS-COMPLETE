@@ -20,9 +20,8 @@ jobs:
       - name: Fetch Xiaozhi and apply NOCTIS overlay
         run: |
           cd firmware/ai
-          git clone --depth 1 https://github.com/78/xiaozhi-esp32.git xiaozhi-esp32
+          git clone https://github.com/78/xiaozhi-esp32.git xiaozhi-esp32
           cd xiaozhi-esp32
-          git fetch --depth 1 origin 7e69845d818553ac045efbcde746b22bef6eecf6
           git checkout 7e69845d818553ac045efbcde746b22bef6eecf6
           git apply --whitespace=nowarn ../noctis-overlay/xiaozhi-changes.patch
           git apply --whitespace=nowarn --ignore-whitespace ../noctis-overlay/ota-changes.patch
