@@ -10,6 +10,7 @@ struct DeviceTab: View {
 
     @State private var flow = LinkFlow()
     @Environment(\.noctisActions) private var actions
+    @State private var showUpdates = false
     @State private var firstAlarm = false
     @FocusState private var codeFocus: Bool
 
@@ -32,7 +33,8 @@ struct DeviceTab: View {
                     }
                     if model.hasPendingChanges { PendingNote() }
                     if model.firmware?.updateReady == true {
-                        Button("Software update available", action: actions.profile).frame(minHeight: 44)
+                        Button("Software update available") { showUpdates = true }
+                            .frame(minHeight: 44)
                     }
                 }
             }
@@ -43,6 +45,7 @@ struct DeviceTab: View {
                 }
             }
         }
+        .sheet(isPresented: $showUpdates) { ClockSettings(updatesOnly: true) }
         .alert("NOCTIS is linked", isPresented: $firstAlarm) {
             if model.alarms != nil && model.reach == .online && model.remote?.boardOffline != true {
                 Button("Set my first alarm") { actions.editAlarm(nil) }
@@ -65,6 +68,17 @@ struct DeviceTab: View {
         return .open
     }
 
+    private func alarmLabel(_ date: Date) -> String {
+        let now = adjustNow(Date())
+        guard let id = model.remote?.boardZone, let zone = TimeZone(identifier: id),
+              zone != TimeZone.current else {
+            return StageWords.day(of: date, from: now) + ", " + date.formatted(date: .omitted, time: .shortened)
+        }
+        var style = Date.FormatStyle(date: .abbreviated, time: .shortened)
+        style.timeZone = zone
+        return date.formatted(style) + " " + (zone.abbreviation(for: date) ?? id)
+    }
+
     @ViewBuilder private var panel: some View {
         if isLinking {
             StagePanel(flow.celebrating ? "Linked." : "Link NOCTIS.", soft: flow.celebrating ? "Say hello." : "Enter the code it reads aloud.") {
@@ -79,7 +93,7 @@ struct DeviceTab: View {
             StagePanel(connection) {
                 if let next = model.nextDisplayedAlarm(at: adjustNow(Date())) {
                     PanelRow(label: model.reach == .online && model.remote?.boardOffline != true ? "Next alarm" : "Last known alarm",
-                             value: StageWords.day(of: next.at, from: Date()) + ", " + next.at.formatted(date: .omitted, time: .shortened))
+                             value: alarmLabel(next.at))
                 }
                 if model.reach == .offline || model.remote?.boardOffline == true {
                     StageButton(title: "Reconnect", busy: model.isRefreshing) { model.refresh(force: true) }
@@ -93,6 +107,7 @@ struct DeviceTab: View {
 }
 
 struct ClockSettings: View {
+    var updatesOnly = false
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -107,6 +122,19 @@ struct ClockSettings: View {
 
     var body: some View {
         NavigationStack {
+            Group {
+                if updatesOnly {
+                    TabPage(title: "Software updates", pushed: true) { software }
+                } else {
+                    settingsList
+                }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $account) { ProfileSheet() }
+        }
+    }
+
+    private var settingsList: some View {
             List {
                 Section {
                     NavigationLink {
@@ -132,9 +160,6 @@ struct ClockSettings: View {
             }
             .safeAreaInset(edge: .top) { SampleBanner() }
             .navigationTitle("Settings")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $account) { ProfileSheet() }
-        }
     }
 
     private var device: some View {
