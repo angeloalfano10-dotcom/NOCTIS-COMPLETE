@@ -171,11 +171,24 @@ struct Tile<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Ink.card.opacity(0.54), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.5))
+            .background(Ink.card.opacity(0.62), in: shape)
+            // Lit from above, like glass: a brighter top edge fading down the sides.
+            .overlay(shape.strokeBorder(CardRim.gradient, lineWidth: 0.75))
             .overlay { if selected { shape.strokeBorder(Ink.accent, lineWidth: 2) } }
             .clipShape(shape)
+            // Cards settle in as they scroll onto the page, and ease back as they leave it.
+            .scrollTransition(.animated(.smooth(duration: 0.35))) { view, phase in
+                view.opacity(phase.isIdentity ? 1 : 0.55)
+                    .scaleEffect(phase.isIdentity ? 1 : 0.97)
+            }
     }
+
+}
+
+/// The edge of every card and glass panel: light catching the top.
+enum CardRim {
+    static let gradient = LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.08), .white.opacity(0.05)],
+                                         startPoint: .top, endPoint: .bottom)
 }
 
 struct Hairline: View {

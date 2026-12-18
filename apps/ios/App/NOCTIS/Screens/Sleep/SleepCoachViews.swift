@@ -439,7 +439,8 @@ struct TipCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Ink.card.opacity(featured ? 0.8 : 0.54), in: RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
-            .strokeBorder(featured ? Brand.dawn.opacity(0.45) : .white.opacity(0.13), lineWidth: featured ? 1 : 0.5))
+            .strokeBorder(featured ? AnyShapeStyle(Brand.dawn.opacity(0.45)) : AnyShapeStyle(CardRim.gradient),
+                          lineWidth: featured ? 1 : 0.75))
         .accessibilityElement(children: .combine)
     }
 }

@@ -32,9 +32,9 @@ enum InkUI {
 
     /// The grey of second lines and small print. The system's own secondary label is only 3.4 to 1 on a white card in Light, which
     /// is too faint for words people have to read; this is 5.7 to 1, and stronger again with Increase Contrast on.
-    static let secondary = dynamic(light: 0x66666C, dark: 0x9D9DA5, lightContrast: 0x48484E, darkContrast: 0xC4C4CC)
+    static let secondary = dynamic(light: 0x66666C, dark: 0xBDBDC6, lightContrast: 0x48484E, darkContrast: 0xC4C4CC)
     /// For what is only a hint: the arrow at the end of a row, the words in an empty field.
-    static let tertiary = dynamic(light: 0x7C7C84, dark: 0x7F7F87, lightContrast: 0x626268, darkContrast: 0xA6A6AE)
+    static let tertiary = dynamic(light: 0x7C7C84, dark: 0x9E9EA7, lightContrast: 0x626268, darkContrast: 0xA6A6AE)
 
     /// The one colour that says "this does something": amber in the dark, a deeper amber on a light page. Each is at least
     /// 4.5 to 1 against its card, so it can carry words as well as fills.
@@ -120,7 +120,7 @@ enum InkRole {
 enum Metric {
     /// The page's side margins.
     static let margin: CGFloat = 20
-    static let cardRadius: CGFloat = 22
+    static let cardRadius: CGFloat = 26
     static let cardPadding: CGFloat = 18
     /// Inside a card that holds rows.
     static let rowPadding: CGFloat = 16

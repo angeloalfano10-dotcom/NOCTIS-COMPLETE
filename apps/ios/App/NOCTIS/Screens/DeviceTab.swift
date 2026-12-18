@@ -159,7 +159,7 @@ struct ClockSettings: View {
                             Text(value == 0 ? "Off" : "\(value) min").tag(value)
                         }
                     }
-                    Picker("Sunrise", selection: $sunrise) {
+                    Picker("Screen glow", selection: $sunrise) {
                         ForEach(DeviceAlarm.lights, id: \.self) { value in
                             Text(value == 0 ? "Off" : "\(value) min").tag(value)
                         }
@@ -168,6 +168,9 @@ struct ClockSettings: View {
                         ForEach(DeviceAlarm.tones.indices, id: \.self) { i in Text(DeviceAlarm.tones[i]).tag(i) }
                     }
                 }
+                .sensoryFeedback(.selection, trigger: window)
+                .sensoryFeedback(.selection, trigger: sunrise)
+                .sensoryFeedback(.selection, trigger: tone)
             }
         }
         .navigationTitle("Device")
@@ -320,7 +323,7 @@ private struct ClockLevels: View {
             HStack {
                 Label(name, systemImage: icon)
                 Spacer()
-                Text("\(Int(current.wrappedValue))%").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(Int(current.wrappedValue))%").monospacedDigit().foregroundStyle(Brand.soft)
             }.accessibilityHidden(true)
             Slider(value: current, in: (control == .volume ? 0.0 : 5.0)...100.0, step: 1) { editing in
                 guard !editing, let newValue = draft.wrappedValue else { return }

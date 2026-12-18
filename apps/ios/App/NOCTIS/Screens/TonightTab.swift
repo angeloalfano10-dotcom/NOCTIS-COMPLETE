@@ -42,7 +42,7 @@ struct TonightTab: View {
                     }
                     if model.linked {
                         Label(status(state), systemImage: statusIcon(state))
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Brand.soft)
                     }
                     if let error = sleep.syncError { Notice(text: error, kind: .error) }
                     primaryAction(state, title: state.primaryAction == .startSleep ? "Start sleep" : state.primaryAction.title)
@@ -51,7 +51,7 @@ struct TonightTab: View {
                 .padding(20)
                 .stageGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
             } details: {
-                if model.linked, let guide = state.deviceStartGuide { Text(guide).foregroundStyle(.secondary) }
+                if model.linked, let guide = state.deviceStartGuide { Text(guide).foregroundStyle(Brand.soft) }
                 if (6..<12).contains(hour), let last = sleep.book.latest {
                     lastNight(last, now: now)
                 }

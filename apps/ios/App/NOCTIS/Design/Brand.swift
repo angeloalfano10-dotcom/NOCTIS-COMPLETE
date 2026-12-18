@@ -16,7 +16,7 @@ enum Brand {
     static let card = Color(hex: 0x17161B)
     static let cardRaised = Color(hex: 0x201E24)
     /// Second lines on the night and on the glass over the sky.
-    static let soft = Color.white.opacity(0.66)
+    static let soft = Color.white.opacity(0.78)
     static let hairline = Color.white.opacity(0.12)
 }
 
@@ -116,7 +116,7 @@ struct StageGlass<S: InsettableShape>: ViewModifier {
             content.glassEffect(.regular, in: shape)
         } else {
             content.background(.regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+                .overlay(shape.strokeBorder(CardRim.gradient, lineWidth: 0.75))
         }
     }
 }
