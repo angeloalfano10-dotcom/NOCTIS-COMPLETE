@@ -1297,6 +1297,7 @@ static void backlight_update(float dt) {
     else if (display == 1) tgt = 5;
   }
   S.bl_cur += (tgt - S.bl_cur) * (1 - expf(-dt / .6f));
+  if (tgt == 0 && S.bl_cur < 0.8f) S.bl_cur = 0;
   int v = (int)(S.bl_cur + .5f); if (v != S.bl_set) { S.bl_set = v; if (S.hal.backlight) S.hal.backlight(v); }
 }
 

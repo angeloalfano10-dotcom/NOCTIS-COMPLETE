@@ -750,7 +750,7 @@ export class Bridge3 {
         if (!answer?.response) throw new Error("No answer yet. Try again.");
         out.answer = String(answer.response).slice(0,750);
       } else if (["alarms", "wake", "start", "finish", "receipt", "control","chat","inspect"].includes(op)) {
-        const allowBoard = owner || (canSyncAlarms && (op === "alarms" || op === "inspect"));
+        const allowBoard = owner || (canSyncAlarms && (op === "alarms" || op === "inspect" || op === "start" || op === "finish" || op === "receipt"));
         const result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz);
         if (op === "alarms" || op === "control" || op === "inspect") {
           this.snap.set(board.name, [Date.now(), result]);
