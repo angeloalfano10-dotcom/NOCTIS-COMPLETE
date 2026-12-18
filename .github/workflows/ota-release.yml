@@ -19,14 +19,18 @@ jobs:
 
       - name: Fetch Xiaozhi and apply NOCTIS overlay
         run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
           cd firmware/ai
+          rm -rf xiaozhi-esp32
           git clone https://github.com/78/xiaozhi-esp32.git xiaozhi-esp32
           cd xiaozhi-esp32
           git checkout 7e69845d818553ac045efbcde746b22bef6eecf6
-          git apply --whitespace=nowarn ../noctis-overlay/xiaozhi-changes.patch
+          git apply --whitespace=nowarn --ignore-whitespace ../noctis-overlay/xiaozhi-changes.patch
           git apply --whitespace=nowarn --ignore-whitespace ../noctis-overlay/ota-changes.patch
+          rm -rf main/boards/noctis
           cp -r ../noctis-overlay/board main/boards/noctis
-          cp ../noctis-overlay/chimes/*.ogg main/assets/common/
+          cp -f ../noctis-overlay/chimes/*.ogg main/assets/common/
           sed -i 's/OGG_NOCTIS_\(BIRDS\|RAIN\|TIDE\)_/OGG_NOCTIS_CHIME_/g' main/boards/noctis/noctis_board.cc
           sed -i '/wrap=lv_thread_init/d' main/CMakeLists.txt
 
