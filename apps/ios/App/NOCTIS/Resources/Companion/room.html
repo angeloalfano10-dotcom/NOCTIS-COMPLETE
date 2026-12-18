@@ -875,7 +875,7 @@
       );
     }
 
-    const cueNames = ['Amber glow', 'Soundscape', 'Sunrise', 'Eyes open', 'Greeting', 'Music', 'Deadline'];
+    const cueNames = ['Screen glow', 'Soundscape', 'Screen brightens', 'Eyes open', 'Greeting', 'Music', 'Deadline'];
     function cueEditor(r) {
       const end = data.alarm ? minute(data.alarm) : 420;
       return (
@@ -915,7 +915,7 @@
         ' in 21 seconds. The phone preview does not schedule an alarm or control bedroom lights.</p>' +
         [
           ['lead', 'Lead time · minutes', 5, 60],
-          ['light', 'Peach glow', 0, 100],
+          ['light', 'Screen glow', 0, 100],
           ['volume', 'Sound level', 0, 80],
         ]
           .map(
@@ -1029,11 +1029,11 @@
       const r = routine(),
         end = data.alarm ? minute(data.alarm) : 420;
       const greeting =
-        r.voice === 'Cheerful' ? 'Hello, sunshine!' : r.voice === 'Quiet' ? 'A new day' : 'Good morning';
+        r.voice === 'Cheerful' ? 'Hello, sunshine' : r.voice === 'Quiet' ? 'A new day' : 'Good morning';
       const steps = [
-        'A little warmth',
+        'Screen glow starts',
         r.sound === 'Silent' ? 'Quiet' : r.sound,
-        'Daylight rises',
+        'Screen brightens',
         'Eyes opening',
         greeting + (data.name && r.voice !== 'Cheerful' ? ', ' + data.name : ''),
         r.melody === 'Chimes' ? 'Morning chimes' : 'A little brighter',
