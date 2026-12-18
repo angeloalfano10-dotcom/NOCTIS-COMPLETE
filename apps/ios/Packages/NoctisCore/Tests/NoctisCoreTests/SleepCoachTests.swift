@@ -31,7 +31,7 @@ final class SleepCoachTests: XCTestCase {
         let n = night(17, bed: 23, quiet: 7.6)
         let v = SleepCoach.verdict(for: n, among: [n])
         XCTAssertEqual(v.title, "Now that’s a night.")
-        XCTAssertEqual(v.line, "7 h 36 min of quiet.")
+        XCTAssertEqual(v.line, "7 h 36 min in bed.")
         XCTAssertTrue(SleepCoach.figures(for: n, among: [n]).allSatisfy { $0.comparison == nil && $0.trend == .none })
         XCTAssertTrue(SleepCoach.patterns(nights: [n], calendar: utc).isEmpty)
     }
@@ -40,7 +40,7 @@ final class SleepCoachTests: XCTestCase {
         let week = (12...16).map { night($0, bed: 23, quiet: 7) }
         let last = night(17, bed: 23, quiet: 6)
         let all = week + [last]
-        XCTAssertEqual(SleepCoach.verdict(for: last, among: all).line, "6 h of quiet, 1 h less than your usual.")
+        XCTAssertEqual(SleepCoach.verdict(for: last, among: all).line, "6 h in bed, 1 h less than your usual.")
         let quiet = SleepCoach.figures(for: last, among: all).first { $0.kind == .quiet }!
         XCTAssertEqual(quiet.comparison, "1 h less than usual")
         XCTAssertEqual(quiet.trend, .worse)
@@ -58,7 +58,7 @@ final class SleepCoachTests: XCTestCase {
         let nights = [night(15, bed: 23, quiet: 6), night(16, bed: 23, quiet: 7.5), night(17, bed: 23, quiet: 6.5)]
         let p = SleepCoach.patterns(nights: nights, calendar: utc)
         let avg = p.first { $0.id == "average" }!
-        XCTAssertEqual(avg.title, "You average 6 h 40 min of quiet")
+        XCTAssertEqual(avg.title, "You average 6 h 40 min of calm a night")
         XCTAssertEqual(avg.detail, "2 of your last 3 nights came in under seven hours, the least most adults need.")
         let bed = p.first { $0.id == "bedtime" }!
         XCTAssertEqual(bed.title, "Your bedtime is steady")

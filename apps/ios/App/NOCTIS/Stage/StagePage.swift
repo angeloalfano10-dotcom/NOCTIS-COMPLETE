@@ -77,6 +77,12 @@ struct StagePage<Panel: View, Details: View>: View {
                                 .font(.title2.weight(.medium))
                                 .accessibilityAddTraits(.isHeader)
                             if let deadline {
+                                Label("Next alarm", systemImage: "alarm.fill")
+                                    .font(.headline.weight(.semibold))
+                                    .foregroundStyle(Brand.dawn)
+                                    .padding(.horizontal, 12).padding(.vertical, 5)
+                                    .background(.black.opacity(0.28), in: Capsule())
+                                    .padding(.top, 10)
                                 Text(deadline, style: .time)
                                     .font(.system(size: 82, weight: .thin, design: .default))
                                     .monospacedDigit()
@@ -133,7 +139,7 @@ struct StagePage<Panel: View, Details: View>: View {
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0.83), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
                 .contentShape(Rectangle())
-                .onTapGesture { if !reduce { Haptics.tap(); NoctisScene.shared.hop() } }
+                .onTapGesture { if !reduce { Haptics.poke(NoctisScene.shared.poke()) } }
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
                     guard !pulling, !reduce, dragging || abs(value.translation.width) > abs(value.translation.height) else { return }
                     if !dragging { Haptics.selection() }

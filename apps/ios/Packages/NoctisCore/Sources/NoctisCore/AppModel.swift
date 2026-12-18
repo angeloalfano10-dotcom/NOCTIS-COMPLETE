@@ -193,11 +193,6 @@ public final class AppModel {
         }
     }
 
-    public func saveRoom(_ value: String) {
-        guard value.utf8.count < 64000 else { return }
-        mutate { $0.roomPreferences = value }
-    }
-
     private func mutate(_ change: (inout LocalData) -> Void) {
         var copy = local
         change(&copy)

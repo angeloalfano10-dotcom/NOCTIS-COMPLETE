@@ -52,11 +52,21 @@ final class ScreenshotTests: XCTestCase {
     func testSetupConnect() { capture("setup3") }
     func testTonight() { capture("tonight", pages: 3) }
     func testTonightFresh() { capture("tonightFresh") }
-    /// The moment after an alarm is saved: the time, the tick, the line under it.
+    /// The moment after an alarm is saved: the time and the tick on NOCTIS's own screen.
     func testAlarmSet() { capture("tonight", settle: 4.5, extra: ["-NOCTIS_ALARMSET"], label: "-alarmset") }
+    /// NOCTIS dressed for the time of year, on the NOCTIS page where it stands biggest.
+    func testSeasonChristmas() { capture("device", settle: 4, extra: ["-NOCTIS_SEASON", "christmas"], label: "-christmas") }
+    func testSeasonHalloween() { capture("device", settle: 4, extra: ["-NOCTIS_SEASON", "halloween"], label: "-halloween") }
+    func testSeasonNewYear() { capture("device", settle: 4, extra: ["-NOCTIS_SEASON", "newYear"], label: "-newyear") }
+    func testSeasonValentine() { capture("device", settle: 4, extra: ["-NOCTIS_SEASON", "valentine"], label: "-valentine") }
+    func testSeasonEaster() { capture("device", settle: 4, extra: ["-NOCTIS_SEASON", "easter"], label: "-easter") }
+    func testSeasonSummer() { capture("device", settle: 4, extra: ["-NOCTIS_SEASON", "summer"], label: "-summer") }
+    /// Poked too often: cross, then red with steam.
+    func testAngerCross() { capture("device", settle: 4, extra: ["-NOCTIS_ANGER", "2"], label: "-angry") }
+    func testAngerFurious() { capture("device", settle: 4, extra: ["-NOCTIS_ANGER", "4"], label: "-furious") }
     func testSleep() { capture("sleep", pages: 4, settle: 3.0) }
     func testSleepEmpty() { capture("sleepEmpty") }
-    func testNight() { capture("night", settle: 3.0) }
+    func testNight() { capture("night", settle: 8.0) }
     func testMorning() { capture("morning", pages: 3, settle: 3.0) }
     func testAssistant() { capture("assistant", pages: 2) }
     func testConnections() { capture("connections", pages: 2) }

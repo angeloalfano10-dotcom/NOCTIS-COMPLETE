@@ -26,31 +26,58 @@ private struct NightView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(StageState.self) private var stage
     /// The screen fades to almost nothing after a little while, so it doesn't light the room. A touch brings it back.
-    @State private var settle = false
-    @State private var roomPage = "rest"
-    @State private var offeredRitual = false
     @State private var awake = true
     @State private var fade: Task<Void, Never>?
+    /// NOCTIS asleep in space, made when the screen first shows.
+    @State private var space: SpaceNight?
+    /// The home page's sky, over space at first, thinning away as NOCTIS rises out of it.
+    @State private var cover = 0.0
+    /// The clock and buttons wait until NOCTIS has arrived.
+    @State private var words = true
+    /// The top and height of the space view, and the middle of the gap left for NOCTIS, on the screen.
+    @State private var screen: CGRect = .zero
+    @State private var gap: CGFloat = 0
+
+    /// Still pictures in the demo and with Reduce Motion: the screenshot tests wait for the app to settle.
+    private var still: Bool {
+        #if DEBUG
+        if Demo.scenario != nil { return true }
+        #endif
+        return reduceMotion
+    }
 
     var body: some View {
         ZStack {
-            // The sky and its dimming reach every edge, under the clock and the home bar too.
-            NightSky(strength: 1.2).ignoresSafeArea()
-            Color.black.opacity(0.35).ignoresSafeArea()
+            // Space reaches every edge, under the clock and the home bar too.
+            Color.black.ignoresSafeArea()
+            if let space {
+                SpaceNightView(space: space, lively: awake)
+                    .ignoresSafeArea()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0; aim() }
+                    .opacity(awake ? 1 : 0.5)
+                    .animation(awake ? Pace.page : Pace.sunrise, value: awake)
+                    .accessibilityHidden(true)
+            }
+            SkyView(fade: stage.fade, place: stage.place)
+                .ignoresSafeArea()
+                .opacity(cover)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             GeometryReader { geometry in
                 ScrollView {
                     VStack(spacing: 0) {
                         SampleBanner()
                         listeningPill.padding(.top, 12)
                         Spacer(minLength: 12)
-                        Button("Help me settle") { roomPage = "rest"; settle = true }
-                            .foregroundStyle(Ink.lamp).frame(minHeight: 44)
-                            .sheet(isPresented: $settle) { CompanionRoom(page: roomPage).preferredColorScheme(.dark) }
                         clock
-                        DeviceView(mood: .sleep, interactive: false)
-                            .frame(width: 150)
-                            .padding(.top, 28)
+                        // NOCTIS floats here, drawn by the space view behind.
+                        Color.clear
+                            .frame(height: 210)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { gap = $0; aim() }
+                            .accessibilityElement()
+                            .accessibilityLabel("NOCTIS, asleep")
                         if let error = sleep.syncError {
                             Text(error).noctis(.small, .night).multilineTextAlignment(.center).padding()
                             Button("Leave without report") { sleep.leaveReport() }
@@ -81,7 +108,7 @@ private struct NightView: View {
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                 }.scrollBounceBehavior(.basedOnSize)
             }
-            .opacity(awake ? 1 : 0.18)
+            .opacity(words ? (awake ? 1 : 0.18) : 0)
             .animation(awake ? Pace.page : Pace.sunrise, value: awake)
         }
         .ignoresSafeArea(edges: .horizontal)
@@ -90,17 +117,34 @@ private struct NightView: View {
         .simultaneousGesture(TapGesture().onEnded { wake() })
         .onAppear {
             wake()
-            guard !offeredRitual, let start = sleep.started, (0...15).contains(Date().timeIntervalSince(start)),
-                  let saved = model.local.roomPreferences,
-                  let values = try? JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any],
-                  values["auto"] as? Bool == true else { return }
-            offeredRitual = true
-            roomPage = "ritual"
-            settle = true
+            lift()
         }
         .onDisappear { fade?.cancel() }
         .statusBarHidden(!awake)
         .persistentSystemOverlays(.hidden)
+    }
+
+    /// Into space. A night that has just begun gets the trip up from the sill; one opened again later is simply there.
+    private func lift() {
+        guard space == nil else { return }
+        let night = SpaceNight(still: still, season: NoctisStageView.season)
+        space = night
+        aim()
+        let fresh = !still && sleep.state == .tracking && Date().timeIntervalSince(sleep.started ?? .distantPast) < 20
+        guard fresh else {
+            night.arrived()
+            return
+        }
+        words = false
+        cover = 1
+        night.arrive()
+        withAnimation(.easeIn(duration: 2.6).delay(0.25)) { cover = 0 }
+        withAnimation(.easeOut(duration: 0.8).delay(3.4)) { words = true }
+    }
+
+    private func aim() {
+        guard let space, screen.height > 0, gap > 0 else { return }
+        space.aim(at: Float((gap - screen.minY) / screen.height))
     }
 
     private func wake() {
@@ -119,7 +163,7 @@ private struct NightView: View {
                 PulseDot()
                 Text(sleep.elapsed(at: timeline.date) >= SleepSession.longest
                      ? "16 hours reached · Collect report"
-                     : "On NOCTIS · \(sleepDuration(sleep.elapsed(at: timeline.date)))")
+                     : "In bed for \(sleepDuration(sleep.elapsed(at: timeline.date)))")
                     .noctis(.small, .night, tabular: true)
                     .contentTransition(.numericText())
             }
@@ -298,12 +342,15 @@ private struct MorningView: View {
                         }
                     } else {
                         LastNightHero(night: night, nights: sleep.book.nights, eyebrow: "Last night")
+                        StreakMorning(streak: sleep.streak(now: adjustNow(Date())))
+                        TrialMorning(night: night, nights: sleep.book.nights)
                         if night.hasObservedData {
                             FigureGrid(figures: SleepCoach.figures(for: night, among: sleep.book.nights))
                             Tile { FeelingPicker(night: night) }
                         }
                         if let tip = SleepCoach.tips(nights: sleep.book.nights, feelings: Feelings.shared.byNight,
-                                                     nextAlarm: sleep.nextAlarm?.at, now: adjustNow(Date())).first {
+                                                     nextAlarm: sleep.nextAlarm?.at, now: adjustNow(Date()),
+                                                     goal: SleepGoal.shared.seconds).first {
                             LabeledSection("One for tonight") { TipCard(tip: tip, featured: true) }
                         }
                     }

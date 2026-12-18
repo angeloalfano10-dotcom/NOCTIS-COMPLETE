@@ -78,7 +78,18 @@ struct MainView: View {
                 .tabItem { Label("NOCTIS", systemImage: "deskclock.fill") }.tag(MainTab.device)
         }
         .background(Brand.night.ignoresSafeArea())
+        .accessibilityHidden(sleep.state != .idle)
         .overlay { AlarmSetOverlay() }
+        .overlay {
+            // The night screen fades in over the page NOCTIS has just jumped off, rather than sliding up as a sheet.
+            if sleep.state != .idle {
+                SleepModeView().transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.45), value: sleep.state == .idle)
+        .onChange(of: sleep.state == .idle) { _, idle in
+            if idle { NoctisScene.shared.land() }
+        }
         .environment(stage)
         .sensoryFeedback(.selection, trigger: tab)
         .tint(Ink.accent)
@@ -110,20 +121,16 @@ struct MainView: View {
                 )
             }
         }
+        .task {
+            // Space's pictures take a moment to draw: draw them now, in the background, so the night opens at once.
+            Task.detached(priority: .utility) { SpaceArt.preload() }
+        }
         .task(id: WidgetInbox.shared.pending) {
             // A tap on a widget, or the Start sleep control.
             guard !preview.isOn, let link = WidgetInbox.shared.pending else { return }
             WidgetInbox.shared.pending = nil
             await follow(link)
         }
-        .fullScreenCover(isPresented: nightShowing) {
-            SleepModeView()
-                .environment(\.noctisActions, actions)
-        }
-    }
-
-    private var nightShowing: Binding<Bool> {
-        Binding(get: { sleep.state != .idle }, set: { showing in if !showing { sleep.closeMorning() } })
     }
 
     private func openAlarmEditor(_ alarm: DeviceAlarm?) {

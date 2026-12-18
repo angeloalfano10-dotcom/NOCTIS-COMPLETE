@@ -7,7 +7,7 @@ struct TonightTab: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(\.activePage) private var active
-    @State private var room = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var starting = false
 
     @Environment(\.preview) private var preview
@@ -19,9 +19,10 @@ struct TonightTab: View {
             let hour = Calendar.current.component(.hour, from: now)
             let next = model.nextDisplayedAlarm(at: now)
             let greeting = Words.greeting(at: now) + (model.name.isEmpty ? "" : ", " + model.name)
+            // Under the big time: which day and how long until it rings, so the number can't be mistaken for the clock.
             let caption = next.map { item in
                 let day = state.nextWakeDateText ?? StageWords.day(of: item.at, from: now)
-                return (item.alarm.window > 0 ? "Wake by" : "Alarm") + " · " + day
+                return day + " · rings " + StageWords.until(item.at.timeIntervalSince(now))
             } ?? noAlarmHeadline(for: state.kind)
             StagePage(title: "NOCTIS", mood: mood(state, now: now), active: active,
                       startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil,
@@ -29,7 +30,7 @@ struct TonightTab: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if let next {
                         HStack {
-                            Label("Next alarm", systemImage: "alarm.fill")
+                            Label("Alarm on NOCTIS", systemImage: "alarm.fill")
                                 .font(.subheadline.weight(.medium))
                             Spacer()
                             edit(next.alarm, state)
@@ -41,11 +42,6 @@ struct TonightTab: View {
                         Label(status(state), systemImage: statusIcon(state))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    Divider()
-                    Button { room = true } label: {
-                        Label(hour < 6 ? "Help me settle" : hour < 12 ? "Morning check-in" : hour < 17 ? "Plan tonight" : "Wind down", systemImage: "sparkles")
-                            .frame(minHeight: 44)
-                    }.foregroundStyle(Brand.dawn)
                     if let error = sleep.syncError { Notice(text: error, kind: .error) }
                     primaryAction(state, title: state.primaryAction == .startSleep ? "Start sleep" : state.primaryAction.title)
                         .padding(.horizontal, -12)
@@ -70,7 +66,6 @@ struct TonightTab: View {
                 if hour >= 12, state.primaryAction != .reviewLastNight, let last = sleep.book.latest { lastNight(last, now: now) }
             }
         }
-        .sheet(isPresented: $room) { CompanionRoom(page: "auto").preferredColorScheme(.dark) }
     }
 
     @ViewBuilder private func edit(_ alarm: DeviceAlarm, _ state: TonightPresentation) -> some View {
@@ -153,9 +148,16 @@ struct TonightTab: View {
         guard !starting, !sleep.isTracking else { return }
         starting = true
         Task {
+            // NOCTIS jumps off its sill first; the night screen follows it up.
+            if !reduceMotion {
+                NoctisScene.shared.liftOff()
+                Haptics.tap()
+                try? await Task.sleep(for: .milliseconds(700))
+            }
             await sleep.start()
             starting = false
             if sleep.syncError == nil { Haptics.success() } else { Haptics.warning() }
+            if sleep.state == .idle { NoctisScene.shared.land() }
         }
     }
 
@@ -206,7 +208,7 @@ struct TonightTab: View {
                 Tile {
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(night.hasObservedData ? roomSummary(night.observedQuietTime) + " quiet" : (night.observedSlotCount > 0 ? "Limited readings" : "No room readings"))
+                            Text(night.inBed > 0 ? roomSummary(night.inBed) + " in bed" : "No room readings")
                                 .noctis(.title, .primary, tabular: true)
                             Text(lastNightDetail(night))
                                 .noctis(.small, .secondary)
@@ -224,21 +226,25 @@ struct TonightTab: View {
     }
 
     private func lastNightDetail(_ night: SleepNight) -> String {
-        guard night.observedSlotCount > 0 else { return "NOCTIS didn’t catch enough of the room" }
-        guard night.hasObservedData else { return "\(night.coveragePercent)% coverage · \(roomSummary(night.observedDuration)) with readings" }
-        return SleepCoach.verdict(for: night, among: sleep.book.nights).title + " Tap for the details."
+        let goal = SleepGoal.shared.seconds
+        let target = SleepStreak.meets(night.inBed, goal: goal) ? "Goal reached." : "\(sleepDuration(max(0, goal - night.inBed))) short of your goal."
+        guard night.hasObservedData else { return target + " Tap for the details." }
+        return SleepCoach.verdict(for: night, among: sleep.book.nights).title + " " + target
     }
 
-    /// When to be in bed for a full night before this alarm, with a nudge once that time has gone.
+    /// When to be in bed to reach the goal before this alarm, and keep the streak.
     @ViewBuilder private func bedLine(before alarm: Date, now: Date) -> some View {
-        let bed = SleepCoach.bedtime(before: alarm, nights: sleep.book.nights)
+        let streak = SleepStreak.build(nights: sleep.book.nights, goal: SleepGoal.shared.seconds, today: now)
+        // The same bedtime the Sleep page's plan gives: the goal plus the person's usual time to settle.
+        let bed = SleepCoach.bedtime(before: alarm, nights: sleep.book.nights, goal: streak.goal)
         let left = alarm.timeIntervalSince(now)
         if left > 0 && left < 20 * 3600 {
+            let keep = streak.current > 0 ? " to keep your \(streak.current)-night streak" : " to start a streak"
             Label {
-                Text(bed > now ? "In bed by \(bed.formatted(date: .omitted, time: .shortened)) for a full night"
-                     : "Settle in whenever you’re ready.")
+                Text(bed > now ? "In bed by \(bed.formatted(date: .omitted, time: .shortened))" + keep
+                     : "Get to bed now and you can still make most of your goal.")
             } icon: {
-                Image(systemName: "bed.double.fill")
+                Image(systemName: streak.current > 0 ? "flame.fill" : "bed.double.fill")
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Brand.dawn)

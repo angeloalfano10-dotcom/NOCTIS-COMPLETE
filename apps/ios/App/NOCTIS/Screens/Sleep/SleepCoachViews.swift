@@ -45,6 +45,7 @@ struct LastNightHero: View {
     var eyebrow: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
+    @State private var goal = SleepGoal.shared
 
     var body: some View {
         let verdict = SleepCoach.verdict(for: night, among: nights)
@@ -58,21 +59,27 @@ struct LastNightHero: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(verdict.line).noctis(.body, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
                 }
-                if night.hasObservedData {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(sleepDuration(night.observedQuietTime))
-                            .font(.sora(52, .light, relativeTo: .largeTitle))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .lineLimit(1).minimumScaleFactor(0.5)
-                            .contentTransition(.numericText())
-                        Text("quiet").noctis(.headline, .custom(Brand.dawn))
+                if night.inBed > 0 {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(sleepDuration(night.inBed))
+                                .font(.sora(52, .light, relativeTo: .largeTitle))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                                .contentTransition(.numericText())
+                            Text("in bed").noctis(.headline, .custom(Brand.dawn))
+                        }
+                        GoalBar(inBed: night.inBed, goal: goal.seconds, shown: shown)
                     }
                     .opacity(shown ? 1 : 0)
                     .offset(y: shown ? 0 : 8)
                 }
                 if night.totalSlotCount > 0 {
                     RoomSoundChart(night: night, height: 120)
+                    Text("Taller bars mean a louder room. Short, flat bars mean it was calm.")
+                        .font(.footnote).foregroundStyle(CoachInk.soft)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         TimeMark(symbol: "bed.double.fill", title: "In bed", time: night.start)
                         Spacer()
@@ -91,6 +98,36 @@ struct LastNightHero: View {
     }
 }
 
+/// Time in bed against the goal: a bar that fills, and a plain sentence under it.
+struct GoalBar: View {
+    let inBed: TimeInterval
+    let goal: TimeInterval
+    var shown = true
+
+    private var met: Bool { SleepStreak.meets(inBed, goal: goal) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule()
+                        .fill(LinearGradient(colors: met ? [Brand.dawn, Brand.amber] : [Brand.amber.opacity(0.7), Brand.amber],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width * (shown ? min(1, inBed / max(goal, 1)) : 0))
+                }
+            }
+            .frame(height: 10)
+            Label(met ? "Goal reached: \(sleepDuration(goal)) or more"
+                  : "\(sleepDuration(goal - inBed)) short of your \(sleepDuration(goal)) goal",
+                  systemImage: met ? "checkmark.circle.fill" : "target")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(met ? CoachInk.better : Brand.dawn)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct TimeMark: View {
     let symbol: String
     let title: String
@@ -106,37 +143,67 @@ private struct TimeMark: View {
     }
 }
 
-/// Last night's numbers, two by two, each next to your usual.
+/// Last night's numbers as plain sentences, each with a bar against your usual, so nobody has to read a table.
 struct FigureGrid: View {
-    /// Quiet time is the big number above, so the grid shows the rest.
+    /// Time in bed is the big number above, so the list shows the rest.
     private let figures: [SleepFigure]
-    init(figures: [SleepFigure]) { self.figures = figures.filter { $0.kind != .quiet } }
+    init(figures: [SleepFigure]) { self.figures = figures.filter { $0.kind != .inBed } }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(Array(figures.enumerated()), id: \.element.id) { index, figure in
-                FigureTile(figure: figure)
-                    .opacity(shown ? 1 : 0)
-                    .scaleEffect(shown ? 1 : 0.94)
-                    .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.3).delay(0.08 * Double(index)), value: shown)
+        Tile(padding: 0) {
+            VStack(spacing: 0) {
+                ForEach(Array(figures.enumerated()), id: \.element.id) { index, figure in
+                    if index > 0 { Hairline().padding(.leading, 62) }
+                    PlainFigure(figure: figure, shown: shown)
+                        .opacity(shown ? 1 : 0)
+                        .offset(y: shown ? 0 : 6)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.25).delay(0.07 * Double(index)), value: shown)
+                }
             }
         }
         .onAppear { shown = true }
     }
 }
 
-private struct FigureTile: View {
+/// One figure: what it means in words, the number in bold, how it compares, and a bar for last night against the usual.
+private struct PlainFigure: View {
     let figure: SleepFigure
+    let shown: Bool
 
     private var symbol: String {
         switch figure.kind {
         case .quiet: return "moon.zzz.fill"
         case .settle: return "wind"
         case .stretch: return "waveform.path.ecg"
-        case .restless: return "ear.fill"
+        case .restless: return "speaker.wave.2.fill"
         case .inBed: return "bed.double.fill"
+        }
+    }
+
+    /// The sentence, with the number in it, bold and white.
+    private var sentence: Text {
+        func bold(_ text: String) -> Text { Text(text).bold().foregroundStyle(.white) }
+        switch figure.kind {
+        case .quiet: return Text("The room was calm for \(bold(figure.value))")
+        case .settle: return Text("You settled down in about \(bold(figure.value))")
+        case .stretch: return Text("Your longest calm stretch was \(bold(figure.value))")
+        case .restless:
+            let n = Int(figure.amount.rounded())
+            return n == 0 ? Text("The room \(bold("never got noisy"))")
+                : Text("The room got noisy \(bold(n == 1 ? "once" : "\(n) times"))")
+        case .inBed: return Text("You were in bed for \(bold(figure.value))")
+        }
+    }
+
+    /// Good or not, said plainly.
+    private var meaning: String? {
+        switch figure.trend {
+        case .better: return "Better than usual"
+        case .worse: return "Not as good as usual"
+        case .same: return "About your usual"
+        case .none: return nil
         }
     }
 
@@ -148,41 +215,70 @@ private struct FigureTile: View {
         }
     }
 
-    private var arrow: String? {
-        switch figure.trend {
-        case .better: return "arrow.up.right"
-        case .worse: return "arrow.down.right"
-        case .same: return "equal"
-        case .none: return nil
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Brand.dawn)
+                .frame(width: 32, height: 32)
+                .background(CoachInk.iconWell, in: Circle())
+            VStack(alignment: .leading, spacing: 8) {
+                sentence
+                    .font(.body)
+                    .foregroundStyle(CoachInk.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let usual = figure.usual, usual > 0 || figure.amount > 0 {
+                    CompareBars(tonight: figure.amount, usual: usual, color: trendColor, shown: shown)
+                    HStack(spacing: 4) {
+                        Text(meaning ?? "").fontWeight(.semibold).foregroundStyle(trendColor)
+                        if let comparison = figure.comparison, figure.trend != .same {
+                            Text("· " + comparison.lowercased()).foregroundStyle(CoachInk.soft)
+                        }
+                    }
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("After 3 nights NOCTIS compares this with your usual.")
+                        .font(.footnote).foregroundStyle(CoachInk.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, Metric.rowPadding)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
+}
+
+/// Two short bars: last night (coloured by whether it was better or worse) and your usual (white), same scale.
+private struct CompareBars: View {
+    let tonight: Double
+    let usual: Double
+    let color: Color
+    let shown: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(figure.title, systemImage: symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(CoachInk.soft)
-                .lineLimit(2)
-            Text(figure.value)
-                .font(.sora(28, .regular, relativeTo: .title))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.6)
-            if let comparison = figure.comparison {
-                HStack(spacing: 4) {
-                    if let arrow { Image(systemName: arrow).font(.caption2.weight(.bold)) }
-                    Text(comparison).font(.caption.weight(.medium)).lineLimit(2)
-                }
-                .foregroundStyle(trendColor)
-            } else {
-                Text("Your usual shows after 3 nights").font(.caption).foregroundStyle(CoachInk.soft).lineLimit(2)
-            }
+        let top = max(tonight, usual, 0.0001)
+        VStack(alignment: .leading, spacing: 5) {
+            bar("Last night", tonight / top, color)
+            bar("Usual", usual / top, Color.white.opacity(0.55))
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-        .background(Ink.card.opacity(0.54), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.13), lineWidth: 0.5))
-        .accessibilityElement(children: .combine)
+        .accessibilityHidden(true)
+    }
+
+    private func bar(_ label: String, _ fraction: Double, _ fill: Color) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(CoachInk.soft).frame(width: 62, alignment: .leading)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(fill).frame(width: max(6, geo.size.width * (shown ? fraction : 0)))
+                }
+            }
+            .frame(height: 6)
+        }
     }
 }
 

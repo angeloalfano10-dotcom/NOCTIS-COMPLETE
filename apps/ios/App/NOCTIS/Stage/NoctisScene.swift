@@ -10,6 +10,8 @@ enum StageMood: Equatable {
     /// Open, looking that way: x right, y up, each from -1 to 1.
     case look(x: Double, y: Double)
     case happy, sleepy, closed, surprised, sad
+    /// Cross, from 0 (a little put out) to 1 (furious): the tops of the eyes slope down towards the middle.
+    case cross(Double)
 }
 
 /// NOCTIS in 3D, standing on a stone sill: one scene shared by every page, so it keeps its pose from page to page. Lit by
@@ -59,7 +61,10 @@ final class NoctisScene {
         spin.addChildNode(body)
         spin.eulerAngles.y = Self.restAngle
         scene.rootNode.addChildNode(spin)
+        buildScreenArt()
+        buildSteam()
         setMood(.open)
+        if !still { startQuirks() }
     }
 
     // MARK: - Camera
@@ -210,9 +215,9 @@ final class NoctisScene {
     }
 
     /// The middle of the screen window, in the case's own centimetres (base on y = 0, face forward).
-    private static let windowY: Float = 4.734, windowZ: Float = 2.365
+    static let windowY: Float = 4.734, windowZ: Float = 2.365
     static let eyeY = Float(0.015 * SH)
-    private static let eyeZ: Float = 0.012
+    static let eyeZ: Float = 0.012
 
     /// The case's mesh from `Resources/Model/noctis-body.bin`: "NCM1", vertex count, index count and index size (UInt32
     /// each), then positions (3 Float32, cm), then per vertex 3 Int8 normal components and a UInt8 of how open that
@@ -280,7 +285,24 @@ final class NoctisScene {
     // MARK: - The eyes
 
     private var frozen = false
+    /// The page's mood; a poke or a quirk can show another for a moment, then this one comes back.
+    private var pageMood: StageMood = .open
+    private var pageFreeze = false
+    private var override: StageMood?
+
     func setMood(_ next: StageMood, freeze: Bool = false) {
+        pageMood = next
+        pageFreeze = freeze
+        applyMood(override ?? next, freeze: freeze)
+    }
+
+    /// Shows `mood` instead of the page's for now; nil gives the page's back.
+    private func overrideMood(_ mood: StageMood?) {
+        override = mood
+        applyMood(mood ?? pageMood, freeze: pageFreeze)
+    }
+
+    private func applyMood(_ next: StageMood, freeze: Bool) {
         guard next != mood || frozen != freeze else { return }
         let old = frozen == freeze ? mood : nil
         frozen = freeze
@@ -327,12 +349,13 @@ final class NoctisScene {
         case .closed: return "closed"
         case .surprised: return "surprised"
         case .sad: return "sad"
+        case .cross(let k): return "cross\(Int((k * 4).rounded()))"
         }
     }
 
     private static func blinks(_ mood: StageMood) -> Bool {
         switch mood {
-        case .open, .look, .surprised, .sad: return true
+        case .open, .look, .surprised, .sad, .cross: return true
         default: return false
         }
     }
@@ -346,7 +369,7 @@ final class NoctisScene {
         node.runAction(.repeatForever(blink), forKey: "blink")
     }
 
-    private static func face(for mood: StageMood) -> SCNNode {
+    static func face(for mood: StageMood) -> SCNNode {
         let ew = 0.13 * SW, eh = ew * 1.25, gap = 0.08 * SW
         let node = SCNNode()
         let white = constant(0xF7F7F5)
@@ -374,6 +397,24 @@ final class NoctisScene {
             case .closed:
                 path = pill(ew * 1.18, ew * 0.17)
                 y = -eh * 0.1
+            case .cross(let k):
+                // A round-bottomed eye whose top is cut on a slant, low at the inner corner: a frown without a brow.
+                let h = eh * CGFloat(0.8 - 0.18 * k), r = ew / 2
+                let slant = ew * CGFloat(0.22 + 0.5 * k)
+                let outer = side * ew / 2, inner = -side * ew / 2
+                let p = UIBezierPath()
+                p.move(to: CGPoint(x: outer, y: h / 2))
+                p.addLine(to: CGPoint(x: outer, y: -h / 2 + r))
+                for i in 1...24 {
+                    // Round the bottom, from the outer side to the inner one.
+                    let a = CGFloat.pi + CGFloat(i) / 24 * CGFloat.pi
+                    let x = side < 0 ? r * cos(a) : -r * cos(a)
+                    p.addLine(to: CGPoint(x: x, y: -h / 2 + r + r * sin(a)))
+                }
+                p.addLine(to: CGPoint(x: inner, y: h / 2 - slant))
+                p.close()
+                path = p
+                y = -eh * 0.06
             case .happy:
                 // An upside-down U: the arc of a ring, its ends rounded.
                 let arc = UIBezierPath(arcCenter: .zero, radius: ew * 0.55, startAngle: .pi * 0.1, endAngle: .pi * 0.9, clockwise: true)
@@ -425,9 +466,9 @@ final class NoctisScene {
         SCNTransaction.commit()
     }
 
-    /// A tap: a small hop, landing back on the sill.
+    /// A hop: up and back down on the sill.
     func hop() {
-        guard spin.action(forKey: "hop") == nil else { return }
+        guard spin.action(forKey: "hop") == nil, !launched else { return }
         let up = SCNAction.moveBy(x: 0, y: 1.1, z: 0, duration: 0.17)
         up.timingMode = .easeOut
         let down = SCNAction.moveBy(x: 0, y: -1.1, z: 0, duration: 0.2)
@@ -445,6 +486,329 @@ final class NoctisScene {
             let t = duration > 0 ? Float(elapsed) / Float(duration) : 1
             node.scale.y = from + (to - from) * min(max(t, 0), 1)
         }
+    }
+
+    // MARK: - Temper
+
+    /// How cross a run of pokes has made NOCTIS.
+    enum Temper: Int, Comparable {
+        case giggle, hey, annoyed, angry, furious
+        static func < (a: Temper, b: Temper) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    private var anger: Double = 0
+    private var lastPoke = Date.distantPast
+    private var calm: DispatchWorkItem?
+    private var tint: Double = 0
+    private let steamLeft = SCNNode(), steamRight = SCNNode()
+    private var steam: [SCNParticleSystem] = []
+
+    /// A tap on NOCTIS. The first few make it giggle; keep going and it gets cross, then red in the face with steam coming
+    /// out of its sides. Left alone for a couple of seconds, it cools down and forgives you.
+    @discardableResult
+    func poke() -> Temper {
+        let now = Date()
+        anger = max(0, anger - now.timeIntervalSince(lastPoke) * 0.16) + 0.17
+        anger = min(anger, 1.35)
+        lastPoke = now
+        quirkToken += 1
+        calm?.cancel()
+        let level: Temper
+        switch anger {
+        case ..<0.26: level = .giggle
+        case ..<0.5: level = .hey
+        case ..<0.75: level = .annoyed
+        case ..<1.0: level = .angry
+        default: level = .furious
+        }
+        show(level)
+        let work = DispatchWorkItem { [weak self] in self?.coolDown() }
+        calm = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (level >= .angry ? 2.6 : 1.8), execute: work)
+        return level
+    }
+
+    /// Puts NOCTIS in `level` at once, for pictures.
+    func showTemper(_ level: Temper) {
+        anger = [0.1, 0.4, 0.6, 0.9, 1.2][level.rawValue]
+        show(level, still: true)
+    }
+
+    private func show(_ level: Temper, still: Bool = false) {
+        switch level {
+        case .giggle:
+            overrideMood(.happy)
+            if !still { wiggle(amplitude: 0.07, cycles: 2, duration: 0.42); hop() }
+            setTint(0, duration: 0.3)
+            setSteam(0)
+        case .hey:
+            overrideMood(.surprised)
+            if !still { wiggle(amplitude: 0.05, cycles: 3, duration: 0.3) }
+            setTint(0.08, duration: 0.3)
+            setSteam(0)
+        case .annoyed:
+            overrideMood(.cross(0.3))
+            if !still { wiggle(amplitude: 0.06, cycles: 4, duration: 0.32) }
+            setTint(0.32, duration: 0.35)
+            setSteam(0)
+        case .angry:
+            overrideMood(.cross(0.7))
+            if !still { wiggle(amplitude: 0.08, cycles: 6, duration: 0.4) }
+            setTint(0.68, duration: 0.35)
+            setSteam(10)
+        case .furious:
+            overrideMood(.cross(1))
+            if !still { wiggle(amplitude: 0.1, cycles: 10, duration: 0.6); stomp() }
+            setTint(1, duration: 0.3)
+            setSteam(70)
+        }
+    }
+
+    private func coolDown() {
+        let wasCross = anger >= 0.5
+        anger = 0
+        setSteam(0)
+        setTint(0, duration: 2.4)
+        guard wasCross else { overrideMood(nil); return }
+        // A huff: it looks away for a moment before it lets it go.
+        overrideMood(.look(x: -0.85, y: -0.25))
+        let token = quirkToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self, self.quirkToken == token else { return }
+            self.overrideMood(nil)
+        }
+    }
+
+    /// Shakes NOCTIS from side to side, dying away.
+    private func wiggle(amplitude: Double, cycles: Double, duration: TimeInterval) {
+        body.removeAction(forKey: "wiggle")
+        let action = SCNAction.customAction(duration: duration) { node, elapsed in
+            let t = Double(elapsed) / duration
+            node.eulerAngles.z = Float(amplitude * sin(t * cycles * 2 * .pi) * (1 - t))
+        }
+        body.runAction(.sequence([action, .run { $0.eulerAngles.z = 0 }]), forKey: "wiggle")
+    }
+
+    /// A furious little stamp: a squash on the sill.
+    private func stomp() {
+        guard spin.action(forKey: "stomp") == nil else { return }
+        spin.runAction(.sequence([Self.scaleY(from: 1, to: 0.9, duration: 0.07), Self.scaleY(from: 0.9, to: 1.04, duration: 0.1),
+                                  Self.scaleY(from: 1.04, to: 1, duration: 0.12)]), forKey: "stomp")
+    }
+
+    /// Red in the face: the whole case warms towards red, and glows a little at the top of the scale.
+    private func setTint(_ target: Double, duration: TimeInterval) {
+        guard let material = Self.printedCase.firstMaterial else { return }
+        let from = tint
+        tint = target
+        func apply(_ k: Double) {
+            material.multiply.contents = UIColor(red: 1, green: CGFloat(1 - 0.66 * k), blue: CGFloat(1 - 0.7 * k), alpha: 1)
+            material.emission.contents = UIColor(red: CGFloat(0.32 * k * k), green: CGFloat(0.03 * k * k), blue: CGFloat(0.02 * k * k), alpha: 1)
+        }
+        guard duration > 0, !still else { apply(target); return }
+        tinter.removeAllActions()
+        tinter.runAction(.customAction(duration: duration) { _, elapsed in
+            let t = min(1, Double(elapsed) / duration)
+            apply(from + (target - from) * t * t * (3 - 2 * t))
+        })
+    }
+
+    private let tinter = SCNNode()
+
+    private func buildSteam() {
+        scene.rootNode.addChildNode(tinter)
+        for (node, side) in [(steamLeft, Float(-1)), (steamRight, Float(1))] {
+            node.position = SCNVector3(side * 4.75, 6.4, -0.6)
+            let system = NoctisSteam.system(side: side)
+            node.addParticleSystem(system)
+            steam.append(system)
+            body.addChildNode(node)
+        }
+    }
+
+    private func setSteam(_ rate: CGFloat) {
+        for s in steam { s.birthRate = still ? 0 : rate }
+    }
+
+    // MARK: - Quirks
+
+    private var quirkToken = 0
+
+    /// Little things NOCTIS does on its own when nobody is touching it: glances round, blinks twice, stretches, wiggles.
+    private func startQuirks() {
+        let tick = SCNAction.sequence([.wait(duration: 11, withRange: 9), .run { [weak self] _ in
+            DispatchQueue.main.async { self?.quirk() }
+        }])
+        quirkClock.runAction(.repeatForever(tick))
+        scene.rootNode.addChildNode(quirkClock)
+    }
+
+    private let quirkClock = SCNNode()
+
+    private func quirk() {
+        guard override == nil, anger == 0, !frozen, !launched else { return }
+        switch pageMood {
+        case .open, .look, .happy: break
+        default: return
+        }
+        quirkToken += 1
+        let token = quirkToken
+        func later(_ s: Double, _ block: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+                guard let self, self.quirkToken == token else { return }
+                block()
+            }
+        }
+        switch Int.random(in: 0..<6) {
+        case 0, 1:
+            // A glance to one side, then the other, then back.
+            let side = Bool.random() ? 1.0 : -1.0
+            overrideMood(.look(x: 0.85 * side, y: 0.15))
+            later(1.1) { self.overrideMood(.look(x: -0.6 * side, y: 0.1)) }
+            later(2.0) { self.overrideMood(nil) }
+        case 2:
+            // Two quick blinks.
+            if let face {
+                let blink = SCNAction.sequence([Self.scaleY(from: 1, to: 0.08, duration: 0.07), Self.scaleY(from: 0.08, to: 1, duration: 0.1)])
+                face.runAction(.sequence([blink, .wait(duration: 0.12), blink]))
+            }
+        case 3:
+            // A stretch: up on its toes for a second.
+            spin.runAction(.sequence([Self.scaleY(from: 1, to: 1.06, duration: 0.45), .wait(duration: 0.35),
+                                      Self.scaleY(from: 1.06, to: 1, duration: 0.3)]))
+            overrideMood(.happy)
+            later(1.2) { self.overrideMood(nil) }
+        case 4:
+            wiggle(amplitude: 0.05, cycles: 2, duration: 0.6)
+        default:
+            // A look up, at whatever it's wearing or at the sky.
+            overrideMood(.look(x: 0.1, y: 1))
+            later(1.4) { self.overrideMood(nil) }
+        }
+    }
+
+    // MARK: - The alarm, on its screen
+
+    private let screenArt = SCNNode()
+
+    private func buildScreenArt() {
+        let plane = SCNPlane(width: Self.SW, height: Self.SH)
+        plane.cornerRadius = 0.12
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = UIColor.black
+        m.writesToDepthBuffer = true
+        plane.materials = [m]
+        screenArt.geometry = plane
+        screenArt.position = SCNVector3(0, 0, 0.05)
+        screenArt.opacity = 0
+        screenArt.castsShadow = false
+        front.addChildNode(screenArt)
+    }
+
+    /// How many views are drawing the shared scene right now: the alarm moment needs one to be seen.
+    private(set) var viewsShowing = 0
+    func viewAttached(_ on: Bool) { viewsShowing = max(0, viewsShowing + (on ? 1 : -1)) }
+
+    /// An alarm was just set: the eyes close, the time appears on NOCTIS's screen, a tick is drawn under it with a buzz,
+    /// NOCTIS hops, and the eyes come back, happy.
+    func showAlarmSet(time: String, suffix: String?, hold: Bool = false) {
+        let frames = (0...14).map { NoctisScreenArt.alarmSet(time: time, suffix: suffix, tick: CGFloat($0) / 14) }
+        quirkToken += 1
+        screenArt.removeAllActions()
+        eyes.removeAllActions()
+        screenArt.geometry?.firstMaterial?.diffuse.contents = frames[0]
+        if still || hold {
+            screenArt.geometry?.firstMaterial?.diffuse.contents = frames[14]
+            screenArt.opacity = 1
+            screenArt.scale = SCNVector3(1, 1, 1)
+            eyes.opacity = 0
+            return
+        }
+        let close = SCNAction.customAction(duration: 0.14) { node, elapsed in
+            node.scale.y = 1 - 0.92 * Float(elapsed / 0.14)
+        }
+        eyes.runAction(.sequence([close, .fadeOut(duration: 0.06), .run { $0.scale.y = 1 }]))
+        screenArt.scale = SCNVector3(0.9, 0.9, 1)
+        let appear = SCNAction.group([.fadeIn(duration: 0.28), .scale(to: 1, duration: 0.32)])
+        appear.timingMode = .easeOut
+        let draw = SCNAction.customAction(duration: 0.42) { node, elapsed in
+            let i = min(14, Int((Double(elapsed) / 0.42 * 14).rounded()))
+            node.geometry?.firstMaterial?.diffuse.contents = frames[i]
+        }
+        let done = SCNAction.run { [weak self] _ in
+            DispatchQueue.main.async {
+                Haptics.success()
+                self?.hop()
+                self?.overrideMood(.happy)
+            }
+        }
+        let back = SCNAction.run { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.eyes.runAction(.fadeIn(duration: 0.25))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { self.overrideMood(nil) }
+            }
+        }
+        screenArt.runAction(.sequence([.wait(duration: 0.2), appear, .wait(duration: 0.12), draw, done, .wait(duration: 2.0),
+                                       .fadeOut(duration: 0.3), back]))
+    }
+
+    // MARK: - Dressing up
+
+    private var season: NoctisSeason?
+    private var worn: SCNNode?
+    private var beside: SCNNode?
+
+    /// Puts on what NOCTIS wears for `next`, taking off the last thing.
+    func dress(for next: NoctisSeason) {
+        guard next != season else { return }
+        season = next
+        worn?.removeFromParentNode()
+        beside?.removeFromParentNode()
+        let props = NoctisProps.build(next)
+        worn = props.worn
+        beside = props.beside
+        if let worn { body.addChildNode(worn) }
+        if let beside { scene.rootNode.addChildNode(beside) }
+    }
+
+    // MARK: - Off into the night
+
+    private(set) var launched = false
+
+    /// Start sleep: NOCTIS crouches and jumps up out of the picture, off towards space.
+    func liftOff() {
+        guard !launched else { return }
+        launched = true
+        quirkToken += 1
+        overrideMood(.happy)
+        spin.removeAction(forKey: "hop")
+        let crouch = Self.scaleY(from: 1, to: 0.86, duration: 0.16)
+        let spring = Self.scaleY(from: 0.86, to: 1.1, duration: 0.12)
+        let up = SCNAction.moveBy(x: 0, y: 46, z: 0, duration: 0.62)
+        up.timingMode = .easeIn
+        spin.runAction(.sequence([crouch, .group([spring, up])]), forKey: "launch")
+        contact.runAction(.fadeOpacity(to: 0, duration: 0.3))
+    }
+
+    /// Back home after the night: NOCTIS drops down onto its sill and lands with a bump.
+    func land() {
+        guard launched else { return }
+        launched = false
+        spin.removeAction(forKey: "launch")
+        spin.scale = SCNVector3(1, 1, 1)
+        spin.position = SCNVector3(0, 36, 0)
+        let down = SCNAction.moveBy(x: 0, y: -36, z: 0, duration: 0.55)
+        down.timingMode = .easeIn
+        let squash = SCNAction.sequence([Self.scaleY(from: 1, to: 0.88, duration: 0.08), Self.scaleY(from: 0.88, to: 1.03, duration: 0.14),
+                                         Self.scaleY(from: 1.03, to: 1, duration: 0.12)])
+        spin.runAction(.sequence([.wait(duration: 0.35), down, squash, .run { _ in
+            DispatchQueue.main.async { Haptics.land() }
+        }]), forKey: "launch")
+        let footprint = lastLook.map { CGFloat(0.18 + 0.22 * min($0.stage.spread / 14, 1)) } ?? 0.3
+        contact.runAction(.sequence([.wait(duration: 0.8), .fadeOpacity(to: footprint, duration: 0.2)]))
+        overrideMood(nil)
     }
 
     // MARK: - The sill
@@ -593,7 +957,7 @@ final class NoctisScene {
         sillTopMaterial.roughness.contents = l.sillRoughness
         lipMaterial.diffuse.contents = l.sillLip.uiColor
         // The footprint only matters when the light is wide and the shadow soft.
-        contact.opacity = CGFloat(0.18 + 0.22 * min(l.spread / 14, 1))
+        contact.opacity = launched ? 0 : CGFloat(0.18 + 0.22 * min(l.spread / 14, 1))
         SCNTransaction.commit()
         scene.lightingEnvironment.intensity = CGFloat(l.environment * 1.6)
         lastLook = look
@@ -637,7 +1001,7 @@ final class NoctisScene {
     }
 
     /// The screen's glass: black when the screen is dark, with a soft sheen where the light catches it.
-    private static func glass() -> SCNMaterial {
+    static func glass() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(white: 0.004, alpha: 1)
@@ -790,16 +1154,21 @@ struct NoctisStageView: UIViewRepresentable {
             if view.scene !== stage.scene {
                 view.scene = stage.scene
                 view.pointOfView = stage.camera
+                stage.viewAttached(true)
             }
+            stage.dress(for: Self.season)
             view.isPlaying = !Self.still && !reduceMotion
         } else {
             view.isPlaying = false
-            if view.scene === stage.scene { view.scene = nil }
+            if view.scene === stage.scene { view.scene = nil; stage.viewAttached(false) }
             return
         }
         if let framing { stage.frame(framing, animated: false) }
         stage.apply(look, duration: reduceMotion ? 0 : duration)
         stage.setMood(mood, freeze: reduceMotion)
+        #if DEBUG
+        if let level = Demo.anger, let temper = NoctisScene.Temper(rawValue: level) { stage.showTemper(temper) }
+        #endif
     }
 
     /// The demo draws NOCTIS without its idle animations, so the screenshot tests find the app idle.
@@ -813,6 +1182,17 @@ struct NoctisStageView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: SCNView, coordinator: ()) {
         view.isPlaying = false
+        if view.scene === NoctisScene.shared.scene { NoctisScene.shared.viewAttached(false) }
         view.scene = nil
+    }
+
+    /// What NOCTIS wears today, unless the owner turned the outfits off.
+    static var season: NoctisSeason {
+        #if DEBUG
+        if let s = Demo.season { return s }
+        if Demo.scenario != nil { return .none }
+        #endif
+        guard UserDefaults.standard.object(forKey: "noctis.outfits") as? Bool ?? true else { return .none }
+        return NoctisSeason.at(Date())
     }
 }

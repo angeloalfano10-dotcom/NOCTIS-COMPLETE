@@ -40,6 +40,11 @@ public struct SleepFigure: Equatable, Sendable, Identifiable {
     /// "18 min more than usual", or nil with fewer than three other nights to compare with.
     public let comparison: String?
     public let trend: Trend
+    /// The figure as a number (seconds, or a count), and the usual it is compared with: the plain bars draw these.
+    public var amount: Double = 0
+    public var usual: Double?
+    /// True when more of it is good (more calm, fewer noisy moments is false).
+    public var higherIsBetter = true
     public var id: Kind { kind }
 }
 
@@ -87,9 +92,12 @@ public enum SleepCoach {
         case (5.0 * 3600)...: title = "A bit on the short side."
         default: title = "Rough one, huh?"
         }
-        var line = "\(sleepDuration(quiet)) of quiet"
-        if let usual = usualQuiet(excluding: night, among: nights) {
-            let d = quiet - usual
+        // The line is time in bed, which everyone understands; the title above still weighs how calm the night was.
+        var line = "\(sleepDuration(night.inBed)) in bed"
+        let others = comparable(excluding: night, among: nights)
+        if others.count >= patternNights {
+            let usual = others.map(\.inBed).reduce(0, +) / Double(others.count)
+            let d = night.inBed - usual
             if abs(d) >= 10 * 60 {
                 line += ", \(sleepDuration(abs(d))) \(d > 0 ? "more" : "less") than your usual"
             } else {
@@ -108,16 +116,18 @@ public enum SleepCoach {
         func figure(_ kind: SleepFigure.Kind, _ title: String, _ value: Double, usual: Double?, higherIsBetter: Bool,
                     format: (Double) -> String, threshold: Double, unit: (Double) -> String) -> SleepFigure {
             guard let usual else {
-                return SleepFigure(kind: kind, title: title, value: format(value), comparison: nil, trend: .none)
+                return SleepFigure(kind: kind, title: title, value: format(value), comparison: nil, trend: .none,
+                                   amount: value, usual: nil, higherIsBetter: higherIsBetter)
             }
             let d = value - usual
             guard abs(d) >= threshold else {
-                return SleepFigure(kind: kind, title: title, value: format(value), comparison: "Same as usual", trend: .same)
+                return SleepFigure(kind: kind, title: title, value: format(value), comparison: "Same as usual", trend: .same,
+                                   amount: value, usual: usual, higherIsBetter: higherIsBetter)
             }
             let better = (d > 0) == higherIsBetter
             return SleepFigure(kind: kind, title: title, value: format(value),
                                comparison: "\(unit(abs(d))) \(d > 0 ? "more" : "less") than usual",
-                               trend: better ? .better : .worse)
+                               trend: better ? .better : .worse, amount: value, usual: usual, higherIsBetter: higherIsBetter)
         }
         var out: [SleepFigure] = [
             figure(.quiet, "Quiet time", night.observedQuietTime, usual: mean(others.map(\.observedQuietTime)),
@@ -163,7 +173,7 @@ public enum SleepCoach {
         let short = good.filter { $0.observedQuietTime < enough }.count
         out.append(SleepPattern(
             id: "average", symbol: "moon.zzz.fill",
-            title: "You average \(sleepDuration(avg)) of quiet",
+            title: "You average \(sleepDuration(avg)) of calm a night",
             detail: short == 0 ? "Every one of your last \(good.count) nights cleared seven hours. Lovely."
                 : "\(short) of your last \(good.count) nights came in under seven hours, the least most adults need."))
 
@@ -219,10 +229,10 @@ public enum SleepCoach {
     // MARK: Tonight
 
     /// The bedtime that leaves enough quiet before the alarm, counting the person's usual time to settle.
-    public static func bedtime(before alarm: Date, nights: [SleepNight]) -> Date {
+    public static func bedtime(before alarm: Date, nights: [SleepNight], goal: TimeInterval = enough + 30 * 60) -> Date {
         let settles = recent(nights).compactMap(\.latency)
         let settle = settles.isEmpty ? 15 * 60 : min(45 * 60, settles.reduce(0, +) / Double(settles.count))
-        let plan = alarm.addingTimeInterval(-(enough + 30 * 60) - settle)
+        let plan = alarm.addingTimeInterval(-goal - settle)
         // To the nearest five minutes, earlier.
         let t = plan.timeIntervalSinceReferenceDate
         return Date(timeIntervalSinceReferenceDate: (t / 300).rounded(.down) * 300)
@@ -230,17 +240,18 @@ public enum SleepCoach {
 
     /// Up to three things to try, the most useful first, each with the numbers that chose it.
     public static func tips(nights: [SleepNight], feelings: [UUID: MorningFeeling] = [:], nextAlarm: Date?,
-                            now: Date, calendar: Calendar = .current) -> [SleepTip] {
+                            now: Date, goal: TimeInterval = enough + 30 * 60, calendar: Calendar = .current,
+                            limit: Int = 3) -> [SleepTip] {
         let good = recent(nights)
         var out: [SleepTip] = []
 
         if let alarm = nextAlarm, alarm > now {
-            let bed = bedtime(before: alarm, nights: nights)
+            let bed = bedtime(before: alarm, nights: nights, goal: goal)
             if bed > now {
                 out.append(SleepTip(
                     id: "bedtime", symbol: "bed.double.fill",
                     title: "In bed by \(clock(bed))",
-                    because: "Your alarm is at \(clock(alarm)). That gives you seven and a half hours, plus your usual time to settle.",
+                    because: "Your alarm is at \(clock(alarm)). That gives you your \(sleepDuration(goal)) goal, plus your usual time to settle.",
                     howTo: "Start winding down 30 minutes before. NOCTIS dims its face when you tap Start sleep."))
             }
         }
@@ -292,7 +303,7 @@ public enum SleepCoach {
             title: "Get outside within an hour of waking",
             because: "Morning daylight is what tells your body clock when the day starts.",
             howTo: "Ten minutes outside, even when it’s cloudy. Tonight’s sleepiness starts this morning."))
-        return Array(out.prefix(3))
+        return Array(out.prefix(limit))
     }
 
     // MARK: Pieces
@@ -304,12 +315,6 @@ public enum SleepCoach {
 
     static func comparable(excluding night: SleepNight, among nights: [SleepNight]) -> [SleepNight] {
         recent(nights.filter { $0.id != night.id })
-    }
-
-    static func usualQuiet(excluding night: SleepNight, among nights: [SleepNight]) -> TimeInterval? {
-        let others = comparable(excluding: night, among: nights)
-        guard others.count >= patternNights else { return nil }
-        return others.map(\.observedQuietTime).reduce(0, +) / Double(others.count)
     }
 
     /// Minutes after noon, so 23:30 and 00:30 average to midnight.

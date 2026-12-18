@@ -79,7 +79,7 @@ struct DeviceTab: View {
             StagePanel(connection) {
                 if let next = model.nextDisplayedAlarm(at: adjustNow(Date())) {
                     PanelRow(label: model.reach == .online && model.remote?.boardOffline != true ? "Next alarm" : "Last known alarm",
-                             value: next.at.formatted(date: .abbreviated, time: .shortened))
+                             value: StageWords.day(of: next.at, from: Date()) + ", " + next.at.formatted(date: .omitted, time: .shortened))
                 }
                 if model.reach == .offline || model.remote?.boardOffline == true {
                     StageButton(title: "Reconnect", busy: model.isRefreshing) { model.refresh(force: true) }

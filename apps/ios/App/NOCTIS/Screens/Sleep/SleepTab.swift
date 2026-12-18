@@ -11,28 +11,27 @@ struct SleepTab: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(AppModel.self) private var model
-    @State private var room = false
-    @State private var roomPage = "explore"
     @State private var path: [UUID] = []
 
     @State private var feelings = Feelings.shared
+    @State private var goal = SleepGoal.shared
+    @State private var trials = Trials.shared
 
     var body: some View {
         let now = adjustNow(Date())
         let nights = sleep.book.nights
-        let review = WeeklySleepReview.build(from: nights, endingOn: now)
+        let streak = SleepStreak.build(nights: nights, goal: goal.seconds, today: now)
         let last = sleep.book.latest
-        let tips = SleepCoach.tips(nights: nights, feelings: feelings.byNight, nextAlarm: sleep.nextAlarm?.at, now: now)
+        let alarm = sleep.nextAlarm?.at
+        let tips = SleepCoach.tips(nights: nights, feelings: feelings.byNight, nextAlarm: alarm, now: now,
+                                   goal: goal.seconds, limit: 8)
+        let bedtime = alarm.map { SleepCoach.bedtime(before: $0, nights: nights, goal: goal.seconds) }
+        let tried = trials.results(nights: nights, feelings: feelings.byNight, tips: tips)
         let patterns = SleepCoach.patterns(nights: nights, feelings: feelings.byNight)
         NavigationStack(path: $path) {
             TabPage(title: "Sleep", pushed: true) {
-                HStack {
-                    Button("Explore nights") { roomPage = "explore"; room = true }
-                    Spacer()
-                    Button("Ask my coach") { roomPage = "coach"; room = true }
-                }
-                .buttonStyle(.bordered)
-                .sheet(isPresented: $room) { CompanionRoom(page: roomPage).preferredColorScheme(.dark) }
+                TonightPlanCard(bedtime: bedtime, alarm: alarm, tips: tips, nights: nights, streak: streak.current, now: now)
+                StreakCard(streak: streak)
                 if let last {
                     VStack(alignment: .leading, spacing: 12) {
                         NavigationLink(value: last.id) {
@@ -47,14 +46,12 @@ struct SleepTab: View {
                     if last.hasObservedData {
                         Tile { FeelingPicker(night: last) }
                     }
-                    LabeledSection("Tonight, try this", detail: "Picked from your own nights, best first.") {
-                        VStack(spacing: 10) {
-                            ForEach(Array(tips.enumerated()), id: \.element.id) { index, tip in
-                                TipCard(tip: tip, featured: index == 0)
-                            }
+                    if !tried.isEmpty {
+                        LabeledSection("What works for you", detail: "The changes you tried, against your other nights.") {
+                            WhatWorksCard(results: tried)
                         }
                     }
-                    LabeledSection("This week") { WeeklyReviewCard(review: review) }
+                    LabeledSection("This week") { WeekInBedCard(streak: streak) }
                     if !patterns.isEmpty {
                         LabeledSection("What your nights say", detail: "From your last \(min(14, nights.filter(\.isValidForReview).count)) nights with good readings.") {
                             PatternList(patterns: patterns)
@@ -81,13 +78,6 @@ struct SleepTab: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
-                    LabeledSection("Tonight, try this") {
-                        VStack(spacing: 10) {
-                            ForEach(Array(tips.enumerated()), id: \.element.id) { index, tip in
-                                TipCard(tip: tip, featured: index == 0)
-                            }
-                        }
-                    }
                 }
                 if model.externalSleepAccess == .allowed {
                     LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: last) }
@@ -95,6 +85,10 @@ struct SleepTab: View {
                 HowItWorks()
             }
             .toolbar { SettingsButton() }
+            .task(id: bedtime) { await BedtimeReminder.shared.schedule(bedtime: bedtime, streak: streak.current) }
+            #if DEBUG
+            .onAppear { trials.seedDemo(nights: nights) }
+            #endif
             .onChange(of: path) { _, _ in Haptics.tap() }
             .navigationDestination(for: UUID.self) { id in
                 if let night = sleep.book.nights.first(where: { $0.id == id }) { NightPage(night: night) }
@@ -121,7 +115,7 @@ struct SleepTab: View {
     }
 }
 
-/// A night in the list: when, observed quiet duration, and a compact room-sound strip.
+/// A night in the list: when, time in bed and how much of it was calm, and a compact room-sound strip.
 private struct NightRow: View {
     let night: SleepNight
     let title: String
@@ -129,7 +123,7 @@ private struct NightRow: View {
     private var summaryLine: String {
         guard night.observedSlotCount > 0 else { return "No readings" }
         guard night.hasObservedData else { return "\(roomSummary(night.observedDuration)) with readings" }
-        return "\(roomSummary(night.observedQuietTime)) quiet · \(night.coveragePercent)% coverage"
+        return "\(roomSummary(night.inBed)) in bed · calm for \(roomSummary(night.observedQuietTime))"
     }
 
     var body: some View {
