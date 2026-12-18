@@ -133,6 +133,8 @@ public enum SleepCoach {
         out.append(figure(.restless, "Restless moments", Double(night.soundPeriodCount),
                           usual: mean(others.map { Double($0.soundPeriodCount) }), higherIsBetter: false,
                           format: { "\(Int($0))" }, threshold: 2, unit: { "\(Int($0.rounded()))" }))
+        out.append(figure(.inBed, "Time in bed", night.inBed, usual: mean(others.map(\.inBed)), higherIsBetter: true,
+                          format: sleepDuration, threshold: 10 * 60, unit: sleepDuration))
         return out
     }
 

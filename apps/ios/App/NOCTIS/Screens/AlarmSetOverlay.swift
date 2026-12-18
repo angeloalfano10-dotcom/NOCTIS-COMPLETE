@@ -37,6 +37,8 @@ struct AlarmSetOverlay: View {
 
     var body: some View {
         ZStack {
+            // Something to hang the demo's task on, and never in the way of a touch.
+            Color.clear.allowsHitTesting(false)
             if let moment = celebration.moment {
                 AlarmSetCard(moment: moment) { celebration.dismiss() }
                     .id(moment.id)

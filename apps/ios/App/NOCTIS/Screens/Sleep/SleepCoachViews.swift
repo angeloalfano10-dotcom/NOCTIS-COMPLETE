@@ -108,7 +108,9 @@ private struct TimeMark: View {
 
 /// Last night's numbers, two by two, each next to your usual.
 struct FigureGrid: View {
-    let figures: [SleepFigure]
+    /// Quiet time is the big number above, so the grid shows the rest.
+    private let figures: [SleepFigure]
+    init(figures: [SleepFigure]) { self.figures = figures.filter { $0.kind != .quiet } }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 

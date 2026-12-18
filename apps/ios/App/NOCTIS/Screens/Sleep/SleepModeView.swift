@@ -66,7 +66,7 @@ private struct NightView: View {
                         }
                             .padding(.horizontal, 32)
                             .padding(.bottom, 12)
-                        Text("You can lock your phone. NOCTIS keeps the numbers for up to 16 hours.")
+                        Text("Lock your phone whenever you like. NOCTIS keeps the night for up to 16 hours.")
                             .noctis(.footnote, .nightSecondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 40)
@@ -118,20 +118,47 @@ private struct NightView: View {
     private var clock: some View {
         TimelineView(.everyMinute) { timeline in
             let now = adjustNow(timeline.date)
-            VStack(spacing: 4) {
-                Text(Numerals.time(now))
-                    .font(.sora(92, .light, relativeTo: .largeTitle))
-                    .lineLimit(1).minimumScaleFactor(0.35)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.white.opacity(0.92))
-                    .contentTransition(.numericText())
+            let text = now.formatted(date: .omitted, time: .shortened)
+            let bits = text.split(separator: " ", maxSplits: 1).map(String.init)
+            VStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(bits.first ?? text)
+                        .font(.sora(104, .thin, relativeTo: .largeTitle))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    if bits.count == 2 {
+                        Text(bits[1]).font(.sora(26, .light, relativeTo: .title))
+                    }
+                }
+                .foregroundStyle(Color.white.opacity(0.94))
+                .lineLimit(1).minimumScaleFactor(0.35)
+                .accessibilityLabel(text)
+                Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    .font(.subheadline.weight(.semibold)).tracking(0.6)
+                    .foregroundStyle(Brand.dawn)
+                Text(goodnight(now))
+                    .noctis(.body, .night)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .noctis(.body, .nightSecondary)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 4)
+                    .contentTransition(.opacity)
             }
             .animation(reduceMotion ? nil : .smooth, value: now)
         }
+    }
+
+    /// A line from NOCTIS that changes as the night goes on.
+    private func goodnight(_ now: Date) -> String {
+        let name = model.name.isEmpty ? "" : ", \(model.name)"
+        if let next = sleep.nextAlarm {
+            let left = next.at.timeIntervalSince(now)
+            if left <= 45 * 60 && left > 0 { return "Almost time\(name). NOCTIS will ease you in." }
+            if left > 0 && left < 5 * 3600 { return "Still up? Phone down, eyes shut. You’ve got \(sleepDuration(left))." }
+        }
+        let hour = Calendar.current.component(.hour, from: now)
+        if hour >= 0 && hour < 5 { return "Deep in the night\(name). Nothing to do but rest." }
+        return "Sleep tight\(name). NOCTIS has the alarm."
     }
 
     @ViewBuilder private var wakeLine: some View {
@@ -145,8 +172,12 @@ private struct NightView: View {
             Label {
                 Text(line).noctis(.small, .night).fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "alarm").foregroundStyle(Ink.lamp)
+                Image(systemName: "alarm.fill").foregroundStyle(Brand.dawn)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
             .frame(maxWidth: .infinity)
         } else {
             Text("Check NOCTIS for your next alarm.")
