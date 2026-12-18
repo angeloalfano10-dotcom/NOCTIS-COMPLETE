@@ -283,6 +283,7 @@ struct AlarmSheet: View {
     @State private var conflictState: ConflictBanner?
     @State private var canKeepClockTone: Bool
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
 
     struct ConflictBanner: Equatable {
         let message: String
@@ -329,7 +330,9 @@ struct AlarmSheet: View {
         let timeline = AlarmTimeline.build(for: alarm, after: now)
         let nextKey = alarm.nextOccurrenceDateKey(after: now)
 
-        SheetPage(title: isNew ? "New alarm" : "Edit alarm", onClose: { dismiss() }) {
+        SheetPage(title: isNew ? "New alarm" : "Edit alarm", onClose: {
+            if alarm == original { dismiss() } else { confirmDiscard = true }
+        }) {
             if let conflictState {
                 conflictBanner(conflictState)
             }
@@ -449,7 +452,7 @@ struct AlarmSheet: View {
                 }
             }
 
-            if scheduleMode == .repeating || alarm.omit != nil {
+            if (scheduleMode == .repeating && nextKey != nil) || alarm.omit != nil {
                 LabeledSection("Skip next occurrence") {
                     Tile {
                         Toggle(isOn: Binding(
@@ -493,7 +496,11 @@ struct AlarmSheet: View {
         }
         .environment(\.timeZone, alarm.resolvedCalendar().timeZone)
         .disabled(busy)
-        .interactiveDismissDisabled(busy)
+        .interactiveDismissDisabled(busy || alarm != original)
+        .confirmationDialog("Discard alarm changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard changes", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        }
         .confirmationDialog("Delete this alarm?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await run(.delete(alarm.id)) } }
             Button("Cancel", role: .cancel) {}
