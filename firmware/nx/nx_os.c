@@ -273,7 +273,9 @@ static void build_ui(void) {
   btn_snooze = lv_obj_create(alarm_actions); btn_stop = lv_obj_create(alarm_actions);
   lv_obj_t *bs[2] = {btn_snooze, btn_stop}; const char *bt[2] = {"Snooze", "I’m up"};
   for (int i = 0; i < 2; i++) { lv_obj_remove_style_all(bs[i]); lv_obj_set_size(bs[i], 193, 68); lv_obj_set_pos(bs[i], 40 + i * 207, 0); tile_style(bs[i], 34);
-    lv_obj_set_style_bg_color(bs[i], i ? k->acc : k->tile, 0); lv_obj_add_event_cb(bs[i], on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)(100 + i));
+    lv_obj_set_style_bg_color(bs[i], i ? k->amber : k->tile, 0);
+    if (!i) { lv_obj_set_style_border_width(bs[i], 1, 0); lv_obj_set_style_border_color(bs[i], k->indigo, 0); lv_obj_set_style_border_opa(bs[i], LV_OPA_50, 0); }
+    lv_obj_add_event_cb(bs[i], on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)(100 + i));
     lv_obj_t *l = mklabel(bs[i], NX_W_SEMIBOLD, 19, i ? k->acc_ink : k->fg); lv_obj_set_width(l, 193); lv_obj_set_pos(l, 0, 34 - lv_font_get_line_height(nx_font(NX_W_SEMIBOLD, 19)) / 2); lv_label_set_text(l, bt[i]); }
   /* boot */
   boot_word = mklabel(scr, NX_W_MEDIUM, 28, k->fg); lv_label_set_text(boot_word, "NOCTIS"); lv_obj_set_style_text_letter_space(boot_word, 6, 0); place(boot_word, 0, W, 240); txt_opa(boot_word, 0);
@@ -784,7 +786,8 @@ static void card_fill(int idx, int kind, char *say, size_t sn) {
     fmt_int_deg(a, sizeof a, S.wx.t); set_text(c->big, a); card_lab(c, 0, S.cfg.city);
     set_text(c->t1, S.over.weather[0] ? S.over.weather : S.wx.cond); snprintf(b, sizeof b, "H:%d°  L:%d°", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo)); set_text(c->t2, b);
     snprintf(say, sn, "%s. %d degrees now, up to %d.", S.wx.cond[0] ? S.wx.cond : "Weather", (int)lroundf(S.wx.t), (int)lroundf(S.wx.hi));
-    nx_icon_set_kind(&c->ic, NX_IC_SUN); nx_icon_color(&c->ic, S.col->fg2, S.col->scr);
+    nx_icon_set_kind(&c->ic, NX_IC_SUN); nx_icon_color(&c->ic, S.col->amber, S.col->scr);
+    lv_obj_set_style_text_color(c->lab, S.col->amber, 0);
   } else if (kind == 2) {
     nx_event ev; int days, left; if (next_event(&t, &ev, &days, &left)) {
       char lab[24]; struct tm a2; time_t st = ev.start; localtime_r(&st, &a2);
@@ -792,8 +795,9 @@ static void card_fill(int idx, int kind, char *say, size_t sn) {
       set_text(c->big, a); set_text(c->t1, ev.title); card_lab(c, 0, lab); set_text(c->t2, b);
       char sp[24]; nx_spoken_clock(sp, sizeof sp, a2.tm_hour, a2.tm_min, S.cfg.clock24);
       if (ev.allday) snprintf(say, sn, "%s, %s.", lab, ev.title); else snprintf(say, sn, "%s, %s at %s.", days ? lab : "First up", ev.title, sp);
-    } else { set_text(c->big, "Free"); set_text(c->t1, "Nothing planned"); set_text(c->t2, ""); card_lab(c, 0, "Today"); snprintf(say, sn, "Nothing planned today."); }
-    nx_icon_color(&c->ic, S.col->fg2, S.col->scr);
+    } else { set_text(c->big, "Free"); set_text(c->t1, "Nothing planned"); set_text(c->t2, "A clear morning ahead"); card_lab(c, 0, "Today"); snprintf(say, sn, "Nothing planned today. Enjoy the morning."); }
+    nx_icon_color(&c->ic, S.col->indigo, S.col->scr);
+    lv_obj_set_style_text_color(c->lab, S.col->indigo, 0);
   } else {
     int observed = 0, total = 0, quiet = 0;
     bool valid = S.hal.room_summary && S.hal.room_summary(&observed, &total, &quiet);
@@ -815,7 +819,8 @@ static void card_fill(int idx, int kind, char *say, size_t sn) {
       set_text(c->t2, "Unmeasured is not quiet");
       snprintf(say, sn, "I didn't get enough room sound readings to show an estimate.");
     }
-    nx_icon_set_kind(&c->ic, NX_IC_BED); nx_icon_color(&c->ic, S.col->fg2, S.col->scr);
+    nx_icon_set_kind(&c->ic, NX_IC_BED); nx_icon_color(&c->ic, S.col->sage, S.col->scr);
+    lv_obj_set_style_text_color(c->lab, S.col->sage, 0);
   }
   (void)idx; (void)BR_NAMES;
 }
@@ -838,7 +843,7 @@ static void show_card(void) {
   }
   /* segments */
   int n = S.brief_n, tw = n * 40 + (n - 1) * 6, x0 = (W - tw) / 2;
-  for (int i = 0; i < 4; i++) { hidden(segs[i], i >= n); lv_obj_set_pos(segs[i], x0 + i * 46, 447); lv_obj_set_style_bg_color(segs[i], S.col->dot_off, 0); lv_obj_set_style_bg_color(segf[i], S.col->fg, 0);
+  for (int i = 0; i < 4; i++) { hidden(segs[i], i >= n); lv_obj_set_pos(segs[i], x0 + i * 46, 447); lv_obj_set_style_bg_color(segs[i], S.col->dot_off, 0); lv_obj_set_style_bg_color(segf[i], S.col->amber, 0);
     lv_obj_set_width(segf[i], i < S.brief_i ? 40 : 0); }
   nx_sp_snap(&brief_a, 0); nx_sp_set(&brief_a, 1, 200, 24);
   S.last_touch = lv_tick_get();
@@ -857,6 +862,7 @@ static void brief_advance(int idx) {
 }
 static void briefing(void) {
   cancel_flows(); S.follow = false; eye_color(NX_EYE_DAY); set_mode(M_BRIEF); S.brief_n = 0; S.brief_kind[S.brief_n++] = 0;
+  nx_sp_set(&dawn_a, .35f, 100, 18);
   if (S.wx.valid) S.brief_kind[S.brief_n++] = 1;
   { struct tm t; now_tm(&t); nx_event ev; int dd, l; if (next_event(&t, &ev, &dd, &l) && dd <= 1) S.brief_kind[S.brief_n++] = 2; }   /* NOCTIS merge: today's or tomorrow's */
   int observed = 0, total = 0, quiet = 0;
@@ -1417,8 +1423,9 @@ static void render(float dt, uint32_t now) {
   if (S.m == M_BRIEF) {
     float ba = clampf(brief_a.v, 0, 1); int kind = S.brief_i >= 0 && S.brief_i < S.brief_n ? S.brief_kind[S.brief_i] : -1;
     txt_opa(b_hello, kind == 0 ? ba : 0); txt_opa(b_date, kind == 0 ? ba : 0);
+    lv_color_t brief_acc[3] = {k->amber, k->indigo, k->sage};
     for (int i = 0; i < 3; i++) { bool me = kind == i + 1; txt_opa(bc[i].lab, me ? ba : 0); txt_opa(bc[i].big, me ? ba : 0); txt_opa(bc[i].t1, me ? ba : 0); txt_opa(bc[i].t2, me ? ba : 0); lv_obj_set_style_text_color(bc[i].big, k->fg, 0); lv_obj_set_style_text_color(bc[i].t1, k->fg, 0);
-      lv_obj_set_style_text_color(bc[i].t2, k->fg2, 0); lv_obj_set_style_text_color(bc[i].lab, k->fg2, 0); lv_obj_set_style_opa(bc[i].ic.root, (lv_opa_t)(me ? ba * 255 : 0), 0); }
+      lv_obj_set_style_text_color(bc[i].t2, k->fg2, 0); lv_obj_set_style_text_color(bc[i].lab, brief_acc[i], 0); lv_obj_set_style_opa(bc[i].ic.root, (lv_opa_t)(me ? ba * 255 : 0), 0); }
     lv_obj_set_style_text_color(b_hello, k->fg, 0); lv_obj_set_style_text_color(b_date, k->fg2, 0);
     if (brief_armed && S.brief_i >= 0 && S.brief_i < 4) { float p = clampf((now - brief_t0) / (float)BRIEF_MIN, 0, 1); lv_obj_set_width(segf[S.brief_i], (int)(40 * p)); }
   }
