@@ -138,3 +138,31 @@ const zone = "Europe/Chisinau";
   assert.equal(calls, 1, "a board that answered with an error is not asked again");
   console.log("PASS finish retries once, refreshes never do");
 }
+
+{
+  const board = { name: "clock", timezone: zone };
+  const token = randomHex(32);
+  const old = await sha256hex("old");
+  const bridge = Object.assign(Object.create(Bridge3.prototype), {
+    bedside: { board: board.name, owner: old }, byName: new Map([[board.name, board]]),
+    st: { links: { old: { board: board.name }, guest: { board: board.name, pairedAt: 1 } } },
+    store: { async put(k) { if (typeof k === "object") assert.ok(!k.app_state.alarmResume); } },
+    log() {}, snap: new Map(), appState: async () => ({}),
+    boardSnapshot: async () => ({ revision: 12, alarms: [] })
+  });
+  const request = (ch, op, args) => bridge.appRequest(ch, bridge.st.links[ch], { op, args });
+  assert.ok((await request("old", "unlink", { release: await sha256hex(token) })).ok);
+  assert.ok(!bridge.st.links.old);
+  assert.equal((await request("guest", "hello", { resume: token })).state.alarmOwner, false);
+  for (const ch of ["first", "second"]) bridge.st.links[ch] = { board: board.name, pairedAt: Date.now()+1 };
+  assert.equal((await request("first", "hello", { resume: randomHex(32) })).state.alarmOwner, false);
+  const grant = bridge.st.alarmResume;
+  grant.until = 0;
+  assert.equal((await request("first", "hello", { resume: token })).state.alarmOwner, false);
+  grant.until = Date.now()+10000;
+  const replies = await Promise.all(["first","second"].map(ch => request(ch, "hello", { resume: token })));
+  assert.equal(replies.filter(r => r.state.alarmOwner && r.state.revision === 12).length, 1);
+  assert.ok(!bridge.st.alarmResume);
+  assert.equal((await request("guest", "alarms", {})).ok, false);
+  console.log("PASS alarm ownership resumes once on a newly paired phone");
+}
