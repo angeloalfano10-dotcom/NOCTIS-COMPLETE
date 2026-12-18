@@ -66,7 +66,7 @@ static void after_any(uint32_t ms, int ev, int arg) { after_t(ms, ev, arg, 0xFFF
 static void handle_job(int ev, int arg);
 
 /* ============================================================ ui objects */
-static lv_obj_t *scr, *touch, *dawn, *pages, *edge[4][4];   /* NOCTIS merge: 4 layers x 4 strips */
+static lv_obj_t *scr, *touch, *dawn, *pages, *edge[4][4], *vbar[3];   /* NOCTIS merge: 4 layers x 4 strips + 3-bar voice pill */
 typedef struct { lv_obj_t *halo[2], *body, *arc, *lt, *lb, *ring; } eye_o;
 static eye_o EO[2];
 static lv_obj_t *lbl_date, *lbl_alabel, *lbl_hh, *lbl_mm, *lbl_sleep_time, *status_row, *lbl_status; static nx_icon ic_status;
@@ -268,6 +268,16 @@ static void build_ui(void) {
   lbl_va = mklabel(scr, NX_W_SEMIBOLD, 26, k->fg); lv_obj_set_size(lbl_va, 384, 170); lv_obj_set_pos(lbl_va, 48, 296); lv_label_set_long_mode(lbl_va, LV_LABEL_LONG_DOT);   /* long replies end in "..." instead of running off the screen */
   lv_obj_set_style_text_line_space(lbl_va, 4, 0);
   txt_opa(lbl_vq, 0); txt_opa(lbl_va, 0);
+  /* 3-bar Siri-style voice pill under the eyes (replaces heavy full-screen border glow) */
+  for (int i = 0; i < 3; i++) {
+    vbar[i] = mk(scr);
+    lv_obj_set_size(vbar[i], 8, 10);
+    lv_obj_set_pos(vbar[i], 240 - 19 + i * 15, 268);
+    lv_obj_set_style_radius(vbar[i], 4, 0);
+    lv_obj_set_style_bg_color(vbar[i], k->edge_listen, 0);
+    lv_obj_set_style_bg_opa(vbar[i], LV_OPA_COVER, 0);
+    hidden(vbar[i], true);
+  }
   /* alarm buttons */
   alarm_actions = mk(scr); lv_obj_set_size(alarm_actions, W, 80); lv_obj_set_pos(alarm_actions, 0, 372); hidden(alarm_actions, true);
   btn_snooze = lv_obj_create(alarm_actions); btn_stop = lv_obj_create(alarm_actions);
@@ -1392,19 +1402,23 @@ static void render(float dt, uint32_t now) {
       lv_obj_set_style_border_color(o->ring, S.eye_col, 0); lv_obj_set_style_border_opa(o->ring, (lv_opa_t)(255 * .55f * (1 - pulse)), 0); }
   }
   PROF_ADD(4, pe0); pe0 = PROF_NOW();
-  /* edge glow: single crisp perimeter strip (periwinkle listening / amber speaking) for silky-smooth voice animation */
-  nx_sp_set(&edge_a, S.listening ? 1 : (S.speaking ? .55f : 0), 90, 14);
-  bool eg = edge_a.v > .02f;
-  float pul = S.listening ? .78f + .22f * sinf(now / 1800.f * 6.283f) : 1.f;
-  lv_color_t edge_col = S.listening ? k->edge_listen : k->edge_speak;
-  lv_opa_t eo = (lv_opa_t)((int)(clampf(255 * edge_a.v * pul, 0, 255) / 8) * 8);
-  for (int i = 0; i < 4; i++) {
-    bool show_layer = eg && i == 0;
-    for (int j = 0; j < 4; j++) {
-      lv_obj_t *e = edge[i][j];
-      hidden(e, !show_layer);
-      if (show_layer) { apply_color(e, edge_col); apply_bg_opa(e, eo); }
-    }
+  /* voice indicator: 3 silky-smooth bouncing bars (periwinkle listening / warm amber speaking).
+   * Footprint is only ~44x28 px (~200x fewer pixels than the old full-screen edge border). */
+  nx_sp_set(&edge_a, S.listening ? 1 : (S.speaking ? 1 : 0), 120, 16);
+  bool eg = S.listening || S.speaking || edge_a.v > .05f;
+  lv_color_t vcol = S.listening ? k->edge_listen : k->edge_speak;
+  for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) hidden(edge[i][j], true);
+  for (int i = 0; i < 3; i++) {
+    hidden(vbar[i], !eg);
+    if (!eg) continue;
+    float phase = now / (S.listening ? 220.f : 160.f) + i * 1.15f;
+    float amp = S.listening ? (0.45f + 0.55f * fabsf(sinf(phase))) : (0.35f + 0.65f * fabsf(sinf(phase)));
+    int bh = (int)(8 + amp * 20 * clampf(edge_a.v, 0, 1));
+    int by = 274 - bh / 2;
+    if (lv_obj_get_height(vbar[i]) != bh) lv_obj_set_height(vbar[i], bh);
+    if (lv_obj_get_y(vbar[i]) != by) lv_obj_set_y(vbar[i], by);
+    apply_color(vbar[i], vcol);
+    apply_bg_opa(vbar[i], (lv_opa_t)clampf(edge_a.v * 255, 0, 255));
   }
   /* dawn */
   bool dw = dawn_a.v > .01f; if (dw) dawn_render(k->scr, nx_mix(k->scr, k->dawn, clampf(dawn_a.v, 0, 1))); hidden(dawn, !dw || !dawn_buf);
