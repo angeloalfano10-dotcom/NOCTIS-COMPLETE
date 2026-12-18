@@ -51,6 +51,12 @@ jobs:
           idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;main/boards/noctis/sdkconfig.noctis" set-target esp32s3
           idf.py build
 
+      - name: Save built firmware as GitHub artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: noctis-fleet-firmware
+          path: firmware/ai/xiaozhi-esp32/build/xiaozhi.bin
+
       - name: Upload to Cloudflare OTA release server
         shell: sh
         env:
@@ -58,11 +64,28 @@ jobs:
           NOTES: ${{ github.event.inputs.notes || github.ref_name }}
         run: |
           set -eu
-          test -n "$RELEASE_TOKEN" || { echo "Missing NOCTIS_RELEASE_TOKEN secret"; exit 1; }
-          ENC_NOTES="$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote(os.environ["NOTES"][:240]))')"
-          curl -fsSL -X POST \
-            -H "Authorization: Bearer ${RELEASE_TOKEN}" \
-            -H "X-Release-Notes: ${ENC_NOTES}" \
-            -H "Content-Type: application/octet-stream" \
-            --data-binary @firmware/ai/xiaozhi-esp32/build/xiaozhi.bin \
-            "https://noctis-bridge.noctis-bridge.workers.dev/admin/releases/upload"
+          python3 -c '
+          import os, sys, urllib.request, urllib.parse, urllib.error
+          token = os.environ.get("RELEASE_TOKEN", "").strip()
+          if not token:
+              print("ERROR: Missing NOCTIS_RELEASE_TOKEN secret in GitHub Actions Settings.", file=sys.stderr)
+              sys.exit(1)
+          notes = urllib.parse.quote(os.environ.get("NOTES", "NOCTIS OS update")[:240])
+          data = open("firmware/ai/xiaozhi-esp32/build/xiaozhi.bin", "rb").read()
+          req = urllib.request.Request(
+              "https://noctis-bridge.noctis-bridge.workers.dev/admin/releases/upload",
+              data=data,
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "X-Release-Notes": notes,
+                  "Content-Type": "application/octet-stream",
+              },
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  print("UPLOAD OK:", r.status, r.read().decode())
+          except urllib.error.HTTPError as e:
+              print("UPLOAD FAILED:", e.code, e.read().decode(), file=sys.stderr)
+              sys.exit(1)
+          '
