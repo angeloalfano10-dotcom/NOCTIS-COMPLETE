@@ -106,9 +106,13 @@ struct SkyPainter {
     func paintBack() {
         gradient()
         nightGlow()
+        milkyWay()
         stars()
+        cirrus()
         arc()
         body()
+        horizon()
+        plane()
         for part in parts {
             clouds(part.look, weight: part.weight)
             weatherGlow(part.look, weight: part.weight)
@@ -172,8 +176,55 @@ struct SkyPainter {
                     alpha: 0.3 * a, bottom: true)
     }
 
+    /// How clear the sky is, 0 to 1: clear and partly cloudy count.
+    private var clearness: Double {
+        parts.reduce(0.0) { $0 + $1.weight * ($1.look.condition == .clear ? 1 : $1.look.condition == .partlyCloudy ? 0.6 : 0) }
+    }
+
+    /// The Milky Way on a clear night: a soft band of thousands of faint stars with a dark lane of dust down its middle.
+    private func milkyWay() {
+        let a = look.stars * clearness * (1 - dayness)
+        guard a > 0.03 else { return }
+        var band = g
+        band.translateBy(x: X(201), y: Y(200))
+        band.rotate(by: .degrees(-32))
+        // The glow: two long soft clouds of light, one bluish, one warm at the core.
+        band.fill(Path(ellipseIn: CGRect(x: -X(420), y: -Y(70), width: X(840), height: Y(140))),
+                  with: .radialGradient(Gradient(colors: [Color(red: 0.62, green: 0.68, blue: 1).opacity(0.13 * a), .clear]),
+                                        center: .zero, startRadius: 0, endRadius: X(420)))
+        band.fill(Path(ellipseIn: CGRect(x: -X(150), y: -Y(34), width: X(300), height: Y(68))),
+                  with: .radialGradient(Gradient(colors: [Color(red: 1, green: 0.86, blue: 0.72).opacity(0.10 * a), .clear]),
+                                        center: CGPoint(x: X(30), y: 0), startRadius: 0, endRadius: X(150)))
+        // The star dust: many tiny points, thickest along the middle.
+        var r = Seeded(77)
+        for _ in 0..<520 {
+            let along = r.range(-430, 430)
+            let across = (r.next() + r.next() + r.next() - 1.5) * 34 * (1 - abs(along) / 700)
+            let d = (0.35 + r.next() * 0.6) * s
+            let o = (0.18 + r.next() * 0.5) * a
+            band.fill(Path(ellipseIn: CGRect(x: X(along) - d / 2, y: Y(across) - d / 2, width: d, height: d)),
+                      with: .color(Color(red: 0.86 + r.next() * 0.14, green: 0.88, blue: 1).opacity(o)))
+        }
+        // The dust lane: a darker ribbon that splits the band, as in a long-exposure photo.
+        let top = look.gradient.first?.color ?? .black
+        var lane = Path()
+        lane.move(to: CGPoint(x: -X(420), y: Y(4)))
+        lane.addCurve(to: CGPoint(x: X(420), y: -Y(2)), control1: CGPoint(x: -X(140), y: -Y(10)), control2: CGPoint(x: X(120), y: Y(14)))
+        var soft = band
+        soft.addFilter(.blur(radius: 6 * s))
+        soft.stroke(lane, with: .color(top.opacity(0.55 * a)), style: StrokeStyle(lineWidth: 9 * s, lineCap: .round))
+    }
+
     private func stars() {
         guard look.stars > 0.01 else { return }
+        // Faint background stars, too small to twinkle, give the sky its depth.
+        var dust = Seeded(5)
+        for _ in 0..<260 {
+            let x = dust.next() * w, y = pow(dust.next(), 1.25) * Y(480)
+            let d = (0.45 + dust.next() * 0.55) * s
+            g.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)),
+                   with: .color(Color.white.opacity(look.stars * (0.12 + dust.next() * 0.3))))
+        }
         var r = Seeded(21)
         for _ in 0..<150 {
             let x = r.next() * w
@@ -184,12 +235,130 @@ struct SkyPainter {
             let speed = r.range(0.4, 1.4), phase = r.range(0, 6.28)
             let twinkle = still ? 1 : 0.7 + 0.3 * sin(t * speed + phase)
             let a = look.stars * o * twinkle
+            // Real stars have colour: a few warm, a few blue-white.
+            let tint = r.next()
+            let starColor = tint < 0.12 ? Color(red: 1, green: 0.84, blue: 0.68) : tint > 0.86 ? Color(red: 0.78, green: 0.86, blue: 1) : Color.white
             if glows {
                 g.fill(Path(ellipseIn: CGRect(x: x - d * 2, y: y - d * 2, width: d * 4, height: d * 4)),
                        with: .radialGradient(Gradient(colors: [.white.opacity(0.5 * a), .clear]), center: CGPoint(x: x, y: y),
                                              startRadius: 0, endRadius: d * 2))
             }
-            g.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)), with: .color(.white.opacity(a)))
+            g.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)), with: .color(starColor.opacity(a)))
+            // The brightest few get the little cross a camera sees.
+            if glows && o > 0.8 {
+                let k = d * 3.2
+                var cross = Path()
+                cross.move(to: CGPoint(x: x - k, y: y)); cross.addLine(to: CGPoint(x: x + k, y: y))
+                cross.move(to: CGPoint(x: x, y: y - k)); cross.addLine(to: CGPoint(x: x, y: y + k))
+                g.stroke(cross, with: .color(starColor.opacity(0.35 * a)), lineWidth: 0.5 * s)
+            }
+        }
+    }
+
+    /// High, thin streaks of ice cloud on a clear day, lit warm when the sun is low.
+    private func cirrus() {
+        let a = clearness * dayness * (1 - look.stars)
+        guard a > 0.05 else { return }
+        let low = 1 - Sky.smooth((look.sunElevation - 4) / 14)
+        let tint = Color.white.mixed(with: Color(red: 1, green: 0.78, blue: 0.62), low * 0.8)
+        var r = Seeded(41)
+        let drift = still ? 0 : t * 0.6
+        for i in 0..<4 {
+            let cx = (r.range(-40, 440) + drift * (0.5 + Double(i) * 0.15)).truncatingRemainder(dividingBy: 520) - 60
+            let cy = r.range(70, 250)
+            var wisp = g
+            wisp.translateBy(x: X(cx), y: Y(cy))
+            wisp.rotate(by: .degrees(r.range(-14, -4)))
+            wisp.addFilter(.blur(radius: 3.5 * s))
+            for k in 0..<6 {
+                let dy = Double(k) * 4.2 - 10
+                let len = r.range(70, 150)
+                var p = Path()
+                p.move(to: CGPoint(x: -X(len / 2), y: Y(dy)))
+                p.addQuadCurve(to: CGPoint(x: X(len / 2), y: Y(dy + r.range(-6, 6))), control: CGPoint(x: 0, y: Y(dy - r.range(2, 9))))
+                wisp.stroke(p, with: .color(tint.opacity(r.range(0.10, 0.22) * a)),
+                            style: StrokeStyle(lineWidth: r.range(1.5, 4) * s, lineCap: .round))
+            }
+        }
+    }
+
+    /// Far hills along the bottom of the sky, fading into the haze, with the lights of little towns on them after dark.
+    /// They sit just behind the sill, so NOCTIS looks out over a landscape instead of into a flat colour.
+    private func horizon() {
+        let base = sill.top * h + 3
+        let haze = look.gradient.last?.color ?? .gray
+        let night = 1 - dayness
+        let dark = Color(red: 0.03, green: 0.04, blue: 0.08).mixed(with: Color(red: 0.22, green: 0.30, blue: 0.42), dayness)
+        let layers: [(lift: Double, amp: Double, mix: Double, seed: UInt64)] = [(30, 11, 0.22, 3), (20, 9, 0.42, 8), (10, 6, 0.66, 13)]
+        for (n, layer) in layers.enumerated() {
+            var r = Seeded(layer.seed)
+            let waves = (0..<4).map { _ in (f: r.range(0.008, 0.03), p: r.range(0, 6.28), a: r.range(0.3, 1)) }
+            func ridge(_ x: Double) -> Double {
+                let y = waves.reduce(0.0) { $0 + sin(x / s * $1.f + $1.p) * $1.a } / 2.2
+                return base - Y(layer.lift) - Y(layer.amp) * (0.5 + 0.5 * y)
+            }
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: base + Y(20)))
+            for x in stride(from: 0.0, through: w, by: 3 * s) { path.addLine(to: CGPoint(x: x, y: ridge(x))) }
+            path.addLine(to: CGPoint(x: w, y: base + Y(20)))
+            path.closeSubpath()
+            let color = haze.mixed(with: dark, layer.mix * (0.55 + 0.45 * night))
+            g.fill(path, with: .linearGradient(Gradient(colors: [color, color.mixed(with: haze, 0.25)]),
+                                                startPoint: CGPoint(x: 0, y: base - Y(layer.lift + layer.amp)),
+                                                endPoint: CGPoint(x: 0, y: base)))
+            // A thin bright rim where the low sun catches the nearest ridge.
+            if n == layers.count - 1, dayness > 0.05 {
+                let rim = 1 - Sky.smooth((look.sunElevation - 2) / 16)
+                if rim > 0.05 {
+                    var top = Path()
+                    top.move(to: CGPoint(x: 0, y: ridge(0)))
+                    for x in stride(from: 0.0, through: w, by: 3 * s) { top.addLine(to: CGPoint(x: x, y: ridge(x))) }
+                    g.stroke(top, with: .color(Color(red: 1, green: 0.8, blue: 0.6).opacity(0.25 * rim * dayness)), lineWidth: 0.8 * s)
+                }
+            }
+            // Town lights on the two nearer ridges.
+            guard n > 0, night > 0.2 else { continue }
+            var lights = Seeded(layer.seed &+ 100)
+            let towns = (0..<3).map { _ in lights.range(30, 380) }
+            for town in towns {
+                for _ in 0..<(n == 1 ? 14 : 22) {
+                    let x = X(town + (lights.next() - 0.5) * (n == 1 ? 40 : 60))
+                    let y = ridge(x) + lights.range(1.5, Y(layer.lift) + 2)
+                    guard y < base else { continue }
+                    let d = (n == 1 ? 0.9 : 1.3) * s * lights.range(0.7, 1.3)
+                    let flicker = still ? 1 : 0.75 + 0.25 * sin(t * lights.range(0.5, 2) + lights.range(0, 6))
+                    let warm = lights.next() < 0.8
+                    let c = warm ? Color(red: 1, green: 0.78, blue: 0.48) : Color(red: 0.85, green: 0.92, blue: 1)
+                    let a = (night - 0.2) / 0.8 * flicker * lights.range(0.5, 1)
+                    g.fill(Path(ellipseIn: CGRect(x: x - d * 2, y: y - d * 2, width: d * 4, height: d * 4)),
+                           with: .radialGradient(Gradient(colors: [c.opacity(0.35 * a), .clear]), center: CGPoint(x: x, y: y),
+                                                 startRadius: 0, endRadius: d * 2))
+                    g.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)), with: .color(c.opacity(a)))
+                }
+            }
+        }
+    }
+
+    /// A plane crossing the night sky now and then: a steady white light and a red one that blinks.
+    private func plane() {
+        guard !still, look.stars > 0.3 else { return }
+        let period = 95.0, crossing = 60.0
+        let cycle = floor(t / period)
+        let age = (t - cycle * period) / crossing
+        guard age < 1 else { return }
+        var r = Seeded(UInt64(cycle) &+ 31)
+        let leftward = r.next() < 0.5
+        let y0 = r.range(80, 260), y1 = y0 + r.range(-30, 30)
+        let x = X(leftward ? 430 - age * 460 : -30 + age * 460)
+        let y = Y(y0 + (y1 - y0) * age)
+        let a = look.stars * Sky.smooth(min(age, 1 - age) * 12)
+        g.fill(Path(ellipseIn: CGRect(x: x - 0.8 * s, y: y - 0.8 * s, width: 1.6 * s, height: 1.6 * s)), with: .color(.white.opacity(0.85 * a)))
+        let blink = (t * 1.1).truncatingRemainder(dividingBy: 1) < 0.12
+        if blink {
+            let bx = x + (leftward ? 3 : -3) * s
+            g.fill(Path(ellipseIn: CGRect(x: bx - 3 * s, y: y - 3 * s, width: 6 * s, height: 6 * s)),
+                   with: .radialGradient(Gradient(colors: [Color(red: 1, green: 0.25, blue: 0.2).opacity(0.9 * a), .clear]),
+                                         center: CGPoint(x: bx, y: y), startRadius: 0, endRadius: 3 * s))
         }
     }
 
