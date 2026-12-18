@@ -790,9 +790,9 @@ static void card_fill(int idx, int kind, char *say, size_t sn) {
       snprintf(a, sizeof a, "%d%% quiet", (100 * quiet + observed / 2) / observed);
       set_text(c->big, a);
       nx_fmt_dur(b, sizeof b, observed / 60);
-      snprintf(a, sizeof a, "Of %s observed", b); set_text(c->t1, a);
+      snprintf(a, sizeof a, "Of %.30s observed", b); set_text(c->t1, a);
       int missing_min = (total - observed) / 60;
-      if (missing_min) { nx_fmt_dur(b, sizeof b, missing_min); snprintf(a, sizeof a, "%s not measured", b); }
+      if (missing_min) { nx_fmt_dur(b, sizeof b, missing_min); snprintf(a, sizeof a, "%.30s not measured", b); }
       else snprintf(a, sizeof a, "Not a sleep measurement");
       set_text(c->t2, a);
       snprintf(say, sn, "The room was quiet for roughly %d percent of the time I could measure. This is room sound, not time asleep.", (100 * quiet + observed / 2) / observed);
