@@ -29,6 +29,7 @@
 #include <esp_lcd_touch_gt911.h>
 #include <esp_lvgl_port.h>
 #include <driver/gpio.h>
+#include <driver/ledc.h>
 #include <driver/i2c_master.h>
 #include <nvs.h>
 #include <esp_system.h>
@@ -300,7 +301,12 @@ public:
     void ApplyFrame(uint8_t level) {
         if (esp_timer_is_active(transition_timer_)) esp_timer_stop(transition_timer_);
         target_brightness_ = brightness_ = level > 100 ? 100 : level;
-        SetBrightnessImpl(brightness_);
+        if (brightness_ == 0) {
+            // Hard-stop PWM to idle level so the backlight driver turns 100% off with zero glow/leakage in Dark sleep mode.
+            ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, DISPLAY_BACKLIGHT_OUTPUT_INVERT ? 1 : 0);
+        } else {
+            SetBrightnessImpl(brightness_);
+        }
     }
 };
 
