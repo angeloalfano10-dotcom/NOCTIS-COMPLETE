@@ -9,6 +9,7 @@ struct AssistantTab: View {
 
     private enum Tag: Hashable { case nickname }
 
+    @State private var initialized = false
     @State private var nickname = ""
     @State private var about = ""
     @FocusState private var focus: Tag?
@@ -89,11 +90,13 @@ struct AssistantTab: View {
             }
         }
         .onAppear {
+            guard !initialized else { return }
+            initialized = true
             nickname = ai.nickname
             about = ai.about
         }
         .onChange(of: ai.nickname) { old, new in
-            if focus != .nickname || trimmedNickname == old { nickname = new }
+            if trimmedNickname == old { nickname = new }
         }
         .onChange(of: ai.about) { old, new in
             if trimmedAbout == old { about = new }
