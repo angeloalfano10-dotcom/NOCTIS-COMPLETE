@@ -97,6 +97,10 @@ struct AlarmsSection: View {
                 var next = list
                 guard let i = next.firstIndex(where: { $0.id == alarm.id }) else { return }
                 next[i].on = on
+                if on, next[i].date != nil, next[i].next(after: adjustNow(Date())) == nil {
+                    inlineFeedback = "Edit this alarm and choose a future date before enabling it."
+                    return
+                }
                 draft = next
                 Haptics.selection()
                 saveTask?.cancel()
@@ -271,6 +275,8 @@ struct AlarmSheet: View {
     @State private var time: Date
     @State private var scheduleMode: ScheduleMode
     @State private var oneOffDate: Date
+    @State private var repeatDays: [Int]?
+    @State private var retryDelete = false
     @State private var busy = false
     @State private var saveError: String?
     @State private var staleWarning = false
@@ -313,8 +319,9 @@ struct AlarmSheet: View {
     }
 
     static func time(_ a: DeviceAlarm) -> String {
-        (a.resolvedCalendar().date(bySettingHour: a.hour, minute: a.minute, second: 0, of: Date()) ?? Date())
-            .formatted(date: .omitted, time: .shortened)
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = a.resolvedCalendar().timeZone
+        return (a.resolvedCalendar().date(bySettingHour: a.hour, minute: a.minute, second: 0, of: Date()) ?? Date()).formatted(style)
     }
 
     var body: some View {
@@ -325,6 +332,10 @@ struct AlarmSheet: View {
         SheetPage(title: isNew ? "New alarm" : "Edit alarm", onClose: { dismiss() }) {
             if let conflictState {
                 conflictBanner(conflictState)
+            }
+            Toggle("Alarm enabled", isOn: $alarm.on)
+            if let zone = alarm.zone, zone != TimeZone.current.identifier {
+                Text("Clock time · " + zone).noctis(.small, .secondary)
             }
             DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
                 .datePickerStyle(.wheel)
@@ -347,12 +358,15 @@ struct AlarmSheet: View {
                         get: { scheduleMode.rawValue },
                         set: { raw in
                             let mode = ScheduleMode(rawValue: raw) ?? .repeating
+                            guard mode != scheduleMode else { return }
                             scheduleMode = mode
+                            alarm.omit = nil
                             if mode == .oneOff {
+                                repeatDays = alarm.days
                                 alarm.setOneOffDate(oneOffDate)
                             } else {
                                 alarm.date = nil
-                                if alarm.days.isEmpty { alarm.days = [1, 2, 3, 4, 5] }
+                                alarm.days = repeatDays ?? [1, 2, 3, 4, 5]
                             }
                         }
                     ), title: "Schedule mode")
@@ -369,7 +383,7 @@ struct AlarmSheet: View {
                                     alarm.setOneOffDate(picked)
                                 }
                             ),
-                            in: Calendar.current.startOfDay(for: now)...,
+                            in: min(oneOffDate, alarm.resolvedCalendar().startOfDay(for: now))...,
                             displayedComponents: .date
                         )
                         .datePickerStyle(.compact)
@@ -435,24 +449,24 @@ struct AlarmSheet: View {
                 }
             }
 
-            if !isNew || nextKey != nil {
+            if scheduleMode == .repeating || alarm.omit != nil {
                 LabeledSection("Skip next occurrence") {
                     Tile {
                         Toggle(isOn: Binding(
-                            get: { nextKey != nil && alarm.omit == nextKey },
+                            get: { alarm.omit != nil },
                             set: { skip in
                                 alarm.omit = skip ? nextKey : nil
                             }
                         )) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Skip once").noctis(.label)
-                                Text(nextKey.map { "Skip \($0) without removing this alarm." } ?? "Enable the alarm to choose an occurrence to skip.")
+                                Text((alarm.omit ?? nextKey).map { "Skip \($0) without removing this alarm." } ?? "Enable the alarm to choose an occurrence to skip.")
                                     .noctis(.small, .secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .tint(Ink.accent)
-                        .disabled(nextKey == nil)
+                        .disabled(nextKey == nil && alarm.omit == nil)
                     }
                 }
             }
@@ -468,11 +482,18 @@ struct AlarmSheet: View {
                 } else if conflictState != nil {
                     Text("Review the clock’s changes above before retrying.").font(.footnote)
                 }
-                StageButton(title: conflictState != nil ? "Retry save on NOCTIS" : (isNew ? "Set on NOCTIS" : "Save on NOCTIS"), busy: busy) {
-                    Task { await run(.save(alarm)) }
+                StageButton(title: retryDelete ? "Retry delete…" : conflictState != nil ? "Retry save on NOCTIS" : (isNew ? "Set on NOCTIS" : "Save on NOCTIS"), busy: busy) {
+                    if retryDelete { confirmDelete = true }
+                    else { Task { await run(.save(alarm)) } }
+                }
+                if retryDelete {
+                    Button("Keep editing") { retryDelete = false; saveError = nil }
                 }
             }
         }
+        .environment(\.timeZone, alarm.resolvedCalendar().timeZone)
+        .disabled(busy)
+        .interactiveDismissDisabled(busy)
         .confirmationDialog("Delete this alarm?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await run(.delete(alarm.id)) } }
             Button("Cancel", role: .cancel) {}
@@ -491,11 +512,12 @@ struct AlarmSheet: View {
                     .noctis(.footnote, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
-                    SmallPill(title: "Keep edits & retry", prominent: true, busy: busy) {
-                        Task { await run(.save(alarm)) }
-                    }
+
                     if let latest = latestAlarmVersion(alarm.id) {
                         SmallPill(title: "Use NOCTIS version") {
+                            repeatDays = nil
+                            retryDelete = false
+                            saveError = nil
                             original = latest
                             alarm = latest
                             canKeepClockTone = latest.tone == nil
@@ -525,14 +547,24 @@ struct AlarmSheet: View {
 
     private func run(_ result: Result) async {
         guard !busy else { return }
+        saveError = nil
+        staleWarning = false
+        if case .delete = result { retryDelete = true } else { retryDelete = false }
+        if !isNew, latestAlarmVersion(original.id) == nil {
+            saveError = "This alarm is no longer available. Close the editor and refresh alarms."
+            return
+        }
+        if case .save(let edited) = result, edited.on, edited.date != nil,
+           edited.next(after: adjustNow(Date())) == nil {
+            saveError = "Choose a future time and date and turn off Skip once for this alarm."
+            return
+        }
         if !isNew, conflictState == nil, latestAlarmVersion(original.id) != original {
             conflictState = ConflictBanner(message: "This alarm changed while you were editing.", revision: nil,
                                            serverSummary: "Review the clock’s version or retry with your edits.")
             return
         }
         busy = true
-        saveError = nil
-        staleWarning = false
         let outcome = await commit(result)
         busy = false
         switch outcome {
@@ -555,6 +587,13 @@ struct AlarmSheet: View {
 /// Visual timeline placing earliest wake, planned sunrise (when enabled), and latest ring on one axis.
 struct AlarmTimelineView: View {
     let timeline: AlarmTimeline
+    @Environment(\.timeZone) private var zone
+
+    private var clockStyle: Date.FormatStyle {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = zone
+        return style
+    }
 
     var body: some View {
         Tile {
@@ -602,13 +641,13 @@ struct AlarmTimelineView: View {
                 HStack(alignment: .top, spacing: 8) {
                     markerColumn(
                         title: timeline.earliestWake == timeline.latestRing ? "Ring window" : "Earliest wake",
-                        value: timeline.earliestWake.formatted(date: .omitted, time: .shortened),
+                        value: timeline.earliestWake.formatted(clockStyle),
                         color: Ink.secondary
                     )
                     if let sunrise = timeline.plannedSunrise {
                         markerColumn(
                             title: "Screen glow",
-                            value: sunrise.formatted(date: .omitted, time: .shortened),
+                            value: sunrise.formatted(clockStyle),
                             color: Ink.lamp
                         )
                     } else {
@@ -620,7 +659,7 @@ struct AlarmTimelineView: View {
                     }
                     markerColumn(
                         title: "Latest ring",
-                        value: timeline.latestRing.formatted(date: .omitted, time: .shortened),
+                        value: timeline.latestRing.formatted(clockStyle),
                         color: Ink.accent
                     )
                 }
