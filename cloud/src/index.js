@@ -534,15 +534,17 @@ export class Bridge3 {
     try { m = JSON.parse(msg.message); } catch { return; }
     if (!m || m.op !== "pair" || !m.pub) return;
     const c = this.codes.get(topic);
-    if (!c) return;
+    if (!c || Date.now() - c.made >= CODE_MINUTES * 60000) return;
     let reply;
     try {
       const nonce = String(m.nonce || "").slice(0, 64);
       const { key, pub } = await C.pairKey(m.pub, nonce);
+      if (this.codes.get(topic) !== c || Date.now() - c.made >= CODE_MINUTES * 60000) return;
+      this.codes.delete(topic);
       const channel = C.randomHex(16);
       const p = T.parts(Date.now(), c.board.timezone);
       const pad = (x) => String(x).padStart(2, "0");
-      this.st.links[channel] = { board: c.board.name, key: C.b64(key), linked: `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.H)}:${pad(p.M)}:${pad(p.S)}` };
+      this.st.links[channel] = { pairedAt: Date.now(), board: c.board.name, key: C.b64(key), linked: `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.H)}:${pad(p.M)}:${pad(p.S)}` };
       await this.save();
       const inner = JSON.stringify({ channel, board: c.board.display_name || "NOCTIS" });
       reply = { re: "pair", nonce, ok: true, pub, box: await C.seal(key, inner, "pair:" + nonce) };
@@ -551,7 +553,6 @@ export class Bridge3 {
       this.log(`[${c.board.name}] a phone link failed: ${e.message}`);
       return;
     }
-    this.codes.delete(topic);
     this.relay.publish(topic, JSON.stringify(reply), { quiet: true });
   }
 
@@ -665,7 +666,26 @@ export class Bridge3 {
     this.phoneSeen = Date.now();
     try {
       const out = {};
-      const owner = await this.isOwner(channel, board.name);
+      let owner = await this.isOwner(channel, board.name);
+      if (op === "hello" && !owner && typeof args.resume === "string" && /^[a-f0-9]{64}$/.test(args.resume)) {
+        const grant = this.st.alarmResume;
+        if (grant && grant.board === board.name && grant.digest === await C.sha256hex(args.resume)) {
+          const next = await C.sha256hex(channel);
+          // Recheck after crypto yields. Only a new pairing can redeem a release.
+          if (this.st.alarmResume === grant && grant.until > Date.now() &&
+              this.bedside?.board === board.name && this.bedside.owner === grant.owner &&
+              this.st.links[channel] === lk && lk.pairedAt > grant.at) {
+            const bedside = { ...this.bedside, owner: next };
+            const state = { ...this.st };
+            delete state.alarmResume;
+            this.bedside = bedside;
+            delete this.st.alarmResume;
+            await this.store.put({ bedside, app_state: state });
+            this.snap.delete(board.name);
+            owner = true;
+          }
+        }
+      }
       if (["pulse","retryUpdate","continue","chat","inspect"].includes(op) && !owner) throw new Error("Owner access required.");
       if (isFirmwareOp(op)) {
         out.state = await firmwareRequest(this, board, owner, channel, rid, op, args);
@@ -764,6 +784,15 @@ export class Bridge3 {
         // "Delete account and data" and "Turn off sharing": everything this bridge holds for the owner goes, then the link
         Object.assign(out, await this.forgetOwner(channel, board));
       } else if (op === "unlink") {
+        if (this.st.links[channel] !== lk) throw new Error("unlinked");
+        if (owner && await this.isOwner(channel, board.name) && this.st.links[channel] === lk) {
+          delete this.st.alarmResume;
+          if (typeof args.release === "string" && /^[a-f0-9]{64}$/.test(args.release)) {
+            const at = Date.now();
+            this.st.alarmResume = { board: board.name, owner: this.bedside.owner,
+              digest: args.release, at, until: at + 86400000 };
+          }
+        }
         delete this.st.links[channel];
         await this.save();
         this.log(`[${board.name}] a phone unlinked itself`);
@@ -806,6 +835,7 @@ export class Bridge3 {
     if (this.lastRead) delete this.lastRead[channel];
     if (this.bedside && this.bedside.owner && (await C.sha256hex(channel)) === this.bedside.owner) {
       this.bedside.owner = null;
+      delete this.st.alarmResume;
       await this.store.put("bedside", this.bedside);
       gone.push("alarm owner");
     }

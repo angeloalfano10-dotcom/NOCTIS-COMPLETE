@@ -1,5 +1,46 @@
 import Foundation
 import Observation
+#if canImport(Security) && canImport(CryptoKit)
+import Security
+import CryptoKit
+
+private enum AlarmRecovery {
+    static func query(_ uid: String?) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "tech.offhours.noctis.alarm-resume",
+         kSecAttrAccount as String: uid.map { "user-" + $0 } ?? "guest"]
+    }
+
+    static func clear(_ uid: String?) {
+        SecItemDelete(query(uid) as CFDictionary)
+    }
+
+    static func issue(_ uid: String?) -> String? {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return nil }
+        let token = bytes.map { String(format: "%02x", $0) }.joined()
+        var item = query(uid)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecValueData as String] = Data(token.utf8)
+        clear(uid)
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { return nil }
+        return SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func read(_ uid: String?) -> String? {
+        var item = query(uid)
+        item[kSecReturnAttributes as String] = true
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess,
+              let values = result as? [String: Any],
+              let date = values[kSecAttrCreationDate as String] as? Date,
+              let data = values[kSecValueData as String] as? Data else { return nil }
+        guard date.timeIntervalSinceNow > -86400 else { clear(uid); return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+#endif
 
 public enum Reach: Equatable, Sendable { case unlinked, checking, online, offline }
 public enum Gate: Equatable, Sendable { case welcome, setup, main }
@@ -273,6 +314,9 @@ public final class AppModel {
     }
 
     public func signOut() async {
+        #if canImport(Security) && canImport(CryptoKit)
+        AlarmRecovery.clear(person?.uid)
+        #endif
         await account.signOut()
         person = nil
         mutate { $0.guest = false }
@@ -282,6 +326,9 @@ public final class AppModel {
     /// If the account needs a fresh sign-in first, nothing else changes and `needsRecentSignIn` comes back: sign in again
     /// (`account.reauthenticate`) and call this again. Steps already done are skipped.
     public func deleteEverything() async -> DeleteOutcome {
+        #if canImport(Security) && canImport(CryptoKit)
+        AlarmRecovery.clear(person?.uid)
+        #endif
         guard !isDeleting else { return .failed("") }
         isDeleting = true
         defer { isDeleting = false }
@@ -344,6 +391,9 @@ public final class AppModel {
     /// when it can't be reached the phone is unlinked all the same, and the owner is told that NOCTIS still has the data.
     @discardableResult
     public func withdrawSharing() async -> Bool {
+        #if canImport(Security) && canImport(CryptoKit)
+        AlarmRecovery.clear(person?.uid)
+        #endif
         guard !isUnlinking else { return false }
         isUnlinking = true
         var forgot = true
@@ -417,7 +467,7 @@ public final class AppModel {
 
     /// Links with the six-digit code. The work runs here, not in the screen, so it finishes whatever the screen does.
     public func pair(code: String) {
-        guard pairing != .working else { return }
+        guard pairing != .working, !isUnlinking else { return }
         guard sharingAllowed else {
             pairing = .failed(Say.agreeFirst)
             return
@@ -459,10 +509,20 @@ public final class AppModel {
 
     /// Unlinks NOCTIS. NOCTIS is told if it answers within a few seconds; this phone forgets it either way.
     public func unlink() async {
-        guard let l = link, !isUnlinking else { return }
+        guard let l = link, !isUnlinking, pairing != .working else { return }
         isUnlinking = true
         refreshTask?.cancel()
-        let confirmed = (try? await bridges.bridge(for: l).unlink()) != nil
+        let bridge = bridges.bridge(for: l)
+        let confirmed: Bool
+        #if canImport(Security) && canImport(CryptoKit)
+        if let device = bridge as? SealedBridge, let digest = AlarmRecovery.issue(person?.uid) {
+            confirmed = (try? await device.call("unlink", args: ["release": .string(digest)], timeout: 8)) != nil
+        } else {
+            confirmed = (try? await bridge.unlink()) != nil
+        }
+        #else
+        confirmed = (try? await bridge.unlink()) != nil
+        #endif
         clearLink()
         isUnlinking = false
         say(confirmed ? Say.unlinked : Say.unlinkedHere)
@@ -597,7 +657,20 @@ public final class AppModel {
             if reach != .online { reach = .checking }
             do {
                 let otaAtRequest = firmwareCommandRevision
-                let state = try await bridge.hello(who: person)
+                let state: RemoteState
+                #if canImport(Security) && canImport(CryptoKit)
+                let uid = person?.uid
+                if let device = bridge as? SealedBridge, let token = AlarmRecovery.read(uid) {
+                    let reply = try await device.call("hello", args: ["resume": .string(token)], who: person?.who)
+                    guard same(), !isUnlinking else { return }
+                    if reply["state"]["alarmOwner"].boolValue { AlarmRecovery.clear(uid) }
+                    state = device.state(reply)
+                } else {
+                    state = try await bridge.hello(who: person)
+                }
+                #else
+                state = try await bridge.hello(who: person)
+                #endif
                 guard same() else { return }
                 adopt(state, acceptFirmware: !isUpdating && otaAtRequest == firmwareCommandRevision)
                 reach = .online
