@@ -143,24 +143,33 @@ struct MainView: View {
             // Space's pictures take a moment to draw: draw them now, in the background, so the night opens at once.
             Task.detached(priority: .utility) { SpaceArt.preload() }
         }
-        .task(id: WidgetInbox.shared.pending) {
+        .onChange(of: WidgetInbox.shared.pending, initial: true) { _, pending in
             // A tap on a widget, or the Start sleep control.
-            guard !preview.isOn, let link = WidgetInbox.shared.pending else { return }
+            guard !preview.isOn, let link = pending else { return }
             WidgetInbox.shared.pending = nil
-            await follow(link)
+            // Consuming the inbox changes its value. Keep the command alive through that change.
+            Task { await follow(link) }
         }
     }
 
     private func openAlarmEditor(_ alarm: DeviceAlarm?, at time: (Int, Int)? = nil) {
         guard model.alarms != nil, model.remote?.boardOffline != true, model.reach == .online else {
             choose(.device)
+            model.say("Connect to NOCTIS and refresh alarms before editing.")
+            model.refresh(force: true)
             return
         }
         if let alarm {
             sheet = .alarmEditor(alarm, isNew: false, conflictMessage: nil)
         } else {
+            guard (model.alarms?.count ?? 0) < DeviceAlarm.limit else {
+                choose(.device)
+                model.say("All alarm slots are full. Edit or delete an alarm first.")
+                return
+            }
             var fresh = preview.isOn ? DeviceAlarm(tone: 0, sunrise: 10)
                 : DeviceAlarm(window: window, tone: tone, sunrise: sunrise)
+            fresh.zone = model.remote?.boardZone
             if let time { fresh.hour = time.0; fresh.minute = time.1 }
             sheet = .alarmEditor(fresh, isNew: true, conflictMessage: nil)
         }
@@ -180,13 +189,13 @@ struct MainView: View {
             model.refresh(force: true)
         case .startSleep:
             choose(.tonight)
-            if sleep.isTracking { return }
+            guard sleep.state == .idle, !sleep.syncing else { return }
             if model.remote?.tracking == true {
                 sleep.receiveBoardNight(model.remote)
                 return
             }
             await sleep.start()
-            if sleep.syncError == nil { Haptics.success() } else { Haptics.warning() }
+            if sleep.isTracking { Haptics.success() } else { Haptics.warning() }
         }
     }
 
