@@ -239,7 +239,27 @@ static void build_ui(void) {
   card_make(pages, &pg_n, 2 * W, true, NX_IC_CAL, 15, W, 104); card_layout(&pg_n, 2 * W, 112, 192, 290, 26, 326);
   /* page 3 room */
   card_make(pages, &pg_r, 3 * W, true, NX_IC_HOME, 15, W, 104); card_layout(&pg_r, 3 * W, 132, 201, 300, 26, 334);
-  for (int i = 0; i < 4; i++) { pdots[i] = mk(scr); lv_obj_set_size(pdots[i], 7, 7); lv_obj_set_style_radius(pdots[i], LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_opa(pdots[i], LV_OPA_COVER, 0); lv_obj_set_pos(pdots[i], 240 - 19 - 8 + i * 16, 433); }
+  /* 1-tap floating bottom dock: jump straight to Clock, Weather, Calendar, or Controls with zero endless swiping */
+  for (int i = 0; i < 4; i++) {
+    pdots[i] = lv_obj_create(scr);
+    lv_obj_remove_style_all(pdots[i]);
+    lv_obj_set_size(pdots[i], 52, 34);
+    lv_obj_set_style_radius(pdots[i], 17, 0);
+    lv_obj_set_style_bg_opa(pdots[i], LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(pdots[i], k->tile, 0);
+    lv_obj_set_style_border_width(pdots[i], 1, 0);
+    lv_obj_set_style_border_color(pdots[i], k->fg3, 0);
+    lv_obj_set_style_border_opa(pdots[i], LV_OPA_40, 0);
+    lv_obj_set_pos(pdots[i], 240 - 116 + i * 60, 418);
+    lv_obj_add_flag(pdots[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(pdots[i], LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(pdots[i], on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)(200 + i));
+    lv_obj_t *dl = mklabel(pdots[i], NX_W_SEMIBOLD, 11, k->fg2);
+    static const char *const DN[4] = {"Time", "Sky", "Plan", "More"};
+    lv_label_set_text(dl, DN[i]);
+    lv_obj_set_width(dl, 52);
+    lv_obj_set_pos(dl, 0, 10);
+  }
   homebar = mk(scr); lv_obj_set_size(homebar, 120, 5); lv_obj_set_pos(homebar, 180, 463); lv_obj_set_style_radius(homebar, 3, 0); lv_obj_set_style_bg_opa(homebar, LV_OPA_COVER, 0);
   /* briefing */
   brief_root = mk(scr); lv_obj_set_size(brief_root, W, W);
@@ -1290,6 +1310,10 @@ static void on_ctl(lv_event_t *e) {
       char msg[32]; snprintf(msg, sizeof msg, "Snoozed · %d min left", minutes);
       toast(msg, NX_IC_ALARM); tick_snd(); break;
     }
+    case 200: tick_snd(); if (S.m == M_CLOCK && S.page == 0) break; go_clock(0); break;
+    case 201: tick_snd(); go_clock(1); break;
+    case 202: tick_snd(); go_clock(2); break;
+    case 203: tick_snd(); set_mode(M_CONTROLS); break;
     case 101: {
       bool preview = S.hal.previewing && S.hal.previewing();
       stop_alarm_sound(); S.manual_sleep = false; nx_snooze_clear(&S.snooze);
@@ -1424,7 +1448,9 @@ static void render(float dt, uint32_t now) {
   bool dw = dawn_a.v > .01f; if (dw) dawn_render(k->scr, nx_mix(k->scr, k->dawn, clampf(dawn_a.v, 0, 1))); hidden(dawn, !dw || !dawn_buf);
   PROF_ADD(5, pe0); pe0 = PROF_NOW();
   /* pages */
-  lv_obj_set_x(pages, -(int)(pageX.v + (pageX.v < 0 ? -.5f : .5f)));
+  static int last_pages_x = -9999;
+  int cur_pages_x = -(int)(pageX.v + (pageX.v < 0 ? -.5f : .5f));
+  if (cur_pages_x != last_pages_x) { lv_obj_set_x(pages, cur_pages_x); last_pages_x = cur_pages_x; }
   bool clockish = S.m == M_CLOCK || S.m == M_ALARM; bool alarm = S.m == M_ALARM;
   float pg = clampf(pg_in.v, 0, 1);
   float st = clampf(show_t.v, 0, 1) * pg, sd = clampf(show_d.v, 0, 1) * pg, ss = clampf(show_s.v, 0, 1) * pg, pv = clampf(pg_vis.v, 0, 1) * pg;
@@ -1445,11 +1471,26 @@ static void render(float dt, uint32_t now) {
     hidden(c->lab, !v); hidden(c->big, !v); hidden(c->t1, !v); hidden(c->t2, !v); if (c->has_icon) hidden(c->ic.root, !v || (c == &pg_r && !S.room.valid));   /* NOCTIS merge: no sensor, no bedroom icon */
     if (v) { txt_opa(c->lab, pv); txt_opa(c->big, pv); txt_opa(c->t1, pv); txt_opa(c->t2, pv); lv_obj_set_style_text_color(c->big, dig, 0); lv_obj_set_style_text_color(c->t1, cb, 0);
       lv_obj_set_style_text_color(c->t2, i == 0 ? cb : c2, 0); lv_obj_set_style_text_color(c->lab, ca, 0); if (c->has_icon) { nx_icon_color(&c->ic, ca, k->scr); lv_obj_set_style_opa(c->ic.root, (lv_opa_t)(pv * 255), 0); } } }
-  /* page dots */
-  int np = npages();
-  float pvd = clampf(pg_vis.v, 0, 1);   /* dots and home bar don't blink on a page change */
-  lv_color_t active_dot = night ? k->night_fg : k->amber;
-  for (int i = 0; i < 4; i++) { bool v = S.m == M_CLOCK && i < np && pvd > .01f; hidden(pdots[i], !v); if (v) { lv_obj_set_pos(pdots[i], 240 - (np * 16 - 9) / 2 + i * 16, 433); apply_color(pdots[i], i == S.page ? active_dot : k->dot_off); lv_obj_set_style_bg_opa(pdots[i], (lv_opa_t)(pvd * 255), 0); } }
+  /* 1-tap bottom dock (Time / Sky / Plan / More): color-coded active pill, hidden in night/alarm/briefing */
+  int np = 4;
+  float pvd = clampf(pg_vis.v, 0, 1);
+  static const int dock_x[4] = {124, 184, 244, 304};
+  lv_color_t dock_acc[4] = {k->fg, k->amber, k->indigo, k->sage};
+  for (int i = 0; i < 4; i++) {
+    bool v = S.m == M_CLOCK && i < np && pvd > .01f;
+    hidden(pdots[i], !v);
+    if (v) {
+      bool act = (i == S.page);
+      if (lv_obj_get_x(pdots[i]) != dock_x[i] || lv_obj_get_y(pdots[i]) != 418) lv_obj_set_pos(pdots[i], dock_x[i], 418);
+      apply_color(pdots[i], act ? dock_acc[i] : k->tile);
+      apply_bg_opa(pdots[i], (lv_opa_t)(pvd * 255));
+      lv_obj_t *dl = lv_obj_get_child(pdots[i], 0);
+      if (dl) {
+        lv_color_t tc = act ? k->acc_ink : k->fg2;
+        if (!lv_color_eq(lv_obj_get_style_text_color(dl, 0), tc)) lv_obj_set_style_text_color(dl, tc, 0);
+      }
+    }
+  }
   hidden(homebar, !(S.m == M_CLOCK && pvd > .01f)); lv_obj_set_style_bg_color(homebar, k->fg3, 0); lv_obj_set_style_bg_opa(homebar, (lv_opa_t)(pvd * 255), 0);
   PROF_ADD(7, pe0); pe0 = PROF_NOW();
   /* briefing */
