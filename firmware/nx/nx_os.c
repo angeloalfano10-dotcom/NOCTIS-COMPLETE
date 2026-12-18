@@ -295,16 +295,16 @@ static void build_controls(void) {
   c_label = mklabel(hit, NX_W_SEMIBOLD, 15, k->fg2); lv_obj_set_style_text_align(c_label, LV_TEXT_ALIGN_LEFT, 0); lv_obj_set_width(c_label, 240); lv_obj_set_pos(c_label, 84, 24);
   c_time = mklabel(hit, NX_W_SEMIBOLD, 44, k->fg); lv_obj_set_style_text_align(c_time, LV_TEXT_ALIGN_LEFT, 0); lv_obj_set_width(c_time, 240); lv_obj_set_pos(c_time, 84, 46);
   c_switch = lv_switch_create(tile_alarm); lv_obj_set_size(c_switch, 64, 39); lv_obj_set_pos(c_switch, 432 - 22 - 64, 36);
-  lv_obj_set_style_bg_color(c_switch, lv_color_hex(0x3A3A3E), 0); lv_obj_set_style_bg_color(c_switch, k->acc, LV_PART_INDICATOR | LV_STATE_CHECKED);
-  lv_obj_set_style_bg_color(c_switch, k->acc_ink, LV_PART_KNOB); lv_obj_set_style_bg_color(c_switch, k->acc_ink, LV_PART_KNOB | LV_STATE_CHECKED);
-  lv_obj_set_style_bg_color(c_switch, lv_color_white(), LV_PART_KNOB); lv_obj_set_style_pad_all(c_switch, 3, LV_PART_KNOB);
-  lv_obj_set_style_bg_opa(c_switch, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_bg_color(c_switch, lv_color_hex(0x3A3A3E), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(c_switch, lv_color_hex(0x2A2D3D), 0); lv_obj_set_style_bg_color(c_switch, k->amber, LV_PART_INDICATOR | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_color(c_switch, lv_color_hex(0xE8E5DF), LV_PART_KNOB); lv_obj_set_style_bg_color(c_switch, k->acc_ink, LV_PART_KNOB | LV_STATE_CHECKED);
+  lv_obj_set_style_pad_all(c_switch, 3, LV_PART_KNOB);
+  lv_obj_set_style_bg_opa(c_switch, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_bg_color(c_switch, lv_color_hex(0x2A2D3D), LV_PART_MAIN);
   lv_obj_add_event_cb(c_switch, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)2);
   /* brightness slider */
   int bw = S.hal.volume_set ? 100 : 209;   /* NOCTIS merge: half width when there is a volume slider */
   c_slider = lv_slider_create(controls); lv_obj_set_size(c_slider, bw, 252); lv_obj_set_pos(c_slider, 24, CY1); lv_slider_set_range(c_slider, 5, 100);
   lv_obj_set_style_radius(c_slider, 30, LV_PART_MAIN); lv_obj_set_style_radius(c_slider, 30, LV_PART_INDICATOR); lv_obj_set_style_bg_color(c_slider, k->tile, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(c_slider, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_bg_color(c_slider, k->fg, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(c_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(c_slider, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_bg_color(c_slider, k->amber, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(c_slider, LV_OPA_COVER, LV_PART_INDICATOR);
   lv_obj_set_style_bg_opa(c_slider, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(c_slider, 0, LV_PART_KNOB); lv_obj_set_style_border_width(c_slider, 0, LV_PART_KNOB);
   lv_obj_set_style_clip_corner(c_slider, true, 0);
   lv_obj_add_event_cb(c_slider, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)3);
@@ -314,7 +314,7 @@ static void build_controls(void) {
   if (S.hal.volume_set) {   /* NOCTIS merge: volume */
     c_vol_slider = lv_slider_create(controls); lv_obj_set_size(c_vol_slider, 100, 252); lv_obj_set_pos(c_vol_slider, 133, CY1); lv_slider_set_range(c_vol_slider, 0, 100);
     lv_obj_set_style_radius(c_vol_slider, 30, LV_PART_MAIN); lv_obj_set_style_radius(c_vol_slider, 30, LV_PART_INDICATOR); lv_obj_set_style_bg_color(c_vol_slider, k->tile, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(c_vol_slider, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_bg_color(c_vol_slider, k->fg, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(c_vol_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(c_vol_slider, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_bg_color(c_vol_slider, k->indigo, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(c_vol_slider, LV_OPA_COVER, LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(c_vol_slider, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(c_vol_slider, 0, LV_PART_KNOB); lv_obj_set_style_border_width(c_vol_slider, 0, LV_PART_KNOB);
     lv_obj_set_style_clip_corner(c_vol_slider, true, 0);
     lv_obj_add_event_cb(c_vol_slider, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)12);
@@ -510,16 +510,28 @@ static const uint8_t BAYER8[8][8] = {
 void lv_image_cache_drop(const void *src);   /* not exported by lvgl.h on the board build */
 static uint16_t *dawn_buf; static lv_image_dsc_t dawn_dsc; static uint32_t dawn_key = 0xFFFFFFFF;
 static void dawn_render(lv_color_t top, lv_color_t bot) {
-  uint32_t key = (uint32_t)top.red << 24 ^ (uint32_t)top.green << 16 ^ (uint32_t)top.blue << 8 ^ (uint32_t)bot.red * 65599u ^ (uint32_t)bot.green * 257u ^ bot.blue;
+  uint32_t key = ((uint32_t)(top.red >> 3) << 20) ^ ((uint32_t)(top.green >> 3) << 15) ^ ((uint32_t)(top.blue >> 3) << 10)
+               ^ ((uint32_t)(bot.red >> 3) << 5) ^ ((uint32_t)(bot.green >> 3) * 17u) ^ (bot.blue >> 3);
   if (key == dawn_key && dawn_buf) return;
   int h = W - DAWN_Y;
   if (!dawn_buf) { dawn_buf = nx_big((size_t)W * h * 2); if (!dawn_buf) return;
     dawn_dsc.header.magic = LV_IMAGE_HEADER_MAGIC; dawn_dsc.header.cf = LV_COLOR_FORMAT_RGB565; dawn_dsc.header.w = W; dawn_dsc.header.h = h;
     dawn_dsc.header.stride = W * 2; dawn_dsc.data_size = W * h * 2; dawn_dsc.data = (const uint8_t *)dawn_buf; }
   dawn_key = key;
-  int32_t r0 = top.red << 8, g0 = top.green << 8, b0 = top.blue << 8, dr = (bot.red << 8) - r0, dg = (bot.green << 8) - g0, db = (bot.blue << 8) - b0;
+  lv_color_t mid = nx_mix(top, S.col->dawn_mid, 0.55f);
+  int half = h / 2;
   for (int y = 0; y < h; y++) {
-    int32_t r = r0 + dr * y / (h - 1), g = g0 + dg * y / (h - 1), b = b0 + db * y / (h - 1);
+    int32_t r, g, b;
+    if (y < half) {
+      r = (top.red << 8) + ((mid.red - top.red) << 8) * y / (half ? half : 1);
+      g = (top.green << 8) + ((mid.green - top.green) << 8) * y / (half ? half : 1);
+      b = (top.blue << 8) + ((mid.blue - top.blue) << 8) * y / (half ? half : 1);
+    } else {
+      int yy = y - half, hh = (h - 1 - half) ? (h - 1 - half) : 1;
+      r = (mid.red << 8) + ((bot.red - mid.red) << 8) * yy / hh;
+      g = (mid.green << 8) + ((bot.green - mid.green) << 8) * yy / hh;
+      b = (mid.blue << 8) + ((bot.blue - mid.blue) << 8) * yy / hh;
+    }
     const uint8_t *bay = BAYER8[(y + DAWN_Y) & 7]; uint16_t pat[8];
     for (int i = 0; i < 8; i++) { int32_t t = bay[i];
       int32_t r5 = (r + t * 32) >> 11, g6 = (g + t * 16) >> 10, b5 = (b + t * 32) >> 11;
@@ -552,7 +564,8 @@ static void hello_say(const char *title, const char *text) {
 
 static void build_island_pair(void) {
   const nx_colors *k = S.col;
-  island = mk(scr); lv_obj_set_height(island, 42); lv_obj_set_width(island, LV_SIZE_CONTENT); lv_obj_set_style_radius(island, 21, 0); lv_obj_set_style_bg_color(island, lv_color_hex(0x1C1C1E), 0); lv_obj_set_style_bg_opa(island, LV_OPA_COVER, 0);
+  island = mk(scr); lv_obj_set_height(island, 42); lv_obj_set_width(island, LV_SIZE_CONTENT); lv_obj_set_style_radius(island, 21, 0); lv_obj_set_style_bg_color(island, lv_color_hex(0x181A26), 0); lv_obj_set_style_bg_opa(island, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(island, 1, 0); lv_obj_set_style_border_color(island, k->fg3, 0); lv_obj_set_style_border_opa(island, LV_OPA_40, 0);
   lv_obj_set_flex_flow(island, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(island, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_left(island, 12, 0); lv_obj_set_style_pad_right(island, 18, 0); lv_obj_set_style_pad_column(island, 9, 0);
   lv_obj_set_style_transform_pivot_x(island, lv_pct(50), 0); lv_obj_set_style_transform_pivot_y(island, lv_pct(50), 0);
@@ -868,8 +881,15 @@ static void ask(void) {
 static bool ai_live; static nx_ai_state ai_st; static uint32_t note_until;
 static int toast_id;
 static void toast(const char *msg, nx_icon_kind ic) {
-  set_text(island_txt, msg); nx_icon_set_kind(&ic_island, ic); nx_icon_color(&ic_island, S.col->acc_ink, S.col->acc);
+  const nx_colors *k = S.col;
+  lv_color_t badge = ic == NX_IC_CHECK ? k->sage : (ic == NX_IC_MOON || ic == NX_IC_BED ? k->indigo : k->amber);
+  set_text(island_txt, msg); nx_icon_set_kind(&ic_island, ic);
+  lv_obj_set_style_bg_color(island_circ, badge, 0);
+  nx_icon_color(&ic_island, k->acc_ink, badge);
   lv_obj_set_pos(ic_island.root, 5, 5); hidden(island, false); lv_obj_update_layout(island);
+  int iw = lv_obj_get_width(island);
+  lv_obj_set_pos(island, (W - iw) / 2, S.m == M_CONTROLS ? 1 : 14);
+  lv_obj_move_foreground(island);
   nx_sp_snap(&island_a, 0); nx_sp_set(&island_a, 1, 300, 20);
   after_any(2600, EV_TOAST_OFF, ++toast_id);
 }
@@ -1309,7 +1329,9 @@ static void ellipse(lv_obj_t *o, float cx, float cy, float w, float h) {
   lv_obj_set_size(o, iw, ih); lv_obj_set_pos(o, (int)(cx - iw / 2.f + .5f), (int)(cy - ih / 2.f + .5f));
 }
 static lv_color_t q8(lv_color_t c) { return lv_color_make(c.red & 0xF8, c.green & 0xF8, c.blue & 0xF8); }
-static void apply_color(lv_obj_t *o, lv_color_t c) { lv_obj_set_style_bg_color(o, c, 0); }
+static void apply_color(lv_obj_t *o, lv_color_t c) {
+  if (!lv_color_eq(lv_obj_get_style_bg_color(o, 0), c)) lv_obj_set_style_bg_color(o, c, 0);
+}
 
 static void render(float dt, uint32_t now) {
   const nx_colors *k = S.col; nx_phase ph = cur_phase(); bool night = ph == NX_PH_NIGHT && S.m != M_ALARM && S.m != M_BRIEF;
@@ -1351,12 +1373,13 @@ static void render(float dt, uint32_t now) {
       lv_obj_set_style_border_color(o->ring, S.eye_col, 0); lv_obj_set_style_border_opa(o->ring, (lv_opa_t)(255 * .55f * (1 - pulse)), 0); }
   }
   PROF_ADD(4, pe0); pe0 = PROF_NOW();
-  /* edge glow */
-  nx_sp_set(&edge_a, S.listening ? 1 : (S.speaking ? .4f : 0), 90, 14);
+  /* edge glow: periwinkle when listening, warm amber when speaking */
+  nx_sp_set(&edge_a, S.listening ? 1 : (S.speaking ? .45f : 0), 90, 14);
   bool eg = edge_a.v > .01f; float pul = S.listening ? .75f + .25f * sinf(now / 1800.f * 6.283f) : 1;
+  lv_color_t edge_col = S.listening ? k->edge_listen : k->edge_speak;
   static const float EW[4] = {1, .6f, .34f, .16f};
   for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { lv_obj_t *e = edge[i][j]; hidden(e, !eg);
-    if (eg) { lv_obj_set_style_bg_color(e, k->edge, 0); lv_obj_set_style_bg_opa(e, (lv_opa_t)clampf(255 * edge_a.v * pul * EW[i], 0, 255), 0); } }
+    if (eg) { apply_color(e, edge_col); lv_obj_set_style_bg_opa(e, (lv_opa_t)clampf(255 * edge_a.v * pul * EW[i], 0, 255), 0); } }
   /* dawn */
   bool dw = dawn_a.v > .01f; if (dw) dawn_render(k->scr, nx_mix(k->scr, k->dawn, clampf(dawn_a.v, 0, 1))); hidden(dawn, !dw || !dawn_buf);
   PROF_ADD(5, pe0); pe0 = PROF_NOW();
@@ -1377,14 +1400,16 @@ static void render(float dt, uint32_t now) {
   } else { hidden(lbl_date, true); hidden(lbl_alabel, true); hidden(status_row, true); }
   PROF_ADD(6, pe0); pe0 = PROF_NOW();
   card_t *cs[3] = {&pg_w, &pg_n, &pg_r};
-  for (int i = 0; i < 3; i++) { card_t *c = cs[i]; bool v = S.m == M_CLOCK && pv > .01f; lv_color_t cb = night ? k->night_fg : k->fg, c2 = night ? k->night_fg2 : k->fg2;
+  lv_color_t card_acc[3] = {k->amber, k->indigo, k->sage};
+  for (int i = 0; i < 3; i++) { card_t *c = cs[i]; bool v = S.m == M_CLOCK && pv > .01f; lv_color_t cb = night ? k->night_fg : k->fg, c2 = night ? k->night_fg2 : k->fg2, ca = night ? k->night_fg2 : card_acc[i];
     hidden(c->lab, !v); hidden(c->big, !v); hidden(c->t1, !v); hidden(c->t2, !v); if (c->has_icon) hidden(c->ic.root, !v || (c == &pg_r && !S.room.valid));   /* NOCTIS merge: no sensor, no bedroom icon */
     if (v) { txt_opa(c->lab, pv); txt_opa(c->big, pv); txt_opa(c->t1, pv); txt_opa(c->t2, pv); lv_obj_set_style_text_color(c->big, dig, 0); lv_obj_set_style_text_color(c->t1, cb, 0);
-      lv_obj_set_style_text_color(c->t2, i == 0 ? cb : c2, 0); lv_obj_set_style_text_color(c->lab, c2, 0); if (c->has_icon) { nx_icon_color(&c->ic, c2, k->scr); lv_obj_set_style_opa(c->ic.root, (lv_opa_t)(pv * 255), 0); } } }
+      lv_obj_set_style_text_color(c->t2, i == 0 ? cb : c2, 0); lv_obj_set_style_text_color(c->lab, ca, 0); if (c->has_icon) { nx_icon_color(&c->ic, ca, k->scr); lv_obj_set_style_opa(c->ic.root, (lv_opa_t)(pv * 255), 0); } } }
   /* page dots */
   int np = npages();
   float pvd = clampf(pg_vis.v, 0, 1);   /* dots and home bar don't blink on a page change */
-  for (int i = 0; i < 4; i++) { bool v = S.m == M_CLOCK && i < np && pvd > .01f; hidden(pdots[i], !v); if (v) { lv_obj_set_pos(pdots[i], 240 - (np * 16 - 9) / 2 + i * 16, 433); lv_obj_set_style_bg_color(pdots[i], i == S.page ? dotc : k->dot_off, 0); lv_obj_set_style_bg_opa(pdots[i], (lv_opa_t)(pvd * 255), 0); } }
+  lv_color_t active_dot = night ? k->night_fg : k->amber;
+  for (int i = 0; i < 4; i++) { bool v = S.m == M_CLOCK && i < np && pvd > .01f; hidden(pdots[i], !v); if (v) { lv_obj_set_pos(pdots[i], 240 - (np * 16 - 9) / 2 + i * 16, 433); apply_color(pdots[i], i == S.page ? active_dot : k->dot_off); lv_obj_set_style_bg_opa(pdots[i], (lv_opa_t)(pvd * 255), 0); } }
   hidden(homebar, !(S.m == M_CLOCK && pvd > .01f)); lv_obj_set_style_bg_color(homebar, k->fg3, 0); lv_obj_set_style_bg_opa(homebar, (lv_opa_t)(pvd * 255), 0);
   PROF_ADD(7, pe0); pe0 = PROF_NOW();
   /* briefing */
@@ -1413,11 +1438,17 @@ static void render(float dt, uint32_t now) {
   PROF_ADD(8, pe0); pe0 = PROF_NOW();
   /* sheets */
   float sh = clampf(sheet.v, 0, 1.02f); bool cv = sh > .005f || S.m == M_CONTROLS || S.m == M_PICKER; hidden(controls, !cv);
-  if (cv) lv_obj_set_y(controls, (int)((1 - sh) * 480));
+  static int last_ctl_y = -9999;
+  int ctl_y = (int)((1 - sh) * 480);
+  if (cv && ctl_y != last_ctl_y) { lv_obj_set_y(controls, ctl_y); last_ctl_y = ctl_y; }
   hidden(picker, S.m != M_PICKER); hidden(pair_root, S.m != M_PAIR); hidden(wf_root, S.m != M_WIFI);
-  /* island */
-  float ia = clampf(island_a.v, 0, 1.1f); if (ia < .02f && island_a.t == 0) hidden(island, true);
-  else { lv_obj_update_layout(island); int iw = lv_obj_get_width(island); lv_obj_set_pos(island, (W - iw) / 2, S.m == M_CONTROLS ? 1 : 14);   /* NOCTIS merge: above the sheet's first tile, not across its edge */ lv_obj_set_style_transform_scale(island, (int32_t)(130 + 126 * ia), 0); lv_obj_set_style_opa(island, (lv_opa_t)clampf(ia * 255 * 1.6f, 0, 255), 0); lv_obj_move_foreground(island); }
+  /* island: avoid per-frame move_foreground / update_layout / transform_scale which invalidated the whole screen */
+  float ia = clampf(island_a.v, 0, 1.1f);
+  if (ia < .02f && island_a.t == 0) hidden(island, true);
+  else {
+    lv_opa_t io = (lv_opa_t)clampf(ia * 255 * 1.6f, 0, 255);
+    if (lv_obj_get_style_opa(island, 0) != io) lv_obj_set_style_opa(island, io, 0);
+  }
   /* dots (picker) / misc themes */
   PROF_ADD(9, pe0);
   /* touch layer only when not covered */

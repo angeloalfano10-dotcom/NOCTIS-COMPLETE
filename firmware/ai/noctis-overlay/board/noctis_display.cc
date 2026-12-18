@@ -180,28 +180,45 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     return false;
 }
 
-// wait for the next frame boundary (at most ~100 ms, should the panel ever stop)
+// wait for the next frame boundary (at most ~50 ms, should the panel ever stop)
 static void wait_frame() {
     uint32_t f = s_frame_no;
-    for (int i = 0; i < 5 && s_frame_no == f; i++) xSemaphoreTake(s_switched, pdMS_TO_TICKS(20));
+    if (s_frame_no == f) xSemaphoreTake(s_switched, pdMS_TO_TICKS(50));
 }
 
 // LVGL draws through the CPU cache, so new pixels can still sit in it, not yet in PSRAM. Write them out before the
 // scan-out reads the buffer: its cache preload otherwise brought back the old pixels and the screen showed a mix of
-// two frames (ghost eyes). The driver's own draw_bitmap does the same write-back.
+// two frames (ghost eyes). Flush only the dirty row range when known to avoid a 460 KB sync every frame.
+static int s_dirty_y1 = H, s_dirty_y2 = -1;
+
+static void write_back_rows(int i, int y1, int y2) {
+    if (y1 < 0) y1 = 0;
+    if (y2 >= H) y2 = H - 1;
+    if (y1 > y2) return;
+    size_t off = static_cast<size_t>(y1) * W * 2;
+    size_t len = static_cast<size_t>(y2 - y1 + 1) * W * 2;
+    esp_cache_msync(reinterpret_cast<uint8_t*>(s_fb[i]) + off, len, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+}
+
 static void write_back(int i) {
     esp_cache_msync(s_fb[i], W * H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
 }
 
 // show buffer i from the next frame on, and wait until the panel has switched to it
 static void present(int i) {
-    write_back(i);
+    if (s_dirty_y1 <= s_dirty_y2) write_back_rows(i, s_dirty_y1, s_dirty_y2);
+    else write_back(i);
+    s_dirty_y1 = H; s_dirty_y2 = -1;
     s_scan_next = i;
     wait_frame();
     s_front = i;
 }
 
-static void flush_cb(lv_display_t* d, const lv_area_t*, uint8_t* px) {
+static void flush_cb(lv_display_t* d, const lv_area_t* area, uint8_t* px) {
+    if (area) {
+        if (area->y1 < s_dirty_y1) s_dirty_y1 = area->y1;
+        if (area->y2 > s_dirty_y2) s_dirty_y2 = area->y2;
+    }
     // never switch buffers in the middle of a slide (LVGL shouldn't draw then at all, see slide_run)
     if (lv_display_flush_is_last(d) && !s_sl_busy) present(px == reinterpret_cast<uint8_t*>(s_fb[0]) ? 0 : 1);
     lv_display_flush_ready(d);

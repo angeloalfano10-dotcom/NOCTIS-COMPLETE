@@ -4,7 +4,8 @@
 #include "nx_logic.h"
 
 typedef struct {
-  lv_color_t scr, fg, fg2, fg3, acc, acc_ink, tile, night_fg, night_fg2, dot_off, dawn, edge;
+  lv_color_t scr, fg, fg2, fg3, acc, acc_ink, tile, night_fg, night_fg2, dot_off, dawn, dawn_mid, edge;
+  lv_color_t amber, indigo, sage, coral, edge_listen, edge_speak;
   lv_color_t eye[4];   /* day, evening, night, digit */
 } nx_colors;
 

@@ -7,13 +7,21 @@ static nx_colors WHITE, WARM; static bool pal_init;
 static void pal(void) {
   if (pal_init) return; pal_init = true;
   WHITE = (nx_colors){
-    .scr = C(0x000000), .fg = C(0xFFFFFF), .fg2 = C(0x929298), .fg3 = C(0x4B4B4E), .acc = C(0xFFFFFF), .acc_ink = C(0x000000),
-    .tile = C(0x121214), .night_fg = C(0x8E8E93),   /* OLED look: near-black tiles; mid-greys read as backlight bleed on this LCD */ .night_fg2 = C(0x5E5E63), .dot_off = C(0x474747), .dawn = C(0x3D3D3D), .edge = C(0x808080),
-    .eye = {C(0xFFFFFF), C(0xF2F2F4), C(0x8E8E93), C(0xFFFFFF)} };
+    .scr = C(0x000000), .fg = C(0xF5F3EE), .fg2 = C(0xB8B7BC), .fg3 = C(0x5C6070),
+    .acc = C(0xFFB36B), .acc_ink = C(0x141210),
+    .tile = C(0x11131C), .night_fg = C(0x8F887D), .night_fg2 = C(0x6E685F),
+    .dot_off = C(0x303445), .dawn = C(0xFF9D48), .dawn_mid = C(0xFFD2A2), .edge = C(0x6F8CFF),
+    .amber = C(0xFFB36B), .indigo = C(0x6F8CFF), .sage = C(0x6EC4A7), .coral = C(0xFF7E67),
+    .edge_listen = C(0x6F8CFF), .edge_speak = C(0xFFB36B),
+    .eye = {C(0xFFFFFF), C(0xF4F4F6), C(0x8E8E93), C(0xFFFFFF)} };
   WARM = (nx_colors){
-    .scr = C(0x000000), .fg = C(0xFAF8F4), .fg2 = C(0xBEB3A4), .fg3 = C(0x6F665A), .acc = C(0xC89C68), .acc_ink = C(0x171816),
-    .tile = C(0x141412), .night_fg = C(0xA88459), .night_fg2 = C(0x7A664D), .dot_off = C(0x3A3B37), .dawn = C(0x715A3E), .edge = C(0x7F6545),
-    .eye = {C(0xF2EEE7), C(0xEADCC7), C(0xA88459), C(0xFAF8F4)} };
+    .scr = C(0x000000), .fg = C(0xFAF8F4), .fg2 = C(0xC9BFB0), .fg3 = C(0x6F665A),
+    .acc = C(0xFFB36B), .acc_ink = C(0x141210),
+    .tile = C(0x161412), .night_fg = C(0xB89364), .night_fg2 = C(0x7A664D),
+    .dot_off = C(0x3A3530), .dawn = C(0xFF9D48), .dawn_mid = C(0xFFD2A2), .edge = C(0xFFB36B),
+    .amber = C(0xFFB36B), .indigo = C(0x8CA2FF), .sage = C(0x78CBAE), .coral = C(0xFF8A70),
+    .edge_listen = C(0x8CA2FF), .edge_speak = C(0xFFB36B),
+    .eye = {C(0xFFFFFF), C(0xF2EEE7), C(0xA88459), C(0xFFFFFF)} };
 }
 const nx_colors *nx_colors_for(nx_theme_id t) { pal(); return t == NX_THEME_WARM ? &WARM : &WHITE; }
 
