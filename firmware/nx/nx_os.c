@@ -274,6 +274,7 @@ static void build_ui(void) {
   lv_obj_t *bs[2] = {btn_snooze, btn_stop}; const char *bt[2] = {"Snooze", "I’m up"};
   for (int i = 0; i < 2; i++) { lv_obj_remove_style_all(bs[i]); lv_obj_set_size(bs[i], 193, 68); lv_obj_set_pos(bs[i], 40 + i * 207, 0); tile_style(bs[i], 34);
     lv_obj_set_style_bg_color(bs[i], i ? k->amber : k->tile, 0);
+    lv_obj_set_style_bg_color(bs[i], i ? nx_mix(k->amber, k->scr, .25f) : nx_mix(k->tile, k->indigo, .25f), LV_STATE_PRESSED);
     if (!i) { lv_obj_set_style_border_width(bs[i], 1, 0); lv_obj_set_style_border_color(bs[i], k->indigo, 0); lv_obj_set_style_border_opa(bs[i], LV_OPA_50, 0); }
     lv_obj_add_event_cb(bs[i], on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)(100 + i));
     lv_obj_t *l = mklabel(bs[i], NX_W_SEMIBOLD, 19, i ? k->acc_ink : k->fg); lv_obj_set_width(l, 193); lv_obj_set_pos(l, 0, 34 - lv_font_get_line_height(nx_font(NX_W_SEMIBOLD, 19)) / 2); lv_label_set_text(l, bt[i]); }
@@ -784,8 +785,13 @@ static void card_fill(int idx, int kind, char *say, size_t sn) {
   struct tm t; now_tm(&t); char a[48], b[48]; card_t *c = &bc[kind - 1];
   if (kind == 1) {
     fmt_int_deg(a, sizeof a, S.wx.t); set_text(c->big, a); card_lab(c, 0, S.cfg.city);
-    set_text(c->t1, S.over.weather[0] ? S.over.weather : S.wx.cond); snprintf(b, sizeof b, "H:%d°  L:%d°", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo)); set_text(c->t2, b);
-    snprintf(say, sn, "%s. %d degrees now, up to %d.", S.wx.cond[0] ? S.wx.cond : "Weather", (int)lroundf(S.wx.t), (int)lroundf(S.wx.hi));
+    const char *cond = S.over.weather[0] ? S.over.weather : S.wx.cond;
+    const char *tip = "";
+    if (cond[0] && (strstr(cond, "Rain") || strstr(cond, "rain") || strstr(cond, "Drizzle") || strstr(cond, "Storm"))) tip = " Bring an umbrella.";
+    else if (S.wx.t < 14.f) tip = " Cool morning — grab a jacket.";
+    else if (S.wx.t > 25.f) tip = " Warm day ahead.";
+    set_text(c->t1, cond); snprintf(b, sizeof b, "H:%d°  L:%d°", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo)); set_text(c->t2, b);
+    snprintf(say, sn, "%s. %d degrees now, up to %d.%s", cond[0] ? cond : "Weather", (int)lroundf(S.wx.t), (int)lroundf(S.wx.hi), tip);
     nx_icon_set_kind(&c->ic, NX_IC_SUN); nx_icon_color(&c->ic, S.col->amber, S.col->scr);
     lv_obj_set_style_text_color(c->lab, S.col->amber, 0);
   } else if (kind == 2) {
@@ -881,6 +887,7 @@ static void voice_enter(void) {
 }
 static void ask(void) {
   voice_enter();
+  nx_sp_snap(&edge_a, 0.7f);   /* instant periwinkle glow feedback on tap */
   if (S.hal.voice_listen) S.hal.voice_listen(); else nx_os_voice_result("", "Voice isn't set up yet.", "");
 }
 /* live assistant (Xiaozhi): it reports its state and the conversation; the voice screen follows it */
@@ -1270,14 +1277,15 @@ static void on_ctl(lv_event_t *e) {
       int minutes = nx_snooze_minutes(S.hal.snooze_minutes ? S.hal.snooze_minutes() : 9);
       nx_snooze_start(&S.snooze, lv_tick_get(), minutes);
       S.manual_sleep = true; go_sleep();
-      char msg[32]; snprintf(msg, sizeof msg, "Snoozing for %d minutes", minutes);
-      toast(msg, NX_IC_MOON); tick_snd(); break;
+      char msg[32]; snprintf(msg, sizeof msg, "Snoozed · %d min left", minutes);
+      toast(msg, NX_IC_ALARM); tick_snd(); break;
     }
     case 101: {
       bool preview = S.hal.previewing && S.hal.previewing();
       stop_alarm_sound(); S.manual_sleep = false; nx_snooze_clear(&S.snooze);
       if (preview) { go_rest(); break; }
       mark_awake();
+      nx_eyes_run(&E, NX_B_HOP, lv_tick_get());
       tick_snd(); hidden(alarm_actions, true); briefing(); break;
     }
   }
