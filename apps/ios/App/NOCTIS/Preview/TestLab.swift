@@ -17,8 +17,9 @@ final class TestLab {
     var hourShift: Double = 0
 
     var clock: @Sendable (Date) -> Date {
-        let shift = hourShift * 3600
-        return shift == 0 ? { $0 } : { $0.addingTimeInterval(shift) }
+        let shift: TimeInterval = hourShift * 3600
+        let moved: @Sendable (Date) -> Date = { date in date.addingTimeInterval(shift) }
+        return moved
     }
 
     /// The weather the sky should show: the forecast, or the one picked here.
