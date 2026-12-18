@@ -473,16 +473,28 @@ final class NoctisScene {
 
     /// A hop: up and back down on the sill.
     func hop() {
-        guard spin.action(forKey: "hop") == nil, !launched else { return }
-        let up = SCNAction.moveBy(x: 0, y: 1.1, z: 0, duration: 0.17)
-        up.timingMode = .easeOut
-        let down = SCNAction.moveBy(x: 0, y: -1.1, z: 0, duration: 0.2)
-        down.timingMode = .easeIn
-        let squash = SCNAction.sequence([Self.scaleY(from: 1, to: 0.95, duration: 0.06), Self.scaleY(from: 0.95, to: 1, duration: 0.12)])
-        spin.runAction(.sequence([up, down, squash]), forKey: "hop")
+        // Tracks over the resting values, like the landing: a hop can never leave NOCTIS floating.
+        guard !spin.animationKeys.contains("hop.move"), !launched else { return }
+        spin.addAnimation(Self.track("position", duration: 0.37, samples: 24) { t in
+            let s = t * 0.37
+            let y = s < 0.17 ? 1.1 * Self.easeOut(s / 0.17) : 1.1 * (1 - Self.easeIn((s - 0.17) / 0.2))
+            return NSValue(scnVector3: SCNVector3(0, Float(y), 0))
+        }, forKey: "hop.move")
+        spin.addAnimation(Self.track("scale", duration: 0.55, samples: 24) { t in
+            let s = t * 0.55
+            let y: Double
+            switch s {
+            case ..<0.37: y = 1
+            case ..<0.43: y = 1 - 0.05 * ((s - 0.37) / 0.06)
+            default: y = 0.95 + 0.05 * Self.easeOut((s - 0.43) / 0.12)
+            }
+            return NSValue(scnVector3: SCNVector3(1, Float(y), 1))
+        }, forKey: "hop.scale")
         // The footprint fades as NOCTIS leaves the stone and comes back as it lands.
-        let base = contact.opacity
-        contact.runAction(.sequence([.fadeOpacity(to: base * 0.45, duration: 0.17), .fadeOpacity(to: base, duration: 0.2)]))
+        let base = Double(contact.opacity)
+        contact.addAnimation(Self.track("opacity", duration: 0.37, samples: 16) { t in
+            NSNumber(value: base * (1 - 0.55 * sin(t * .pi)))
+        }, forKey: "hop.fade")
     }
 
     /// Squeezes a node to `to` of its height (SceneKit's own scale action is the same on every axis).
@@ -513,29 +525,30 @@ final class NoctisScene {
     @discardableResult
     func poke() -> Temper {
         let now = Date()
-        anger = max(0, anger - now.timeIntervalSince(lastPoke) * 0.16) + 0.17
-        anger = min(anger, 1.35)
+        // Every tap shows: a slow, steady run of taps still gets it red by the fifth or sixth.
+        anger = max(0, anger - now.timeIntervalSince(lastPoke) * 0.07) + 0.2
+        anger = min(anger, 1.3)
         lastPoke = now
         quirkToken += 1
         calm?.cancel()
         let level: Temper
         switch anger {
-        case ..<0.26: level = .giggle
-        case ..<0.5: level = .hey
-        case ..<0.75: level = .annoyed
-        case ..<1.0: level = .angry
+        case ..<0.25: level = .giggle
+        case ..<0.45: level = .hey
+        case ..<0.65: level = .annoyed
+        case ..<0.85: level = .angry
         default: level = .furious
         }
         show(level)
         let work = DispatchWorkItem { [weak self] in self?.coolDown() }
         calm = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (level >= .angry ? 2.6 : 1.8), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
         return level
     }
 
     /// Testing mode: NOCTIS in `level`, moving, then cooling down as after real pokes.
     func testTemper(_ level: Temper) {
-        anger = [0.1, 0.4, 0.6, 0.9, 1.2][level.rawValue]
+        anger = [0.1, 0.35, 0.55, 0.75, 1.1][level.rawValue]
         calm?.cancel()
         show(level)
         let work = DispatchWorkItem { [weak self] in self?.coolDown() }
@@ -548,7 +561,7 @@ final class NoctisScene {
 
     /// Puts NOCTIS in `level` at once, for pictures.
     func showTemper(_ level: Temper) {
-        anger = [0.1, 0.4, 0.6, 0.9, 1.2][level.rawValue]
+        anger = [0.1, 0.35, 0.55, 0.75, 1.1][level.rawValue]
         show(level, still: true)
     }
 
@@ -562,17 +575,17 @@ final class NoctisScene {
         case .hey:
             overrideMood(.surprised)
             if !still { wiggle(amplitude: 0.05, cycles: 3, duration: 0.3) }
-            setTint(0.08, duration: 0.3)
+            setTint(0.16, duration: 0.3)
             setSteam(0)
         case .annoyed:
             overrideMood(.cross(0.3))
             if !still { wiggle(amplitude: 0.06, cycles: 4, duration: 0.32) }
-            setTint(0.32, duration: 0.35)
+            setTint(0.42, duration: 0.35)
             setSteam(0)
         case .angry:
             overrideMood(.cross(0.7))
             if !still { wiggle(amplitude: 0.08, cycles: 6, duration: 0.4) }
-            setTint(0.68, duration: 0.35)
+            setTint(0.74, duration: 0.35)
             setSteam(10)
         case .furious:
             overrideMood(.cross(1))
@@ -618,9 +631,10 @@ final class NoctisScene {
     /// Red in the face: the whole case warms towards red, and glows a little at the top of the scale.
     private func setTint(_ target: Double, duration: TimeInterval) {
         guard let material = Self.printedCase.firstMaterial else { return }
-        let from = tint
+        let from = shownTint
         tint = target
         func apply(_ k: Double) {
+            shownTint = k
             material.multiply.contents = UIColor(red: 1, green: CGFloat(1 - 0.66 * k), blue: CGFloat(1 - 0.7 * k), alpha: 1)
             material.emission.contents = UIColor(red: CGFloat(0.32 * k * k), green: CGFloat(0.03 * k * k), blue: CGFloat(0.02 * k * k), alpha: 1)
         }
@@ -640,6 +654,8 @@ final class NoctisScene {
     }
 
     private var tintTimer: Timer?
+    /// The tint on the case right now, mid-fade included, so a new fade starts from what is on screen.
+    private var shownTint: Double = 0
     private let tinter = SCNNode()
 
     private func buildSteam() {
@@ -733,56 +749,93 @@ final class NoctisScene {
         front.addChildNode(screenArt)
     }
 
-    /// How many views are drawing the shared scene right now: the alarm moment needs one to be seen.
+    /// How many views are drawing the shared scene right now.
     private(set) var viewsShowing = 0
-    func viewAttached(_ on: Bool) {
+    /// The views drawing the scene, to tell whether one is really on screen (a page pushed over it, or another tab,
+    /// takes it out of the window while it stays attached).
+    private let views = NSHashTable<SCNView>.weakObjects()
+
+    func viewAttached(_ on: Bool, view: SCNView? = nil) {
         viewsShowing = max(0, viewsShowing + (on ? 1 : -1))
+        if let view { on ? views.add(view) : views.remove(view) }
         // A safety net: whatever happened while no view was drawing, NOCTIS is back on its sill when it shows again.
-        if on && !launched && spin.action(forKey: "launch") == nil { settleHome() }
+        // Only the resting values are set: a landing that is playing keeps playing over them.
+        if on && !launched { settleHome() }
     }
 
+    /// True when a view on screen is drawing NOCTIS now, so the alarm moment will be seen.
+    var canBeSeen: Bool {
+        views.allObjects.contains { view in
+            view.scene === scene && view.window != nil && !view.isHidden && view.alpha > 0.01 && view.bounds.width > 0
+        }
+    }
+
+    private var alarmToken = 0
+
     /// An alarm was just set: the eyes close, the time appears on NOCTIS's screen, a tick is drawn under it with a buzz,
-    /// NOCTIS hops, and the eyes come back, happy.
+    /// NOCTIS hops, and the eyes come back, happy. Timed on the main queue and faded with transactions, not scene actions,
+    /// so it plays the same every time and can never leave the eyes hidden.
     func showAlarmSet(time: String, suffix: String?, hold: Bool = false) {
         let frames = (0...14).map { NoctisScreenArt.alarmSet(time: time, suffix: suffix, tick: CGFloat($0) / 14) }
         quirkToken += 1
+        alarmToken += 1
+        let token = alarmToken
         screenArt.removeAllActions()
         eyes.removeAllActions()
-        screenArt.geometry?.firstMaterial?.diffuse.contents = frames[0]
+        let art = screenArt.geometry?.firstMaterial
+        art?.diffuse.contents = frames[0]
         if still || hold {
-            screenArt.geometry?.firstMaterial?.diffuse.contents = frames[14]
+            art?.diffuse.contents = frames[14]
             screenArt.opacity = 1
             screenArt.scale = SCNVector3(1, 1, 1)
             eyes.opacity = 0
             return
         }
-        let close = SCNAction.customAction(duration: 0.14) { node, elapsed in
-            node.scale.y = 1 - 0.92 * Float(elapsed / 0.14)
+        func at(_ seconds: Double, _ block: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                guard let self, self.alarmToken == token else { return }
+                block()
+            }
         }
-        eyes.runAction(.sequence([close, .fadeOut(duration: 0.06), .run { $0.scale.y = 1 }]))
+        screenArt.opacity = 0
         screenArt.scale = SCNVector3(0.9, 0.9, 1)
-        let appear = SCNAction.group([.fadeIn(duration: 0.28), .scale(to: 1, duration: 0.32)])
-        appear.timingMode = .easeOut
-        let draw = SCNAction.customAction(duration: 0.42) { node, elapsed in
-            let i = min(14, Int((Double(elapsed) / 0.42 * 14).rounded()))
-            node.geometry?.firstMaterial?.diffuse.contents = frames[i]
-        }
-        let done = SCNAction.run { [weak self] _ in
-            DispatchQueue.main.async {
-                Haptics.success()
-                self?.hop()
-                self?.overrideMood(.happy)
+        Self.animate(0.14, .easeIn) { self.eyes.scale = SCNVector3(1, 0.08, 1) }
+        at(0.14) { Self.animate(0.06) { self.eyes.opacity = 0 } }
+        at(0.22) {
+            self.eyes.scale = SCNVector3(1, 1, 1)
+            Self.animate(0.32, .easeOut) {
+                self.screenArt.opacity = 1
+                self.screenArt.scale = SCNVector3(1, 1, 1)
             }
         }
-        let back = SCNAction.run { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.eyes.runAction(.fadeIn(duration: 0.25))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { self.overrideMood(nil) }
-            }
+        for i in 1...14 { at(0.62 + 0.03 * Double(i)) { art?.diffuse.contents = frames[i] } }
+        at(1.08) {
+            Haptics.success()
+            self.hop()
+            self.overrideMood(.happy)
         }
-        screenArt.runAction(.sequence([.wait(duration: 0.2), appear, .wait(duration: 0.12), draw, done, .wait(duration: 2.0),
-                                       .fadeOut(duration: 0.3), back]))
+        at(3.1) { Self.animate(0.3) { self.screenArt.opacity = 0 } }
+        at(3.4) { Self.animate(0.25) { self.eyes.opacity = 1 } }
+        at(4.7) { self.overrideMood(nil) }
+    }
+
+    /// The face back as it should be: no alarm on the screen, eyes open.
+    private func clearScreen() {
+        alarmToken += 1
+        screenArt.removeAllActions()
+        eyes.removeAllActions()
+        screenArt.opacity = 0
+        eyes.opacity = 1
+        eyes.scale = SCNVector3(1, 1, 1)
+    }
+
+    private static func animate(_ duration: TimeInterval, _ timing: CAMediaTimingFunctionName = .easeInEaseOut,
+                                _ changes: () -> Void) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = duration
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: timing)
+        changes()
+        SCNTransaction.commit()
     }
 
     // MARK: - Dressing up
@@ -810,74 +863,121 @@ final class NoctisScene {
 
     /// Start sleep: the sill sinks away under NOCTIS and it rises off it, hovering, ready to go up. It stays in the picture:
     /// the night screen fades in over it with NOCTIS in the very same spot and carries the trip on into space.
+    ///
+    /// Moves are Core Animation tracks over the final values, never scene actions: the nodes hold where they end up at
+    /// once, and the tracks only play over them. A view that stops drawing halfway can't leave NOCTIS anywhere odd.
     func liftOff() {
         guard !launched else { return }
         launched = true
+        landToken += 1
         quirkToken += 1
         calm?.cancel()
         anger = 0
         setSteam(0)
         setTint(0, duration: 0.25)
+        clearScreen()
         overrideMood(.happy)
-        spin.removeAction(forKey: "hop")
+        spin.removeAllActions()
+        spin.removeAllAnimations()
         body.removeAction(forKey: "wiggle")
-        // A little crouch with a shiver, as if winding up.
-        let crouch = Self.scaleY(from: 1, to: 0.9, duration: 0.2)
-        let shiver = SCNAction.customAction(duration: 0.24) { node, elapsed in
-            node.position.x = Float(0.07 * sin(Double(elapsed) * 90))
-        }
-        let spring = Self.scaleY(from: 0.9, to: 1.03, duration: 0.18)
-        let rise = SCNAction.move(to: SCNVector3(0, Self.liftHeight, 0), duration: 0.55)
-        rise.timingMode = .easeOut
-        spin.runAction(.sequence([.group([crouch, shiver]), .run { $0.position.x = 0 }, .group([spring, rise]),
-                                  Self.scaleY(from: 1.03, to: 1, duration: 0.15)]), forKey: "launch")
-        // The ledge drops away below.
-        let drop = SCNAction.move(to: SCNVector3(0, -34, 0), duration: 0.6)
-        drop.timingMode = .easeIn
+        body.eulerAngles.z = 0
         ledge.removeAllActions()
-        ledge.runAction(.sequence([.wait(duration: 0.22), .group([drop, .sequence([.wait(duration: 0.25), .fadeOut(duration: 0.35)])])]))
+        ledge.removeAllAnimations()
+        let lift = Double(Self.liftHeight)
+        // A little crouch with a shiver, as if winding up, then a spring up off the stone.
+        spin.position = SCNVector3(0, Self.liftHeight, 0)
+        spin.scale = SCNVector3(1, 1, 1)
+        spin.addAnimation(Self.track("position", duration: 0.79) { t in
+            let s = t * 0.79
+            let x = s < 0.24 ? 0.07 * sin(s * 90) : 0
+            let y = s < 0.24 ? 0 : lift * Self.easeOut((s - 0.24) / 0.55)
+            return NSValue(scnVector3: SCNVector3(Float(x), Float(y), 0))
+        }, forKey: "launch.move")
+        spin.addAnimation(Self.track("scale", duration: 0.94) { t in
+            let s = t * 0.94
+            let y: Double
+            switch s {
+            case ..<0.2: y = 1 - 0.1 * (s / 0.2)
+            case ..<0.24: y = 0.9
+            case ..<0.42: y = 0.9 + 0.13 * Self.easeOut((s - 0.24) / 0.18)
+            case ..<0.79: y = 1.03
+            default: y = 1.03 - 0.03 * Self.easeOut((s - 0.79) / 0.15)
+            }
+            return NSValue(scnVector3: SCNVector3(1, Float(y), 1))
+        }, forKey: "launch.scale")
+        // The ledge drops away below.
+        ledge.position = SCNVector3(0, -34, 0)
+        ledge.opacity = 0
+        ledge.addAnimation(Self.track("position", duration: 0.82) { t in
+            let s = t * 0.82
+            let y = s < 0.22 ? 0 : -34 * Self.easeIn((s - 0.22) / 0.6)
+            return NSValue(scnVector3: SCNVector3(0, Float(y), 0))
+        }, forKey: "launch.move")
+        ledge.addAnimation(Self.track("opacity", duration: 0.82) { t in
+            let s = t * 0.82
+            return NSNumber(value: s < 0.47 ? 1 : max(0, 1 - (s - 0.47) / 0.35))
+        }, forKey: "launch.fade")
     }
 
     /// How far NOCTIS hovers above where the sill was when the night screen takes over.
     static let liftHeight: Float = 1.2
 
-    /// Back home after the night: the sill comes back up and NOCTIS drops onto it with a bump. With no view drawing the
-    /// scene it simply puts everything back, so NOCTIS can never be left up in the air. `animated` true plays the drop
-    /// even before a view shows the scene (the morning page that is about to): it starts when the drawing does.
+    private var landToken = 0
+
+    /// Back home after the night: the sill comes back up and NOCTIS drops onto it with a bump. NOCTIS is home the moment
+    /// this is called; `animated` plays the drop over that (by default only when a view is drawing the scene).
     func land(animated: Bool? = nil) {
         guard launched else { return }
         launched = false
-        spin.removeAction(forKey: "launch")
+        landToken += 1
+        let token = landToken
+        spin.removeAllActions()
+        spin.removeAllAnimations()
         ledge.removeAllActions()
-        spin.scale = SCNVector3(1, 1, 1)
+        ledge.removeAllAnimations()
+        contact.removeAllActions()
+        contact.removeAllAnimations()
+        clearScreen()
+        settleHome()
         let footprint = lastLook.map { CGFloat(0.18 + 0.22 * min($0.stage.spread / 14, 1)) } ?? 0.3
+        contact.opacity = footprint
         guard animated ?? (viewsShowing > 0) else {
-            settleHome()
-            contact.opacity = footprint
             overrideMood(nil)
             return
         }
-        ledge.position = SCNVector3(0, -34, 0)
-        ledge.opacity = 0
-        let up = SCNAction.move(to: SCNVector3(0, 0, 0), duration: 0.6)
-        up.timingMode = .easeOut
-        ledge.runAction(.group([up, .fadeIn(duration: 0.35)]))
-        spin.position = SCNVector3(0, 34, 0)
-        let down = SCNAction.move(to: SCNVector3(0, 0, 0), duration: 0.55)
-        down.timingMode = .easeIn
-        let squash = SCNAction.sequence([Self.scaleY(from: 1, to: 0.88, duration: 0.08), Self.scaleY(from: 0.88, to: 1.03, duration: 0.14),
-                                         Self.scaleY(from: 1.03, to: 1, duration: 0.12)])
-        overrideMood(.surprised)
-        spin.runAction(.sequence([.wait(duration: 0.45), down, .run { [weak self] _ in
-            DispatchQueue.main.async {
-                Haptics.land()
-                self?.overrideMood(.happy)
+        ledge.addAnimation(Self.track("position", duration: 0.6) { t in
+            NSValue(scnVector3: SCNVector3(0, Float(-34 * (1 - Self.easeOut(t))), 0))
+        }, forKey: "land.move")
+        ledge.addAnimation(Self.track("opacity", duration: 0.35) { t in NSNumber(value: t) }, forKey: "land.fade")
+        spin.addAnimation(Self.track("position", duration: 1.0) { t in
+            let y = t < 0.45 ? 34 : 34 * (1 - Self.easeIn((t - 0.45) / 0.55))
+            return NSValue(scnVector3: SCNVector3(0, Float(y), 0))
+        }, forKey: "land.move")
+        spin.addAnimation(Self.track("scale", duration: 1.34) { t in
+            let s = t * 1.34
+            let y: Double
+            switch s {
+            case ..<1.0: y = 1
+            case ..<1.08: y = 1 - 0.12 * ((s - 1.0) / 0.08)
+            case ..<1.22: y = 0.88 + 0.15 * Self.easeOut((s - 1.08) / 0.14)
+            default: y = 1.03 - 0.03 * Self.easeOut((s - 1.22) / 0.12)
             }
-        }, squash, .wait(duration: 1.2), .run { [weak self] _ in
-            DispatchQueue.main.async { self?.overrideMood(nil) }
-        }]), forKey: "launch")
-        contact.opacity = 0
-        contact.runAction(.sequence([.wait(duration: 1.0), .fadeOpacity(to: footprint, duration: 0.2)]))
+            return NSValue(scnVector3: SCNVector3(1, Float(y), 1))
+        }, forKey: "land.scale")
+        contact.addAnimation(Self.track("opacity", duration: 1.2) { t in
+            let s = t * 1.2
+            return NSNumber(value: s < 1.0 ? 0 : Double(footprint) * (s - 1.0) / 0.2)
+        }, forKey: "land.fade")
+        overrideMood(.surprised)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, self.landToken == token else { return }
+            Haptics.land()
+            self.overrideMood(.happy)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+            guard let self, self.landToken == token else { return }
+            self.overrideMood(nil)
+        }
     }
 
     /// NOCTIS on its sill, as it should be when nothing is moving it.
@@ -887,6 +987,18 @@ final class NoctisScene {
         ledge.position = SCNVector3(0, 0, 0)
         ledge.opacity = 1
     }
+
+    /// A keyframe track sampled from `value(t)`, t from 0 to 1, played over whatever the node holds.
+    private static func track(_ keyPath: String, duration: TimeInterval, samples: Int = 48,
+                              _ value: (Double) -> Any) -> CAKeyframeAnimation {
+        let a = CAKeyframeAnimation(keyPath: keyPath)
+        a.values = (0...samples).map { value(Double($0) / Double(samples)) }
+        a.duration = duration
+        a.calculationMode = .linear
+        return a
+    }
+    private static func easeIn(_ t: Double) -> Double { let c = min(max(t, 0), 1); return c * c }
+    private static func easeOut(_ t: Double) -> Double { let c = min(max(t, 0), 1); return 1 - (1 - c) * (1 - c) }
 
     /// The sill, its lip, the footprint and whatever stands beside NOCTIS: they drop away together at Start sleep.
     let ledge = SCNNode()
@@ -1235,13 +1347,13 @@ struct NoctisStageView: UIViewRepresentable {
             if view.scene !== stage.scene {
                 view.scene = stage.scene
                 view.pointOfView = stage.camera
-                stage.viewAttached(true)
+                stage.viewAttached(true, view: view)
             }
             stage.dress(for: Self.season)
             view.isPlaying = !Self.still && !reduceMotion
         } else {
             view.isPlaying = false
-            if view.scene === stage.scene { view.scene = nil; stage.viewAttached(false) }
+            if view.scene === stage.scene { view.scene = nil; stage.viewAttached(false, view: view) }
             return
         }
         if let framing { stage.frame(framing, animated: false) }
@@ -1263,7 +1375,7 @@ struct NoctisStageView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: SCNView, coordinator: ()) {
         view.isPlaying = false
-        if view.scene === NoctisScene.shared.scene { NoctisScene.shared.viewAttached(false) }
+        if view.scene === NoctisScene.shared.scene { NoctisScene.shared.viewAttached(false, view: view) }
         view.scene = nil
     }
 

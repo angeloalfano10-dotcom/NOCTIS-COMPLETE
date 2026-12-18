@@ -19,7 +19,7 @@ final class AlarmCelebration {
         Task {
             try? await Task.sleep(for: .milliseconds(420))
             let parts = Self.parts(alarm)
-            if NoctisScene.shared.viewsShowing > 0 {
+            if NoctisScene.shared.canBeSeen {
                 NoctisScene.shared.showAlarmSet(time: parts.time, suffix: parts.suffix)
                 UIAccessibility.post(notification: .announcement, argument: "Alarm set for \(parts.time) \(parts.suffix ?? "")")
             } else {

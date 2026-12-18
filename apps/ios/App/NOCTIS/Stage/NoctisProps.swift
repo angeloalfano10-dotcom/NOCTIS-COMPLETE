@@ -235,7 +235,8 @@ enum NoctisProps {
     /// it (it stays put).
     static func build(_ season: NoctisSeason) -> (worn: SCNNode?, beside: SCNNode?) {
         switch season {
-        case .christmas: return (santaHat(), christmasDecor())
+        // No hat (Angelo, 18 Dec): Christmas is the presents and the fairy lights round NOCTIS.
+        case .christmas: return (nil, christmasDecor())
         case .newYear: return (partyHat(), nil)
         case .valentine: return (nil, heart())
         case .easter: return (nil, eggs())
