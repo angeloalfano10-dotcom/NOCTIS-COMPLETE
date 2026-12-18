@@ -5,6 +5,7 @@ import XCTest
 private final class FakeListener: SleepListening {
     var access: MicrophoneAccess = .allowed
     var grants = true
+    var duringRequest: (() -> Void)?
     var fails = false
     var level: (@MainActor (Double) -> Void)?
     var sound: (@MainActor (SleepSound) -> Void)?
@@ -12,6 +13,7 @@ private final class FakeListener: SleepListening {
     var stops = 0
 
     func requestAccess() async -> Bool {
+        duringRequest?()
         access = grants ? .allowed : .refused
         return grants
     }
@@ -75,6 +77,21 @@ final class SleepSessionTests: XCTestCase {
         let session = SleepSession(book: SleepBook(store: store), listener: listener, noctis: device,
                                    now: { clock.now }, calendar: utc)
         return (session, listener, device, clock)
+    }
+
+    @MainActor
+    func testResetWhileAwaitingAccessCannotRestartTracking() async {
+        let (session, listener, _, _) = make(alarms: [], at: date(1, 22))
+        listener.access = .notAsked
+        listener.duringRequest = { [weak session] in session?.eraseAll() }
+        await session.start()
+        XCTAssertEqual(session.state, .idle)
+        XCTAssertNil(session.started)
+        XCTAssertEqual(listener.starts, 0)
+        XCTAssertFalse(session.syncing)
+        await session.start()
+        XCTAssertTrue(session.isTracking)
+        XCTAssertEqual(listener.starts, 1)
     }
 
     /// Feeds ten readings a second for a number of seconds: a quiet room, with a rustle every ten seconds when `stirring`.

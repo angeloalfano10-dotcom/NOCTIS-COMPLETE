@@ -76,6 +76,7 @@ public final class SleepSession {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private var builder = EpochBuilder()
+    @ObservationIgnored private var sessionGeneration = UUID()
     @ObservationIgnored private var nightID = UUID()
     @ObservationIgnored private var slicesSaved = 0
     /// The alarm moment NOCTIS has been told about (or is being told about), so it is told once.
@@ -132,14 +133,16 @@ public final class SleepSession {
     /// Production uses only the board. The injectable listener is for samples and tests.
     public func start() async {
         guard state == .idle else { return }
+        let generation = sessionGeneration
         problem = nil
         guard let listener else {
             guard let device = noctis as? AppModel, !syncing else { return }
             syncing = true
             syncError = nil
-            defer { syncing = false }
+            defer { if sessionGeneration == generation { syncing = false } }
             do {
                 let reply = try await device.nightCommand("start")
+                guard sessionGeneration == generation, state == .idle else { return }
                 guard let stamp = reply["start"].int, stamp > 0 else { throw BridgeError.unreadable }
                 let begin = Date(timeIntervalSince1970: Double(stamp))
                 nightID = UUID()
@@ -148,6 +151,7 @@ public final class SleepSession {
                 book.keepInProgress(SleepNight(id: nightID, start: begin, end: begin, epochs: []))
                 state = .tracking
             } catch {
+                guard sessionGeneration == generation else { return }
                 syncError = "Start wasn’t confirmed. Check NOCTIS and try again to resume."
             }
             return
@@ -157,7 +161,9 @@ public final class SleepSession {
             problem = .microphoneOff
             return
         case .notAsked:
-            guard await listener.requestAccess() else {
+            let granted = await listener.requestAccess()
+            guard generation == sessionGeneration, state == .idle else { return }
+            guard granted else {
                 problem = .microphoneOff
                 return
             }
@@ -244,11 +250,16 @@ public final class SleepSession {
             }
             syncing = true
             syncError = nil
+            let generation = sessionGeneration
             Task {
-                defer { syncing = false }
+                guard generation == sessionGeneration, device.link?.channel == channel else {
+                    if generation == sessionGeneration { syncing = false }
+                    return
+                }
+                defer { if sessionGeneration == generation { syncing = false } }
                 do {
                     let reply = try await device.nightCommand("finish", start: started)
-                    guard self.started == started, state == .tracking else { return }
+                    guard generation == sessionGeneration, self.started == started, state == .tracking else { return }
                     guard device.link?.channel == channel else { throw BridgeError.notLinked }
                     let night = try Self.decodeNight(reply, id: nightID, start: started)
                     UserDefaults.standard.set(started.timeIntervalSince1970,
@@ -261,7 +272,7 @@ public final class SleepSession {
                     self.started = nil
                     state = .morning
                 } catch {
-                    guard self.started == started, state == .tracking else { return }
+                    guard generation == sessionGeneration, self.started == started, state == .tracking else { return }
                     syncError = "No report yet. Check the clock and connection, then retry."
                 }
             }
@@ -300,6 +311,11 @@ public final class SleepSession {
 
     /// Forgets every night and stops listening (account deletion, or the owner asked).
     public func eraseAll() {
+        sessionGeneration = UUID()
+        syncing = false
+        syncError = nil
+        problem = nil
+        lightWake = nil
         listener?.stop()
         state = .idle
         started = nil
@@ -317,6 +333,7 @@ public final class SleepSession {
         if state == .idle {
             guard UserDefaults.standard.double(forKey: receipt) != begin.timeIntervalSince1970,
                   !book.nights.contains(where: { $0.start == begin }) else { return }
+            syncError = nil
             nightID = UUID()
             started = begin
             state = .tracking
