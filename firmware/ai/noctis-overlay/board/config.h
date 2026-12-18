@@ -69,6 +69,8 @@
 #define HUB_MOTOR_EXP_ADDR  0x41          /* PCA9536 on hub v10 */
 #define HUB_MOTOR_GPIO      GPIO_NUM_19   /* hub v9 only */
 #define RTC_I2C_ADDR        0x51          /* PCF85063 on the Waveshare board */
-#define NOCTIS_TZ           "EET-2EEST,M3.5.0/3,M10.5.0/4"   /* Cyprus */
+#ifndef NOCTIS_TZ
+#define NOCTIS_TZ           "EET-2EEST,M3.5.0/3,M10.5.0/4"   /* default: Cyprus; override with -DNOCTIS_TZ=... */
+#endif
 
 #endif // _NOCTIS_BOARD_CONFIG_H_

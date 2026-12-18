@@ -6,6 +6,8 @@ import { randomHex } from "./crypto.js";
 export const TOPIC_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const KEEP_MS = 12 * 3600 * 1000;
 const PER_TOPIC = 40;
+const MAX_TOPICS = 500;
+const MAX_SUBS_PER_TOPIC = 16;
 const MAX_BODY = 4096;
 const MESSAGE_ID = /^[a-f0-9]{12}$/;  // randomHex(6), sometimes all digits
 const BOARD_POLL_BYTES = 5000;        // night_transport.inc discards larger responses
@@ -25,7 +27,10 @@ export class Relay {
     const ms = Date.now();
     const msg = { id: randomHex(6), time: boardWall ?? Math.floor(ms / 1000), event: "message", topic, message: String(message) };
     let list = this.topics.get(topic);
-    if (!list) this.topics.set(topic, (list = []));
+    if (!list) {
+      if (this.topics.size >= MAX_TOPICS) this.evictIdle();
+      this.topics.set(topic, (list = []));
+    }
     if (keep) for (const m of list) m.keep = false;      // only the newest kept message outlives the 12 hours
     list.push({ ...msg, ms, keep });
     if (list.length > PER_TOPIC) list.splice(0, list.length - PER_TOPIC);
@@ -61,9 +66,21 @@ export class Relay {
     }
   }
 
+  evictIdle() {
+    for (const [t, list] of this.topics) {
+      if ((this.subs.get(t) || new Set()).size) continue;
+      if (list.some((m) => m.keep)) continue;
+      this.topics.delete(t);
+      if (this.topics.size < MAX_TOPICS) return;
+    }
+    const oldest = this.topics.keys().next().value;
+    if (oldest !== undefined) this.topics.delete(oldest);
+  }
+
   subscribe(topic, fn) {
     let s = this.subs.get(topic);
     if (!s) this.subs.set(topic, (s = new Set()));
+    if (s.size >= MAX_SUBS_PER_TOPIC) return null;
     s.add(fn);
     return () => { s.delete(fn); if (!s.size) this.subs.delete(topic); };
   }
@@ -74,8 +91,10 @@ export class Relay {
     const [topic, kind] = path.split("/");
     if (!topic || !TOPIC_RE.test(topic)) return null;
     if ((request.method === "POST" || request.method === "PUT") && !kind) {
+      const lenHeader = Number(request.headers.get("content-length") || 0);
+      if (lenHeader > MAX_BODY) return json({ error: "message too large" }, 413);
       const body = await request.text();
-      if (body.length > MAX_BODY) return json({ error: "message too large" }, 413);
+      if (enc.encode(body).byteLength > MAX_BODY) return json({ error: "message too large" }, 413);
       return json(this.publish(topic, body));
     }
     if (request.method !== "GET" || (kind !== "json" && kind !== undefined)) return null;
@@ -99,6 +118,7 @@ export class Relay {
         };
         const cancel = () => finish([]);
         const off = this.subscribe(topic, (m) => finish([strip(m)]));
+        if (!off) return resolve(json({ error: "too many listeners" }, 429));
         const timer = setTimeout(cancel, wait * 1000);
         if (signal?.aborted) cancel();
         else signal?.addEventListener("abort", cancel, { once: true });
@@ -111,6 +131,10 @@ export class Relay {
     let closed = false;
     const write = (obj) => { if (!closed) w.write(enc.encode(JSON.stringify(obj) + "\n")).catch(close); };
     const unsub = this.subscribe(topic, (m) => write(m));
+    if (!unsub) {
+      w.close().catch(() => {});
+      return json({ error: "too many listeners" }, 429);
+    }
     const ka = setInterval(() => write({ id: randomHex(6), time: Math.floor(Date.now() / 1000), event: "keepalive", topic }), KEEPALIVE_MS);
     const end = setTimeout(close, STREAM_MS);
     function close() {

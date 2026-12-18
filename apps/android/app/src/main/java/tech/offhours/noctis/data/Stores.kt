@@ -68,7 +68,10 @@ class KeystoreSecretStore(context: Context) : SecretStore {
         val raw = Base64.decode(prefs.getString("link", null) ?: return null, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
         Link.from(JSONObject(String(c.doFinal(raw, 12, raw.size - 12))))
-    } catch (e: Exception) { null }
+    } catch (e: Exception) {
+        android.util.Log.w("NoctisStore", "Could not decrypt stored link; clearing corrupt entry", e)
+        null
+    }
 
     override fun saveLink(link: Link) {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }

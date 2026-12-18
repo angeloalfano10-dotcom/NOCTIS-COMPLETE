@@ -105,7 +105,7 @@ static IRAM_ATTR const uint16_t* chunk_src(int sl, int y, int p) {
     const uint16_t* n = s_sl_new;
     int show = H * p / 1000;
     switch (sl) {
-        case SL_NONE: return s_fb[s_scan_next] + y * W;
+        case SL_NONE: return s_fb[s_scan] + y * W;
         case SL_PUSH_L: case SL_PUSH_R: return (p < 500 ? o : n) + y * W;
         case SL_LIFT: return y < H - show ? o + (y + show) * W : n + y * W;
         case SL_DROP: return y < show ? n + y * W : o + (y - show) * W;
@@ -119,7 +119,10 @@ static IRAM_ATTR void preload_next(int sl, int pos_px, int len) {
     int next = pos_px + len / 2;
     int y1 = next >= W * H ? 0 : next / W;
     const uint16_t* src = chunk_src(sl, y1, s_sl_p);
-    const uint16_t* end = (src >= s_fb[0] && src < s_fb[0] + W * H) ? s_fb[0] + W * H : s_fb[1] + W * H;
+    const bool in0 = src >= s_fb[0] && src < s_fb[0] + W * H;
+    const bool in1 = src >= s_fb[1] && src < s_fb[1] + W * H;
+    if (!in0 && !in1) return;
+    const uint16_t* end = in0 ? s_fb[0] + W * H : s_fb[1] + W * H;
     int n = static_cast<int>(end - src) < len / 2 ? static_cast<int>(end - src) : len / 2;
     if (n > 0) cache_ll_preload(1, CACHE_TYPE_DATA, CACHE_LL_ID_ALL, reinterpret_cast<uint32_t>(src), n * 2,
                                 CACHE_PRELOAD_ORDER_ASCENDING);
@@ -138,6 +141,8 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
         int p = s_sl_p, y = pos_px / W, rows = len / (W * 2);
         if (sl == SL_PUSH_L || sl == SL_PUSH_R) {
             int off = (W * p / 1000) & ~1;              // even, so every copy stays 4-byte aligned
+            if (off < 0) off = 0;
+            if (off > W) off = W;
             for (int r = 0; r < rows; r++, y++, d += W) {
                 const uint16_t* orow = o + y * W;
                 const uint16_t* nrow = n + y * W;
@@ -151,6 +156,8 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
             }
         } else {
             int show = H * p / 1000;
+            if (show < 0) show = 0;
+            if (show > H) show = H;
             for (int r = 0; r < rows; r++, y++, d += W) {
                 const uint16_t* src;
                 if (sl == SL_LIFT) src = y < H - show ? o + (y + show) * W : n + y * W;            // old page lifts away

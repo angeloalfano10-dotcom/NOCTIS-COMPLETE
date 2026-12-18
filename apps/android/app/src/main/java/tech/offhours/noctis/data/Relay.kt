@@ -89,7 +89,7 @@ class NtfyRelay(
         while (true) {
             ensureActive()
             val call = client.newCall(Request.Builder().url(url(topic, "/json?since=$from")).header("X-Firebase", "no").build())
-            val registration = coroutineContext[Job]!!.invokeOnCompletion { call.cancel() }
+            val registration = coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
             try {
                 call.execute().use { r ->
                     if (r.code == 429) throw BridgeError.RateLimited

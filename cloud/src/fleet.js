@@ -1,4 +1,4 @@
-import { hex, randomHex, seal, unhex, unseal } from "./crypto.js";
+import { hex, randomHex, safeEqual, seal, unhex, unseal } from "./crypto.js";
 import { wallSeconds } from "./time.js";
 import { consolePage } from "./release-page.js";
 
@@ -55,8 +55,17 @@ export async function releaseRoute(bridge, request, url) {
   }
   const check=path.startsWith("/fleet/check/");
   const token=String(bridge.env.RELEASE_TOKEN || "").trim();
-  if (!check && (!token || request.headers.get("authorization")!=="Bearer "+token || url.protocol!=="https:" && !["localhost","127.0.0.1"].includes(url.hostname)))
-    return response({error:"Sign in with the release token."},401);
+  if (!check) {
+    const now=Date.now();
+    bridge.releaseFails=(bridge.releaseFails || []).filter(t=>t>now-60000);
+    if (bridge.releaseFails.length>=10) return response({error:"Too many wrong tokens. Wait a minute."},429);
+    const given=(request.headers.get("authorization") || "").replace(/^Bearer /,"");
+    const secure=url.protocol==="https:" || ["localhost","127.0.0.1"].includes(url.hostname);
+    if (!token || !secure || !(await safeEqual(given,token))) {
+      bridge.releaseFails.push(now);
+      return response({error:"Sign in with the release token."},401);
+    }
+  }
   const roster=members(bridge);
   const record=async d=> (await store.get("unit:"+d.topic)) || {state:"unseen"};
   const save=(d,row)=>store.put("unit:"+d.topic,row);
@@ -94,7 +103,7 @@ export async function releaseRoute(bridge, request, url) {
       const grant=randomHex(24);
       row.ticket=grant;
       await store.put("ticket:"+grant,{hash:latest.hash,size:latest.size,until:Date.now()+180000});
-      const base=bridge.env.FLEET_BASE || "http://noctis-bridge.noctis-bridge.workers.dev";
+      const base=bridge.env.FLEET_BASE || "https://noctis-bridge.noctis-bridge.workers.dev";
       Object.assign(reply,{hash:latest.hash,size:latest.size,url:base+"/fleet/image/"+grant,seq:Date.now()*1000});
       row.state="downloading"; row.began=Date.now(); row.percent=0;
     }

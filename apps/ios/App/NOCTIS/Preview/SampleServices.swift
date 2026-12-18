@@ -239,7 +239,7 @@ final class SampleBridge: BridgeAPI, FirmwareControl, @unchecked Sendable {
             alarms: alarms,
             capabilities: capabilities,
             firmware: Firmware(version: "1.0.0", phase: .available, checked: now.addingTimeInterval(-3600), latest: "1.1.0",
-                               notes: "Smoother sunrise and a calmer Wi-Fi list.", blockedBecause: "an alarm is coming up.", canQueue: true)
+                               notes: "Smoother wake-up and a calmer Wi-Fi list.", blockedBecause: "an alarm is coming up.", canQueue: true)
         )
         remote.revision = 4
         remote.bedside = bedside

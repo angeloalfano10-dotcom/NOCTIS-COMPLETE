@@ -101,7 +101,7 @@ static void alarm_tick(lv_timer_t *t) {
     hal_wake_sound(ringing_tone, (uint8_t)v);
     last_phrase = el;
   }
-  if (!demo && wake.buzz && el > 30000 && (el / 4000) % 2 == 0) hal_vibrate(400);
+  if (!demo && wake.buzz && el > 30000 && (el / 4000) % 2 == 0) hal_vibrate(700);
 }
 
 static void alarm_sound(bool on, bool ramp) {
@@ -963,7 +963,7 @@ static bool boot_complete(void) {
 void noctis_start(void) {
   nx_settings s;
   if (!hal_settings_load("wake_v1", &wake, sizeof wake) || wake.sound >= NOCTIS_TONE_COUNT || wake.rise >= 3 || wake.snooze >= 3)
-    wake = (wake_options){0, 1, 1, 0};
+    wake = (wake_options){0, 1, 1, 1};
   if (!hal_settings_load("wake_level", &alarm_level, 1) || alarm_level < 60 || alarm_level > 100)
     alarm_level = 0;  /* preserve the previous behaviour until Wake-up is saved */
   if (!hal_settings_load("night_mode", &night_mode, 1) || night_mode > 2) night_mode = 0;

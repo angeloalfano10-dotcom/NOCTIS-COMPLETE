@@ -132,7 +132,7 @@ They match `App/NOCTIS/Resources/PrivacyInfo.xcprivacy`. Answer "No" to tracking
 > in a voice you choose.
 >
 > This app sets it up: choose how it talks to you, set its alarms, connect Google Calendar and Gmail, and decide who it may
-> write to for you. At bedtime, start sleep tracking: NOCTIS measures room activity to help estimate light, deep and dream
+> write to for you. At bedtime, start sleep tracking: NOCTIS listens for room sound levels (never recording audio) to show quiet and active periods overnight (not sleep stages or medical data).
 > sleep, and NOCTIS can wake you at a light moment before your alarm.
 >
 > Requires a NOCTIS device. No NOCTIS yet? Tap "Look around with sample data" to see how the app works.

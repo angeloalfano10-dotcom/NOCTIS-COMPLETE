@@ -41,7 +41,7 @@ export function preorderEmail(order) {
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="560" style="width:100%;max-width:560px">
 <tr><td bgcolor="#171916" style="padding:36px 40px;border-radius:16px 16px 0 0">
 <p style="margin:0 0 20px;font-size:11px;font-weight:bold;letter-spacing:2px;color:#d7b989">PREORDER SAVED</p>
-<h1 style="margin:0;font-size:40px;line-height:1.08;font-weight:normal;color:#f4f0e7">Your NOCTIS<br>is on its way<span style="color:#d7b989">.</span></h1>
+<h1 style="margin:0;font-size:40px;line-height:1.08;font-weight:normal;color:#f4f0e7">Your NOCTIS<br>is reserved<span style="color:#d7b989">.</span></h1>
 <p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#bdc0b5">Nothing has been charged.</p></td></tr>
 <tr><td bgcolor="#ffffff" style="padding:30px 40px">
 <p style="margin:0 0 20px;font-size:16px;line-height:1.7;color:#34362f">Thanks for preordering NOCTIS. We'll email you to confirm your order, delivery or pickup, and how to pay. You only pay once you say yes.</p>

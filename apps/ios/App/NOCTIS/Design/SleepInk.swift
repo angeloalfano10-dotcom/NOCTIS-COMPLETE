@@ -55,7 +55,7 @@ extension SleepStage {
 
     var longName: String {
         switch self {
-        case .rem: return "Dream sleep (REM)"
+        case .rem: return "Active rest"
         default: return title
         }
     }

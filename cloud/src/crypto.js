@@ -98,3 +98,13 @@ export async function pairKey(peerSpkiB64, nonce, privatePkcs8 = null) {
 export function randomHex(n) {
   return hex(crypto.getRandomValues(new Uint8Array(n)));
 }
+
+// Constant-time string comparison via SHA-256 digests (safe for bearer tokens).
+export async function safeEqual(a, b) {
+  const ha = await crypto.subtle.digest("SHA-256", enc.encode(String(a)));
+  const hb = await crypto.subtle.digest("SHA-256", enc.encode(String(b)));
+  const ua = new Uint8Array(ha), ub = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < ua.length; i++) diff |= ua[i] ^ ub[i];
+  return diff === 0;
+}

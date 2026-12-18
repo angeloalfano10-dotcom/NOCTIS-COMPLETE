@@ -17,11 +17,14 @@ import { toolList, VOICES, STYLE_GUIDE, LENGTH_GUIDE, SETTINGS_DEFAULT, cleanSet
 
 const MAX_RESULT = 3000;
 const CODE_MINUTES = 10;
+const SEEN_KEEP_MS = 7 * 86400000;
+const APP_REPLY_MAX_BYTES = 2600;
 const FEED_SALT = "noctis-calendar-feed-v1";
 const XIAOZHI_API = "https://xiaozhi.me/api";
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const BOARD_FRESH_MS = 15000, BOARD_OFFLINE_MS = 120000;
 const TICK_MS = 25000;
+const utf8 = new TextEncoder();
 
 export default {
   async fetch(request, env) {
@@ -87,6 +90,13 @@ export class Bridge3 {
     this.st.links = this.st.links || {};
     this.st.owners = this.st.owners || {};
     this.bedside = (await this.store.get("bedside")) || (env.SEED_BEDSIDE ? JSON.parse(env.SEED_BEDSIDE) : null);
+    this.lastSeq = Number(await this.store.get("last_seq")) || 0;
+    const savedCodes = (await this.store.get("pair_codes")) || [];
+    const now = Date.now();
+    for (const entry of Array.isArray(savedCodes) ? savedCodes : []) {
+      const b = this.byName.get(entry.board);
+      if (b && now - entry.made <= CODE_MINUTES * 60000) this.codes.set(entry.topic, { code: entry.code, board: b, made: entry.made });
+    }
     await this.store.put("app_state", this.st);
     if (this.bedside) await this.store.put("bedside", this.bedside);
     if (!(await this.store.getAlarm())) await this.store.setAlarm(Date.now() + 1000);
@@ -94,6 +104,21 @@ export class Bridge3 {
 
   async save() {
     await this.store.put("app_state", this.st);
+  }
+
+  async saveCodes() {
+    if (!this.store?.put) return;
+    const rows = [...this.codes].map(([topic, c]) => ({ topic, code: c.code, board: c.board.name, made: c.made }));
+    await this.store.put("pair_codes", rows);
+  }
+
+  async pruneSeen() {
+    if (!this.store?.list) return;
+    const cut = Date.now() - SEEN_KEEP_MS;
+    const entries = await this.store.list({ prefix: "seen:", limit: 100 });
+    const old = [];
+    for (const [k, ts] of entries) if (typeof ts === "number" && ts < cut) old.push(k);
+    if (old.length) await this.store.delete(old);
   }
 
   // ------------------------------------------------------------------ HTTP
@@ -130,8 +155,15 @@ export class Bridge3 {
   }
 
   async admin(request, url) {
-    const token = this.env.ADMIN_TOKEN;
-    if (!token || request.headers.get("authorization") !== "Bearer " + token) return new Response("no", { status: 401 });
+    const token = String(this.env.ADMIN_TOKEN || "").trim();
+    const now = Date.now();
+    this.adminFails = (this.adminFails || []).filter((t) => t > now - 60000);
+    if (this.adminFails.length >= 10) return new Response("too many attempts", { status: 429 });
+    const given = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
+    if (!token || !(await C.safeEqual(given, token))) {
+      this.adminFails.push(now);
+      return new Response("no", { status: 401 });
+    }
     if (url.pathname === "/admin/status") {
       const owner = this.bedside && this.bedside.owner;
       const links = [];
@@ -183,7 +215,10 @@ export class Bridge3 {
       }
       await this.tickFeeds();
       this.relay.tidy();
+      const before = this.codes.size;
       for (const [t, c] of this.codes) if (Date.now() - c.made > CODE_MINUTES * 60000) this.codes.delete(t);
+      if (this.codes.size !== before) await this.saveCodes();
+      await this.pruneSeen();
     } catch (e) {
       this.log("tick: " + e.message);
     } finally {
@@ -525,6 +560,7 @@ export class Bridge3 {
     const code = String(n).padStart(6, "0");
     const topic = "noctis-pair-" + (await C.sha256hex("noctis-pair-v1:" + code)).slice(0, 24);
     this.codes.set(topic, { code, board, made: Date.now() });
+    await this.saveCodes();
     this.log(`[${board.name}] phone link code made (valid ${CODE_MINUTES} minutes)`);
     return code;
   }
@@ -544,6 +580,12 @@ export class Bridge3 {
       const pad = (x) => String(x).padStart(2, "0");
       this.st.links[channel] = { board: c.board.name, key: C.b64(key), linked: `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.H)}:${pad(p.M)}:${pad(p.S)}` };
       await this.save();
+      // If this bedside board has no owner yet, the first paired device automatically becomes owner so alarms sync immediately.
+      if (this.bedside && this.bedside.board === c.board.name && !this.bedside.owner) {
+        this.bedside.owner = await C.sha256hex(channel);
+        if (this.store?.put) await this.store.put("bedside", this.bedside);
+        this.log(`[${c.board.name}] first paired device promoted to alarm owner`);
+      }
       const inner = JSON.stringify({ channel, board: c.board.display_name || "NOCTIS" });
       reply = { re: "pair", nonce, ok: true, pub, box: await C.seal(key, inner, "pair:" + nonce) };
       this.log(`[${c.board.name}] a phone is linked`);
@@ -552,6 +594,7 @@ export class Bridge3 {
       return;
     }
     this.codes.delete(topic);
+    await this.saveCodes();
     this.relay.publish(topic, JSON.stringify(reply), { quiet: true });
   }
 
@@ -563,9 +606,14 @@ export class Bridge3 {
     let req = null;
     try { req = JSON.parse((await C.unseal(key, JSON.parse(msg.message).box || "", up)) || "null"); } catch { req = null; }
     if (!req || typeof req !== "object") return;
-    const reply = await this.appRequest(channel, lk, req);
+    let reply;
+    try { reply = await this.appRequest(channel, lk, req); }
+    catch (e) {
+      this.log(`[${lk.board}] app request error: ${e.message}`);
+      reply = { re: req.id, ok: false, error: "Temporary server error. Please try again." };
+    }
     let body = JSON.stringify(reply);
-    while (body.length > 2800 && ((reply.events && reply.events.length) || (reply.state && reply.state.notes && reply.state.notes.length))) {
+    while (utf8.encode(body).byteLength > APP_REPLY_MAX_BYTES && ((reply.events && reply.events.length) || (reply.state && reply.state.notes && reply.state.notes.length))) {
       (reply.events && reply.events.length ? reply.events : reply.state.notes).pop();
       body = JSON.stringify(reply);
     }
@@ -614,7 +662,7 @@ export class Bridge3 {
 
   updateOwner(name, change) {
     change(this.owner(name));
-    this.save().catch(() => {});
+    this.save().catch((e) => this.log(`[${name}] saving owner state failed: ${e.message}`));
   }
 
   settingsOf(name) {
@@ -656,6 +704,11 @@ export class Bridge3 {
     return !!(b && b.board === name && b.owner && (await C.sha256hex(channel)) === b.owner);
   }
 
+  isLinked(channel, name) {
+    const lk = this.st?.links?.[channel];
+    return !!(lk && lk.board === name);
+  }
+
   async appRequest(channel, lk, req) {
     const rid = req.id, op = req.op, args = req.args || {};
     const board = this.byName.get(lk.board);
@@ -666,7 +719,10 @@ export class Bridge3 {
     try {
       const out = {};
       const owner = await this.isOwner(channel, board.name);
-      if (["pulse","retryUpdate","continue","chat","inspect"].includes(op) && !owner) throw new Error("Owner access required.");
+      const linked = this.isLinked(channel, board.name);
+      const canSyncAlarms = owner || linked;
+      if (["pulse","retryUpdate","continue","chat"].includes(op) && !owner) throw new Error("Owner access required.");
+      if (op === "inspect" && !canSyncAlarms) throw new Error("Pair this device with NOCTIS to sync alarms.");
       if (isFirmwareOp(op)) {
         out.state = await firmwareRequest(this, board, owner, channel, rid, op, args);
       } else if (op === "retryUpdate") {
@@ -694,7 +750,8 @@ export class Bridge3 {
         if (!answer?.response) throw new Error("No answer yet. Try again.");
         out.answer = String(answer.response).slice(0,750);
       } else if (["alarms", "wake", "start", "finish", "receipt", "control","chat","inspect"].includes(op)) {
-        const result = await this.bedRequest(owner, channel, rid, op === "inspect" ? "read" : op, args, tz);
+        const allowBoard = owner || (canSyncAlarms && (op === "alarms" || op === "inspect"));
+        const result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz);
         if (op === "alarms" || op === "control" || op === "inspect") {
           this.snap.set(board.name, [Date.now(), result]);
           out.state = { ...(await this.appState(board)), ...result };
@@ -770,8 +827,11 @@ export class Bridge3 {
       } else {
         throw new Error(`Unknown request ${op}.`);
       }
-      if (out.state) out.state.alarmOwner = owner;
-      if (owner && out.state && !isFirmwareOp(op) && !["alarms","control","inspect"].includes(op)) Object.assign(out.state, await this.boardSnapshot(channel, board));
+      if (out.state) {
+        out.state.alarmOwner = owner;
+        out.state.alarmSync = canSyncAlarms;
+      }
+      if (canSyncAlarms && out.state && !isFirmwareOp(op) && !["alarms","control","inspect"].includes(op)) Object.assign(out.state, await this.boardSnapshot(channel, board));
       return { re: rid, ok: true, ...out };
     } catch (e) {
       this.log(`[${board.name}] app ${op} failed: ${e.message}`);
@@ -822,7 +882,7 @@ export class Bridge3 {
     const refresh = async () => {
       this.refreshing.add(name);
       try { this.snap.set(name, [Date.now(), await this.bedRequest(true, channel, "", "read", {}, board.timezone)]); }
-      catch { /* busy or not answering: the age of the last answer says which */ }
+      catch (e) { this.log(`[${name}] snapshot refresh: ${e.message}`); }
       finally { this.refreshing.delete(name); }
     };
     if (!seen) { await refresh(); seen = this.snap.get(name); }
@@ -987,16 +1047,22 @@ export class Bridge3 {
     const topic = this.bedside.topic;
     const seq = Math.max(Date.now() * 1000, this.lastSeq + 1);
     this.lastSeq = seq;
+    if (this.store?.put) Promise.resolve(this.store.put("last_seq", seq)).catch(() => {});
     command.seq = seq;
     command.wall = T.wallSeconds(zone);
     const up = topic + "-in";
     const ms = command.op === "wake" ? 9000 : command.op === "read" ? 7000 : 24000;   // a refresh that takes longer than 7 s won't succeed
-    const got = new Promise((resolve) => { this.bedWait = { seq, resolve }; setTimeout(() => resolve(null), ms); });
+    let timer;
+    const got = new Promise((resolve) => {
+      const finish = (v) => { clearTimeout(timer); resolve(v); };
+      this.bedWait = { seq, resolve: finish };
+      timer = setTimeout(() => finish(null), ms);
+    });
     // NOCTIS merge. The clock checks the envelope age against local wall seconds before
     // processing the authenticated command. Keep relay retention on UTC milliseconds.
     this.relay.publish(up, await C.seal(key, JSON.stringify(command), up), { quiet: true, boardWall: command.wall });
     const result = await got;
-    this.bedWait = null;
+    if (this.bedWait && this.bedWait.seq === seq) this.bedWait = null;
     if (!result) throw new Error("NOCTIS hasn’t confirmed. Check its screen and refresh before trying again.");
     if ("error" in result) throw new Error(result.error);
     return result;
@@ -1017,15 +1083,15 @@ export class Bridge3 {
       if (cached != null && result.alarmRevision < cached) return;
       if (cached !== result.alarmRevision) this.snap.delete(board.name);
       if (this.notifiedRevision === result.alarmRevision) return;
-      for (const [channel, link] of Object.entries(this.st.links)) {
-        if (link.board !== board.name || !await this.isOwner(channel, board.name)) continue;
+      // Broadcast alarm revision hints to EVERY paired device (phone, iPad, etc.), not just the first owner.
+      for (const [channel, link] of Object.entries(this.st.links || {})) {
+        if (link.board !== board.name || !link.key) continue;
         const topic = `noctis-app-${channel}-dn`;
         const body = JSON.stringify({ alarmRevision: result.alarmRevision });
         const box = await C.seal(C.unb64(link.key), body, topic);
         this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
-        this.notifiedRevision = result.alarmRevision;
-        break;
       }
+      this.notifiedRevision = result.alarmRevision;
       return;
     }
     if (Number.isInteger(result.pulse) && result.pulse>=0 && result.pulse<=7) {

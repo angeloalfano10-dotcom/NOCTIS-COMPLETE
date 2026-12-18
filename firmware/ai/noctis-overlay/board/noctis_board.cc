@@ -186,16 +186,46 @@ static void rtc_write(const struct tm* t) {
 
 /* ---------------------------------------------------------------- hub motor */
 // Hub v10: a PCA9536 at HUB_MOTOR_EXP_ADDR switches the motor from its IO0, leaving IO19/IO20 to the back USB-C.
-// Hub v9: the motor transistor hangs straight off IO19.
+// Hub v9: the motor transistor hangs straight off IO19 (needs gpio_reset_pin to detach from USB PHY).
 static esp_timer_handle_t s_motor_timer;
-static i2c_master_dev_handle_t s_motor_exp;   // set when the hub has the PCA9536
+static i2c_master_dev_handle_t s_motor_exp;   // set only when PCA9536 init fully succeeded
+static bool s_motor_gpio_ready;
+
+static bool motor_init_v10(void) {
+    if (s_motor_exp) return true;
+    if (!s_i2c || i2c_master_probe(s_i2c, HUB_MOTOR_EXP_ADDR, 80) != ESP_OK) return false;
+    i2c_device_config_t cfg = {};
+    cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+    cfg.device_address = HUB_MOTOR_EXP_ADDR;
+    cfg.scl_speed_hz = 100000;   // 100 kHz is reliable over hub cables/connectors
+    if (i2c_master_bus_add_device(s_i2c, &cfg, &s_motor_exp) != ESP_OK) {
+        s_motor_exp = nullptr;
+        return false;
+    }
+    uint8_t out[2] = {0x01, 0xFE};   // IO0 low before making it an output
+    uint8_t pol[2] = {0x02, 0x00};   // normal polarity
+    uint8_t dir[2] = {0x03, 0xFE};   // IO0 output, IO1-3 inputs
+    if (i2c_master_transmit(s_motor_exp, out, 2, 80) != ESP_OK ||
+        i2c_master_transmit(s_motor_exp, pol, 2, 80) != ESP_OK ||
+        i2c_master_transmit(s_motor_exp, dir, 2, 80) != ESP_OK) {
+        ESP_LOGW(TAG, "hub v10 PCA9536 setup failed; will retry on next pulse");
+        i2c_master_bus_rm_device(s_motor_exp);
+        s_motor_exp = nullptr;
+        return false;
+    }
+    ESP_LOGI(TAG, "hub v10 motor ready (PCA9536 @ 0x%02x)", HUB_MOTOR_EXP_ADDR);
+    return true;
+}
 
 static void motor_set(bool on) {
     if (s_motor_exp) {
         uint8_t d[2] = {0x01, static_cast<uint8_t>(on ? 0xFF : 0xFE)};   // output port, bit 0 = IO0 = motor
-        i2c_master_transmit(s_motor_exp, d, sizeof d, 50);
-    } else {
-        gpio_set_level(HUB_MOTOR_GPIO, on);
+        esp_err_t err = i2c_master_transmit(s_motor_exp, d, sizeof d, 80);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "hub v10 motor write (%s) failed: %s", on ? "on" : "off", esp_err_to_name(err));
+        }
+    } else if (s_motor_gpio_ready) {
+        gpio_set_level(HUB_MOTOR_GPIO, on ? 1 : 0);
     }
 }
 
@@ -777,33 +807,30 @@ void hal_sound_stop(void) {
     if (audio.PlaybackReady()) audio.ResetDecoder();
 }
 
-// Set up on first use. Hub v10 (PCA9536 answers): IO0 is made an output, low first so the motor can't twitch, and
-// IO19 is never touched, so the back USB-C keeps working. Hub v9: IO19 (also the native USB D- line) becomes the
-// motor output from here on.
+// Set up on first use, and re-probe hub v10 until PCA9536 answers so a late/transient I2C NACK never locks out the
+// motor. Hub v9 fallback calls gpio_reset_pin(IO19) so the pin detaches from the ESP32-S3 USB PHY and actually drives.
 void hal_vibrate(uint16_t ms) {
     if (!s_motor_timer) {
-        if (s_i2c && i2c_master_probe(s_i2c, HUB_MOTOR_EXP_ADDR, 50) == ESP_OK) {
-            i2c_device_config_t cfg = {};
-            cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-            cfg.device_address = HUB_MOTOR_EXP_ADDR;
-            cfg.scl_speed_hz = 400000;
-            if (i2c_master_bus_add_device(s_i2c, &cfg, &s_motor_exp) == ESP_OK) {
-                uint8_t out[2] = {0x01, 0xFE}, dir[2] = {0x03, 0xFE};   // IO0 low, then IO0 output (IO1-3 inputs)
-                if (i2c_master_transmit(s_motor_exp, out, 2, 50) != ESP_OK ||
-                    i2c_master_transmit(s_motor_exp, dir, 2, 50) != ESP_OK) {
-                    ESP_LOGW(TAG, "hub motor chip didn't take its setup");
-                }
-            }
-        } else {
-            gpio_config_t io = {};
-            io.pin_bit_mask = 1ULL << HUB_MOTOR_GPIO;
-            io.mode = GPIO_MODE_OUTPUT;
-            gpio_config(&io);
-        }
         esp_timer_create_args_t args = {};
         args.callback = motor_off;
         args.name = "motor";
         esp_timer_create(&args, &s_motor_timer);
+    }
+    if (ms == 0) {
+        if (s_motor_timer) esp_timer_stop(s_motor_timer);
+        motor_set(false);
+        return;
+    }
+    if (!motor_init_v10() && !s_motor_gpio_ready) {
+        gpio_reset_pin(HUB_MOTOR_GPIO);
+        gpio_set_level(HUB_MOTOR_GPIO, 0);
+        gpio_config_t io = {};
+        io.pin_bit_mask = 1ULL << HUB_MOTOR_GPIO;
+        io.mode = GPIO_MODE_OUTPUT;
+        if (gpio_config(&io) == ESP_OK) {
+            s_motor_gpio_ready = true;
+            ESP_LOGI(TAG, "hub v9 motor fallback ready (GPIO%d)", (int)HUB_MOTOR_GPIO);
+        }
     }
     motor_set(true);
     esp_timer_stop(s_motor_timer);

@@ -1630,18 +1630,18 @@ void nx_os_hello(void) {
   nx_pose2 p; nx_eyes_pose(&E, NX_PRE_SLEEP, &p); nx_eyes_snap(&E, &p, 1, 1);   /* asleep */
   eye_color(NX_EYE_NIGHT); S.eye_col = S.col->eye[NX_EYE_NIGHT];
   /* never the same wake-up twice: how it stirs, what it does once awake, and when */
-  uint32_t t = J(1400); static int wake = -1;
+  uint32_t t = J(900); static int wake = -1;
   switch (pick_not(3, &wake)) {
-  case 0: after(t, EV_H_STIR, 0); t += J(1400); after(t, EV_H_DOZE, 0); t += J(1300); break;          /* stirs, dozes off again */
-  case 1: after(t, EV_H_STIR, 0); t += J(1600); break;                                                 /* one slow stir, then up */
-  default: after(t, EV_H_STIR, 0); t += J(1100); after(t, EV_H_DOZE, 0); t += J(900);                   /* twice */
-           after(t, EV_H_STIR, 0); t += J(1100); after(t, EV_H_DOZE, 0); t += J(1000); break;
+  case 0: after(t, EV_H_STIR, 0); t += J(950); after(t, EV_H_DOZE, 0); t += J(800); break;          /* stirs, briefly settles */
+  case 1: after(t, EV_H_STIR, 0); t += J(1050); break;                                                /* one crisp stir, then up */
+  default: after(t, EV_H_STIR, 0); t += J(800); after(t, EV_H_DOZE, 0); t += J(650);
+           after(t, EV_H_STIR, 0); t += J(850); break;
   }
-  after(t, EV_H_WAKE, 0); t += J(1100);
+  after(t, EV_H_WAKE, 0); t += J(850);
   static const int BEH[] = {NX_B_LOOK, NX_B_PEEK, NX_B_GLANCE, NX_B_UP, NX_B_SQUINT, NX_B_FLY};
-  static int b = -1; int n = 1 + (int)rnd(0, 2.99f);
-  for (int i = 0; i < n; i++) { after(t, EV_H_BEH, BEH[pick_not(6, &b)]); t += J(1900); }   /* where am I? */
-  after(t, EV_H_BEH, rnd(0, 1) < .6f ? NX_B_NOTICE : NX_B_STARTLE); t += J(1200);          /* oh, someone's there */
+  static int b = -1; int n = 1 + (int)rnd(0, 1.99f);
+  for (int i = 0; i < n; i++) { after(t, EV_H_BEH, BEH[pick_not(6, &b)]); t += J(1300); }   /* playful look around */
+  after(t, EV_H_BEH, rnd(0, 1) < .65f ? NX_B_NOTICE : NX_B_STARTLE); t += J(850);           /* notices you right away */
   after(t, EV_H_TALK, 0);
 }
 void nx_os_hello_bye(void) {
@@ -1649,8 +1649,8 @@ void nx_os_hello_bye(void) {
   cancel_flows(); S.follow = false; set_mode(M_HELLO); h_bye = true; hidden(h_btn, true);
   eye_color(NX_EYE_DAY); eyes_to(NX_PRE_HELLO, 150, 20, 40, 0, 120, 20); nx_sp_set(&E.lidB, .42f, 220, 20); nx_sp_set(&E.lift, 5.f, 200, 18);
   lv_obj_set_height(h_text, 100);   /* three lines: there is no button under it here (it was cut after two) */
-  hello_say("All set!", S.wifi ? "Say \"Hey Willow\" or double-tap me whenever you need me. Swipe up for alarms and settings."
-                               : "Swipe up for alarms and settings. Connect Wi-Fi there, and we can talk.");
+  hello_say("Good morning — I'm NOCTIS.", S.wifi ? "Double-tap my face to talk. Swipe up for alarms, sounds, and settings."
+                               : "Swipe up for alarms and Wi-Fi. Once online, double-tap my face to talk.");
   after(7000, EV_H_REST, 0);
 }
 void nx_os_pause(bool p) {
