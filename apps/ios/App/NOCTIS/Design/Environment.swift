@@ -20,6 +20,8 @@ struct NoctisActions {
     var place: () -> Void = {}
     var tab: (MainTab) -> Void = { _ in }
     var editAlarm: (DeviceAlarm?) -> Void = { _ in }
+    /// A new alarm with this hour and minute filled in.
+    var newAlarm: (Int, Int) -> Void = { _, _ in }
 }
 
 private struct NoctisActionsKey: EnvironmentKey {

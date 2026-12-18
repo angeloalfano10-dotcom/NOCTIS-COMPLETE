@@ -27,11 +27,14 @@ struct SleepTab: View {
                                    goal: goal.seconds, limit: 8)
         let bedtime = alarm.map { SleepCoach.bedtime(before: $0, nights: nights, goal: goal.seconds) }
         let tried = trials.results(nights: nights, feelings: feelings.byNight, tips: tips)
+        let schedule = SleepSchedule.build(nights: nights)
         let patterns = SleepCoach.patterns(nights: nights, feelings: feelings.byNight)
         NavigationStack(path: $path) {
             TabPage(title: "Sleep", pushed: true) {
                 TonightPlanCard(bedtime: bedtime, alarm: alarm, tips: tips, nights: nights, streak: streak.current, now: now)
+                AlarmIdeasCard(nights: nights, schedule: schedule, now: now)
                 StreakCard(streak: streak)
+                LabeledSection("Your schedule", detail: "Bed to getting up, the last seven nights.") { ScheduleCard(schedule: schedule) }
                 if let last {
                     VStack(alignment: .leading, spacing: 12) {
                         NavigationLink(value: last.id) {

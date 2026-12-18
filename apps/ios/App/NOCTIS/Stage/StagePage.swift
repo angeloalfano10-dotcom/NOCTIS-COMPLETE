@@ -42,6 +42,9 @@ final class StageState {
 }
 
 /// A bounded viewport keeps the model independent of the height of translated or enlarged text.
+/// What was tapped on a stage page, for the testing mode's secret knock.
+enum StageKnock { case greeting, noctis }
+
 struct StagePage<Panel: View, Details: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(StageState.self) private var stage
@@ -58,6 +61,11 @@ struct StagePage<Panel: View, Details: View>: View {
     var greeting: String? = nil
     var deadline: Date? = nil
     var caption: String? = nil
+    /// The words over the big time: what that time is.
+    var deadlineLabel = "Next alarm"
+    var deadlineIcon = "alarm.fill"
+    /// Taps on the greeting and on NOCTIS, for the testing mode's secret knock.
+    var knock: ((StageKnock) -> Void)? = nil
     @GestureState private var touching = false
     @State private var pulling = false
     @State private var armed = false
@@ -76,8 +84,10 @@ struct StagePage<Panel: View, Details: View>: View {
                             Text(greeting)
                                 .font(.title2.weight(.medium))
                                 .accessibilityAddTraits(.isHeader)
+                                .contentShape(Rectangle())
+                                .onTapGesture { knock?(.greeting) }
                             if let deadline {
-                                Label("Next alarm", systemImage: "alarm.fill")
+                                Label(deadlineLabel, systemImage: deadlineIcon)
                                     .font(.headline.weight(.semibold))
                                     .foregroundStyle(Brand.dawn)
                                     .padding(.horizontal, 12).padding(.vertical, 5)
@@ -98,6 +108,8 @@ struct StagePage<Panel: View, Details: View>: View {
                         .shadow(color: .black.opacity(0.48), radius: 8, y: 2)
                         .padding(.horizontal, 22)
                         .padding(.top, 8)
+                        // Over the scene, which reaches up behind the words so a hat on NOCTIS is never cut off.
+                        .zIndex(1)
                     }
                     scene(height: height)
                         .frame(height: height)
@@ -124,10 +136,13 @@ struct StagePage<Panel: View, Details: View>: View {
     private func scene(height: CGFloat) -> some View {
         GeometryReader { geo in
             let w = Double(geo.size.width), h = Double(height)
-            let frame = NoctisScene.Framing(screenHeight: h, centre: (w * 0.54, h * 0.46),
-                                             pointsPerCentimetre: min(w / 17, h / 15), width: w)
+            let ppcm = min(w / 17, h / 15)
+            // The view reaches `lift` above its slot, behind the words over it, for whatever NOCTIS has on its head.
+            let lift = ppcm * 4.5
+            let frame = NoctisScene.Framing(screenHeight: h + lift, centre: (w * 0.54, h * 0.46 + lift),
+                                             pointsPerCentimetre: ppcm, width: w)
             let edges = NoctisScene.sillEdges(frame)
-            let sill = (top: edges.top / h, front: edges.front / h)
+            let sill = (top: edges.top / (h + lift), front: edges.front / (h + lift))
             if active && visible && phase == .active {
                 ZStack {
                     SkyView(fade: stage.fade, place: stage.place, layer: .fall, sill: sill)
@@ -136,10 +151,21 @@ struct StagePage<Panel: View, Details: View>: View {
                                         mood: mood, active: true, framing: frame)
                     }
                 }
+                .frame(width: w, height: h + lift)
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0.83), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
-                .contentShape(Rectangle())
-                .onTapGesture { if !reduce { Haptics.poke(NoctisScene.shared.poke()) } }
+                .contentShape(Path(CGRect(x: 0, y: lift, width: w, height: h)))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                    // Where NOCTIS stands on the screen, for the night screen to take over from the same spot.
+                    guard startSleep != nil else { return }
+                    NoctisScene.shared.homeSpot = NoctisScene.Spot(
+                        centre: CGPoint(x: rect.minX + frame.centre.x, y: rect.minY + frame.centre.y - Double(NoctisScene.liftHeight) * ppcm),
+                        pointsPerCentimetre: ppcm)
+                }
+                .onTapGesture {
+                    knock?(.noctis)
+                    if !reduce { Haptics.poke(NoctisScene.shared.poke()) }
+                }
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
                     guard !pulling, !reduce, dragging || abs(value.translation.width) > abs(value.translation.height) else { return }
                     if !dragging { Haptics.selection() }
@@ -152,7 +178,7 @@ struct StagePage<Panel: View, Details: View>: View {
                             .frame(width: frame.pointsPerCentimetre * 8, height: frame.pointsPerCentimetre * 8)
                             .contentShape(Rectangle())
                             .highPriorityGesture(sleepPull)
-                            .offset(x: -w * 0.045, y: -h * 0.04)
+                            .offset(x: -w * 0.045, y: -h * 0.04 + lift / 2)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -165,6 +191,7 @@ struct StagePage<Panel: View, Details: View>: View {
                             .padding(.bottom, 24).allowsHitTesting(false)
                     }
                 }
+                .offset(y: -lift)
                 .onChange(of: touching) { _, down in if !down { settle() } }
                 .onDisappear { settle() }
                 .accessibilityElement(children: .ignore)

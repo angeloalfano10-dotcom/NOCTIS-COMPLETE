@@ -22,8 +22,8 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.appBecameActive() }
         }
+        .environment(\.noctisNow, clock)
         #if DEBUG
-        .environment(\.noctisNow, pinnedClock)
         .modifier(ForcedAppearance())
         #endif
     }
@@ -48,14 +48,16 @@ struct RootView: View {
         }
     }
 
-    #if DEBUG
-    /// The demo keeps the clock still, so the screens read the same on every run.
-    private var pinnedClock: @Sendable (Date) -> Date {
-        guard Demo.scenario != nil else { return { $0 } }
-        let fixed = Demo.clock
-        return { _ in fixed }
+    /// The demo keeps the clock still, so the screens read the same on every run; testing mode can move it.
+    private var clock: @Sendable (Date) -> Date {
+        #if DEBUG
+        if Demo.scenario != nil {
+            let fixed = Demo.clock
+            return { _ in fixed }
+        }
+        #endif
+        return TestLab.shared.clock
     }
-    #endif
 }
 
 #if DEBUG

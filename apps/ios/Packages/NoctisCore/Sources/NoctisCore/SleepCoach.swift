@@ -82,17 +82,17 @@ public enum SleepCoach {
         guard night.hasObservedData else {
             return ("Not much to go on.", "NOCTIS only caught \(sleepDuration(night.observedDuration)) of readings. Keep it plugged in and close by tonight.")
         }
-        let quiet = night.observedQuietTime
+        // Judged on time in bed, which the person controls; a lively room only colours the words.
+        let hours = night.inBed
         let restless = night.soundPeriodCount
         let title: String
-        switch quiet {
+        switch hours {
         case (7.5 * 3600)...: title = restless <= 6 ? "Now that’s a night." : "Long, if a little lively."
         case enough...: title = restless <= 8 ? "A solid one." : "Plenty of rest, busy room."
         case (6.0 * 3600)...: title = "Not bad, not epic."
         case (5.0 * 3600)...: title = "A bit on the short side."
         default: title = "Rough one, huh?"
         }
-        // The line is time in bed, which everyone understands; the title above still weighs how calm the night was.
         var line = "\(sleepDuration(night.inBed)) in bed"
         let others = comparable(excluding: night, among: nights)
         if others.count >= patternNights {
@@ -168,12 +168,12 @@ public enum SleepCoach {
         guard good.count >= patternNights else { return [] }
         var out: [SleepPattern] = []
 
-        // Average quiet against the seven-hour mark.
-        let avg = good.map(\.observedQuietTime).reduce(0, +) / Double(good.count)
-        let short = good.filter { $0.observedQuietTime < enough }.count
+        // Time in bed against the seven-hour mark: the part of sleep the person decides.
+        let avg = good.map(\.inBed).reduce(0, +) / Double(good.count)
+        let short = good.filter { $0.inBed < enough }.count
         out.append(SleepPattern(
             id: "average", symbol: "moon.zzz.fill",
-            title: "You average \(sleepDuration(avg)) of calm a night",
+            title: "You average \(sleepDuration(avg)) in bed a night",
             detail: short == 0 ? "Every one of your last \(good.count) nights cleared seven hours. Lovely."
                 : "\(short) of your last \(good.count) nights came in under seven hours, the least most adults need."))
 
@@ -186,14 +186,6 @@ public enum SleepCoach {
                 title: title,
                 detail: "Usually around \(clock(typical)), give or take \(sleepDuration(spread * 60))."
                     + (spread > 45 ? " A steadier bedtime is the cheapest sleep upgrade there is." : "")))
-        }
-
-        // Calmest hours.
-        if let (from, to) = calmestHours(good, calendar: calendar) {
-            out.append(SleepPattern(
-                id: "calm", symbol: "sparkles",
-                title: "Your calmest hours: \(hourName(from)) to \(hourName(to))",
-                detail: "That’s when the room is quietest across your nights. Protect it: no late notifications, no early light."))
         }
 
         // Settling.
@@ -210,8 +202,8 @@ public enum SleepCoach {
         // Feelings against quiet time.
         let rated = good.compactMap { n in feelings[n.id].map { (n, $0) } }
         if rated.count >= patternNights {
-            let goodMornings = rated.filter { $0.1 >= .good }.map { $0.0.observedQuietTime }
-            let roughMornings = rated.filter { $0.1 <= .meh }.map { $0.0.observedQuietTime }
+            let goodMornings = rated.filter { $0.1 >= .good }.map { $0.0.inBed }
+            let roughMornings = rated.filter { $0.1 <= .meh }.map { $0.0.inBed }
             if !goodMornings.isEmpty, !roughMornings.isEmpty {
                 let g = goodMornings.reduce(0, +) / Double(goodMornings.count)
                 let r = roughMornings.reduce(0, +) / Double(roughMornings.count)
@@ -219,7 +211,7 @@ public enum SleepCoach {
                     out.append(SleepPattern(
                         id: "feel", symbol: "face.smiling",
                         title: "You feel best after \(sleepDuration((g / 900).rounded() * 900))",
-                        detail: "Your good mornings followed \(sleepDuration(g - r)) more quiet than your rough ones. Your own numbers, not a textbook."))
+                        detail: "Your good mornings came after \(sleepDuration(g - r)) more in bed than your rough ones. Your own numbers, not a textbook."))
                 }
             }
         }
@@ -257,7 +249,7 @@ public enum SleepCoach {
         }
 
         if good.count >= patternNights {
-            let avg = good.map(\.observedQuietTime).reduce(0, +) / Double(good.count)
+            let avg = good.map(\.inBed).reduce(0, +) / Double(good.count)
             if let spread = SleepTrend.bedtimeSpread(good, calendar: calendar), spread > 45 {
                 out.append(SleepTip(
                     id: "steady", symbol: "metronome.fill",
@@ -278,14 +270,14 @@ public enum SleepCoach {
                 out.append(SleepTip(
                     id: "room", symbol: "ear.fill",
                     title: "Make the room quieter",
-                    because: "NOCTIS heard about \(Int(restless.rounded())) restless moments a night.",
+                    because: "NOCTIS hears the room get loud about \(Int(restless.rounded())) times a night.",
                     howTo: "Close the window, move noisy chargers out, try earplugs or a fan for steady sound. Cool, dark and quiet wins."))
             }
             if avg < enough {
                 out.append(SleepTip(
                     id: "more", symbol: "plus.circle.fill",
                     title: "Claw back \(sleepDuration(enough - avg))",
-                    because: "You average \(sleepDuration(avg)) of quiet. Seven hours is the floor for most adults.",
+                    because: "You average \(sleepDuration(avg)) in bed. Seven hours of sleep is the floor for most adults.",
                     howTo: "Go to bed 15 minutes earlier each night this week, not all at once."))
             }
             let rated = good.compactMap { feelings[$0.id] }

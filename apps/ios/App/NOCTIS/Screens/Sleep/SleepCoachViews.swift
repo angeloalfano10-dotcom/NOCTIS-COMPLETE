@@ -145,9 +145,11 @@ private struct TimeMark: View {
 
 /// Last night's numbers as plain sentences, each with a bar against your usual, so nobody has to read a table.
 struct FigureGrid: View {
-    /// Time in bed is the big number above, so the list shows the rest.
+    /// Time in bed is the big number above. The list keeps only what the person can do something about: how long they
+    /// took to fall asleep (screens, caffeine, a calmer last hour) and how loud the room got (windows, earplugs, a fan).
+    /// How still they lay is nobody's fault, so it isn't scored.
     private let figures: [SleepFigure]
-    init(figures: [SleepFigure]) { self.figures = figures.filter { $0.kind != .inBed } }
+    init(figures: [SleepFigure]) { self.figures = figures.filter { $0.kind == .settle || $0.kind == .restless } }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
@@ -197,6 +199,17 @@ private struct PlainFigure: View {
         }
     }
 
+    /// What the person can do about it, when there is something to do.
+    private var advice: String? {
+        switch figure.kind {
+        case .settle where figure.amount > 20 * 60:
+            return "Ten to twenty minutes is normal. Screens away half an hour before bed brings it down."
+        case .restless where figure.amount >= 6:
+            return "Noise from outside or the hallway? A closed window, earplugs or a fan for steady sound help."
+        default: return nil
+        }
+    }
+
     /// Good or not, said plainly.
     private var meaning: String? {
         switch figure.trend {
@@ -240,6 +253,12 @@ private struct PlainFigure: View {
                 } else {
                     Text("After 3 nights NOCTIS compares this with your usual.")
                         .font(.footnote).foregroundStyle(CoachInk.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let advice {
+                    Label(advice, systemImage: "lightbulb.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Brand.dawn)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

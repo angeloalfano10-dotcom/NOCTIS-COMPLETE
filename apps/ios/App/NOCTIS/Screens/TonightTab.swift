@@ -9,6 +9,8 @@ struct TonightTab: View {
     @Environment(\.activePage) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var starting = false
+    @State private var knock = TestKnock()
+    @State private var showLab = false
 
     @Environment(\.preview) private var preview
 
@@ -26,7 +28,7 @@ struct TonightTab: View {
             } ?? noAlarmHeadline(for: state.kind)
             StagePage(title: "NOCTIS", mood: mood(state, now: now), active: active,
                       startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil,
-                      greeting: greeting, deadline: next?.at, caption: caption) {
+                      greeting: greeting, deadline: next?.at, caption: caption, knock: knockForTesting) {
                 VStack(alignment: .leading, spacing: 10) {
                     if let next {
                         HStack {
@@ -65,6 +67,17 @@ struct TonightTab: View {
                 }
                 if hour >= 12, state.primaryAction != .reviewLastNight, let last = sleep.book.latest { lastNight(last, now: now) }
             }
+        }
+        .sheet(isPresented: $showLab) { TestLabView() }
+    }
+
+    /// Testing mode's secret knock: three taps on the greeting, then three on NOCTIS. Only in TestFlight and Xcode
+    /// builds, and only while no NOCTIS is paired (or the sample data is on), so a real night is never in the way.
+    private func knockForTesting(_ what: StageKnock) {
+        guard TestBuild.allowsSecretDemo, !model.linked || preview.isOn else { return }
+        if knock.tap(what) {
+            Haptics.success()
+            showLab = true
         }
     }
 
@@ -152,7 +165,9 @@ struct TonightTab: View {
             if !reduceMotion {
                 NoctisScene.shared.liftOff()
                 Haptics.tap()
-                try? await Task.sleep(for: .milliseconds(700))
+                // Space is built while NOCTIS winds up, so the night screen can take over without a pause.
+                SpaceNight.prepare(season: NoctisStageView.season)
+                try? await Task.sleep(for: .milliseconds(650))
             }
             await sleep.start()
             starting = false
@@ -183,11 +198,12 @@ struct TonightTab: View {
         case .linkDevice:
             StageButton(title: title) { actions.tab(.device) }
         case .reviewLastNight:
-            StageButton(title: "Review last night") { actions.tab(.sleep) }
-            if model.remote?.bedside == true {
-                Button("Start sleep") { beginSleep() }.disabled(starting)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
+            // Sleep stays the big button in the morning too: a nap is a night like any other.
+            StageButton(title: "Start sleep", busy: starting) { beginSleep() }
+            Button("Review last night") { actions.tab(.sleep) }
+                .font(.headline)
+                .foregroundStyle(Brand.dawn)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 

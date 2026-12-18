@@ -94,6 +94,11 @@ final class NoctisScene {
         }
     }
 
+    /// Where NOCTIS's middle is on the screen and how big it is drawn there.
+    struct Spot { var centre: CGPoint; var pointsPerCentimetre: Double }
+    /// Tonight's NOCTIS, kept up to date by its page, so the night screen can start the trip from the same spot.
+    var homeSpot: Spot?
+
     static let cameraDistance: Float = 144
     static let cameraPitch: Float = 8 * .pi / 180
     static let middle = SCNVector3(0, 4.60, 0)
@@ -528,6 +533,19 @@ final class NoctisScene {
         return level
     }
 
+    /// Testing mode: NOCTIS in `level`, moving, then cooling down as after real pokes.
+    func testTemper(_ level: Temper) {
+        anger = [0.1, 0.4, 0.6, 0.9, 1.2][level.rawValue]
+        calm?.cancel()
+        show(level)
+        let work = DispatchWorkItem { [weak self] in self?.coolDown() }
+        calm = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
+    }
+
+    /// Testing mode: one of the little things NOCTIS does on its own, now.
+    func testQuirk() { quirk() }
+
     /// Puts NOCTIS in `level` at once, for pictures.
     func showTemper(_ level: Temper) {
         anger = [0.1, 0.4, 0.6, 0.9, 1.2][level.rawValue]
@@ -568,7 +586,8 @@ final class NoctisScene {
         let wasCross = anger >= 0.5
         anger = 0
         setSteam(0)
-        setTint(0, duration: 2.4)
+        // Back to marble within about four seconds of the last poke.
+        setTint(0, duration: 1.4)
         guard wasCross else { overrideMood(nil); return }
         // A huff: it looks away for a moment before it lets it go.
         overrideMood(.look(x: -0.85, y: -0.25))
@@ -605,14 +624,19 @@ final class NoctisScene {
             material.multiply.contents = UIColor(red: 1, green: CGFloat(1 - 0.66 * k), blue: CGFloat(1 - 0.7 * k), alpha: 1)
             material.emission.contents = UIColor(red: CGFloat(0.32 * k * k), green: CGFloat(0.03 * k * k), blue: CGFloat(0.02 * k * k), alpha: 1)
         }
+        tintTimer?.invalidate()
         guard duration > 0, !still else { apply(target); return }
-        tinter.removeAllActions()
-        tinter.runAction(.customAction(duration: duration) { _, elapsed in
-            let t = min(1, Double(elapsed) / duration)
+        // A timer, not a scene action: the colour must come back even when no view is drawing this scene (the night
+        // screen took over), or NOCTIS would stay red.
+        let start = Date()
+        tintTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { timer in
+            let t = min(1, Date().timeIntervalSince(start) / duration)
             apply(from + (target - from) * t * t * (3 - 2 * t))
-        })
+            if t >= 1 { timer.invalidate() }
+        }
     }
 
+    private var tintTimer: Timer?
     private let tinter = SCNNode()
 
     private func buildSteam() {
@@ -708,7 +732,11 @@ final class NoctisScene {
 
     /// How many views are drawing the shared scene right now: the alarm moment needs one to be seen.
     private(set) var viewsShowing = 0
-    func viewAttached(_ on: Bool) { viewsShowing = max(0, viewsShowing + (on ? 1 : -1)) }
+    func viewAttached(_ on: Bool) {
+        viewsShowing = max(0, viewsShowing + (on ? 1 : -1))
+        // A safety net: whatever happened while no view was drawing, NOCTIS is back on its sill when it shows again.
+        if on && !launched && spin.action(forKey: "launch") == nil { settleHome() }
+    }
 
     /// An alarm was just set: the eyes close, the time appears on NOCTIS's screen, a tick is drawn under it with a buzz,
     /// NOCTIS hops, and the eyes come back, happy.
@@ -770,46 +798,95 @@ final class NoctisScene {
         worn = props.worn
         beside = props.beside
         if let worn { body.addChildNode(worn) }
-        if let beside { scene.rootNode.addChildNode(beside) }
+        if let beside { ledge.addChildNode(beside) }
     }
 
     // MARK: - Off into the night
 
     private(set) var launched = false
 
-    /// Start sleep: NOCTIS crouches and jumps up out of the picture, off towards space.
+    /// Start sleep: the sill sinks away under NOCTIS and it rises off it, hovering, ready to go up. It stays in the picture:
+    /// the night screen fades in over it with NOCTIS in the very same spot and carries the trip on into space.
     func liftOff() {
         guard !launched else { return }
         launched = true
         quirkToken += 1
+        calm?.cancel()
+        anger = 0
+        setSteam(0)
+        setTint(0, duration: 0.25)
         overrideMood(.happy)
         spin.removeAction(forKey: "hop")
-        let crouch = Self.scaleY(from: 1, to: 0.86, duration: 0.16)
-        let spring = Self.scaleY(from: 0.86, to: 1.1, duration: 0.12)
-        let up = SCNAction.moveBy(x: 0, y: 46, z: 0, duration: 0.62)
-        up.timingMode = .easeIn
-        spin.runAction(.sequence([crouch, .group([spring, up])]), forKey: "launch")
-        contact.runAction(.fadeOpacity(to: 0, duration: 0.3))
+        body.removeAction(forKey: "wiggle")
+        // A little crouch with a shiver, as if winding up.
+        let crouch = Self.scaleY(from: 1, to: 0.9, duration: 0.2)
+        let shiver = SCNAction.customAction(duration: 0.24) { node, elapsed in
+            node.position.x = Float(0.07 * sin(Double(elapsed) * 90))
+        }
+        let spring = Self.scaleY(from: 0.9, to: 1.03, duration: 0.18)
+        let rise = SCNAction.move(to: SCNVector3(0, Self.liftHeight, 0), duration: 0.55)
+        rise.timingMode = .easeOut
+        spin.runAction(.sequence([.group([crouch, shiver]), .run { $0.position.x = 0 }, .group([spring, rise]),
+                                  Self.scaleY(from: 1.03, to: 1, duration: 0.15)]), forKey: "launch")
+        // The ledge drops away below.
+        let drop = SCNAction.move(to: SCNVector3(0, -34, 0), duration: 0.6)
+        drop.timingMode = .easeIn
+        ledge.removeAllActions()
+        ledge.runAction(.sequence([.wait(duration: 0.22), .group([drop, .sequence([.wait(duration: 0.25), .fadeOut(duration: 0.35)])])]))
     }
 
-    /// Back home after the night: NOCTIS drops down onto its sill and lands with a bump.
-    func land() {
+    /// How far NOCTIS hovers above where the sill was when the night screen takes over.
+    static let liftHeight: Float = 1.2
+
+    /// Back home after the night: the sill comes back up and NOCTIS drops onto it with a bump. With no view drawing the
+    /// scene it simply puts everything back, so NOCTIS can never be left up in the air. `animated` true plays the drop
+    /// even before a view shows the scene (the morning page that is about to): it starts when the drawing does.
+    func land(animated: Bool? = nil) {
         guard launched else { return }
         launched = false
         spin.removeAction(forKey: "launch")
+        ledge.removeAllActions()
         spin.scale = SCNVector3(1, 1, 1)
-        spin.position = SCNVector3(0, 36, 0)
-        let down = SCNAction.moveBy(x: 0, y: -36, z: 0, duration: 0.55)
+        let footprint = lastLook.map { CGFloat(0.18 + 0.22 * min($0.stage.spread / 14, 1)) } ?? 0.3
+        guard animated ?? (viewsShowing > 0) else {
+            settleHome()
+            contact.opacity = footprint
+            overrideMood(nil)
+            return
+        }
+        ledge.position = SCNVector3(0, -34, 0)
+        ledge.opacity = 0
+        let up = SCNAction.move(to: SCNVector3(0, 0, 0), duration: 0.6)
+        up.timingMode = .easeOut
+        ledge.runAction(.group([up, .fadeIn(duration: 0.35)]))
+        spin.position = SCNVector3(0, 34, 0)
+        let down = SCNAction.move(to: SCNVector3(0, 0, 0), duration: 0.55)
         down.timingMode = .easeIn
         let squash = SCNAction.sequence([Self.scaleY(from: 1, to: 0.88, duration: 0.08), Self.scaleY(from: 0.88, to: 1.03, duration: 0.14),
                                          Self.scaleY(from: 1.03, to: 1, duration: 0.12)])
-        spin.runAction(.sequence([.wait(duration: 0.35), down, squash, .run { _ in
-            DispatchQueue.main.async { Haptics.land() }
+        overrideMood(.surprised)
+        spin.runAction(.sequence([.wait(duration: 0.45), down, .run { [weak self] _ in
+            DispatchQueue.main.async {
+                Haptics.land()
+                self?.overrideMood(.happy)
+            }
+        }, squash, .wait(duration: 1.2), .run { [weak self] _ in
+            DispatchQueue.main.async { self?.overrideMood(nil) }
         }]), forKey: "launch")
-        let footprint = lastLook.map { CGFloat(0.18 + 0.22 * min($0.stage.spread / 14, 1)) } ?? 0.3
-        contact.runAction(.sequence([.wait(duration: 0.8), .fadeOpacity(to: footprint, duration: 0.2)]))
-        overrideMood(nil)
+        contact.opacity = 0
+        contact.runAction(.sequence([.wait(duration: 1.0), .fadeOpacity(to: footprint, duration: 0.2)]))
     }
+
+    /// NOCTIS on its sill, as it should be when nothing is moving it.
+    private func settleHome() {
+        spin.position = SCNVector3(0, 0, 0)
+        spin.scale = SCNVector3(1, 1, 1)
+        ledge.position = SCNVector3(0, 0, 0)
+        ledge.opacity = 1
+    }
+
+    /// The sill, its lip, the footprint and whatever stands beside NOCTIS: they drop away together at Start sleep.
+    let ledge = SCNNode()
 
     // MARK: - The sill
 
@@ -831,7 +908,8 @@ final class NoctisScene {
         let slabNode = SCNNode(geometry: slab)
         slabNode.position = SCNVector3(0, -30, Float(frontZ - depth / 2))
         slabNode.castsShadow = false
-        scene.rootNode.addChildNode(slabNode)
+        scene.rootNode.addChildNode(ledge)
+        ledge.addChildNode(slabNode)
         // The worn edge along the front, in the light's own colour of stone (white in sun, pale blue in rain).
         lipMaterial.lightingModel = .physicallyBased
         lipMaterial.roughness.contents = 0.5
@@ -840,7 +918,7 @@ final class NoctisScene {
         lip.geometry?.materials = [lipMaterial]
         lip.position = SCNVector3(0, -0.11, Float(frontZ - 0.12))
         lip.castsShadow = false
-        scene.rootNode.addChildNode(lip)
+        ledge.addChildNode(lip)
 
         // A faint darkening right where NOCTIS touches the stone, which turns with it and stays put when it hops.
         let plane = SCNPlane(width: 15.5, height: 15.5)
@@ -860,7 +938,7 @@ final class NoctisScene {
         holder.addChildNode(contact)
         contactTurn.addChildNode(holder)
         contactTurn.eulerAngles.y = Self.restAngle
-        scene.rootNode.addChildNode(contactTurn)
+        ledge.addChildNode(contactTurn)
     }
 
     private let lipMaterial = SCNMaterial()
@@ -1188,6 +1266,7 @@ struct NoctisStageView: UIViewRepresentable {
 
     /// What NOCTIS wears today, unless the owner turned the outfits off.
     static var season: NoctisSeason {
+        if let s = TestLab.shared.season { return s }
         #if DEBUG
         if let s = Demo.season { return s }
         if Demo.scenario != nil { return .none }

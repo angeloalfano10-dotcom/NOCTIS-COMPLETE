@@ -15,6 +15,8 @@ struct MainView: View {
     @State private var noctisPath: [MainTab]
     @State private var sheet: Sheet?
     @State private var stage = StageState()
+    /// True once the night screen covers the pages: they stop drawing NOCTIS.
+    @State private var nightCovers = false
 
     private enum Sheet: Identifiable {
         case profile, people, place, consent
@@ -63,18 +65,19 @@ struct MainView: View {
             people: { sheet = .people },
             place: { sheet = .place },
             tab: { choose($0) },
-            editAlarm: { openAlarmEditor($0) })
+            editAlarm: { openAlarmEditor($0) },
+            newAlarm: { hour, minute in openAlarmEditor(nil, at: (hour, minute)) })
     }
 
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack { TonightTab() }
-                .environment(\.activePage, tab == .tonight && sleep.state == .idle)
+                .environment(\.activePage, tab == .tonight && !nightCovers)
                 .tabItem { Label("Tonight", systemImage: "moon.stars.fill") }.tag(MainTab.tonight)
             SleepTab()
                 .tabItem { Label("Sleep", systemImage: "bed.double.fill") }.tag(MainTab.sleep)
             DeviceTab(path: $noctisPath)
-                .environment(\.activePage, tab == .device && noctisPath.isEmpty && sleep.state == .idle)
+                .environment(\.activePage, tab == .device && noctisPath.isEmpty && !nightCovers)
                 .tabItem { Label("NOCTIS", systemImage: "deskclock.fill") }.tag(MainTab.device)
         }
         .background(Brand.night.ignoresSafeArea())
@@ -88,15 +91,30 @@ struct MainView: View {
         }
         .animation(.easeInOut(duration: 0.45), value: sleep.state == .idle)
         .onChange(of: sleep.state == .idle) { _, idle in
-            if idle { NoctisScene.shared.land() }
+            if idle {
+                nightCovers = false
+                NoctisScene.shared.land()
+            } else {
+                // The page under the night screen keeps drawing NOCTIS until the night screen has fully faded in.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if sleep.state != .idle { nightCovers = true }
+                }
+            }
         }
+        .onAppear { nightCovers = sleep.state != .idle }
         .environment(stage)
         .sensoryFeedback(.selection, trigger: tab)
         .tint(Ink.accent)
-        .onAppear { stage.update(weather: model.current, place: model.local.place) }
+        .onAppear { stage.update(weather: TestLab.shared.weather(over: model.current), place: model.local.place) }
         .onChange(of: model.current) { _, now in
             // A new place clears the weather for a moment: keep the sky as it is until the new weather arrives.
-            if now != nil || model.local.place == nil { stage.update(weather: now, place: model.local.place) }
+            if now != nil || model.local.place == nil {
+                stage.update(weather: TestLab.shared.weather(over: now), place: model.local.place)
+            }
+        }
+        .onChange(of: TestLab.shared.sky) { _, _ in
+            stage.update(weather: TestLab.shared.weather(over: model.current), place: model.local.place)
         }
         .onChange(of: model.local.place) { _, place in stage.update(weather: stage.fade.weather, place: place) }
         .environment(\.noctisActions, actions)
@@ -133,7 +151,7 @@ struct MainView: View {
         }
     }
 
-    private func openAlarmEditor(_ alarm: DeviceAlarm?) {
+    private func openAlarmEditor(_ alarm: DeviceAlarm?, at time: (Int, Int)? = nil) {
         guard model.alarms != nil, model.remote?.boardOffline != true, model.reach == .online else {
             choose(.device)
             return
@@ -141,8 +159,9 @@ struct MainView: View {
         if let alarm {
             sheet = .alarmEditor(alarm, isNew: false, conflictMessage: nil)
         } else {
-            let fresh = preview.isOn ? DeviceAlarm(tone: 0, sunrise: 10)
+            var fresh = preview.isOn ? DeviceAlarm(tone: 0, sunrise: 10)
                 : DeviceAlarm(window: window, tone: tone, sunrise: sunrise)
+            if let time { fresh.hour = time.0; fresh.minute = time.1 }
             sheet = .alarmEditor(fresh, isNew: true, conflictMessage: nil)
         }
     }

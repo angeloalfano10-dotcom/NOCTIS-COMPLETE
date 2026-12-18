@@ -58,7 +58,7 @@ final class SleepCoachTests: XCTestCase {
         let nights = [night(15, bed: 23, quiet: 6), night(16, bed: 23, quiet: 7.5), night(17, bed: 23, quiet: 6.5)]
         let p = SleepCoach.patterns(nights: nights, calendar: utc)
         let avg = p.first { $0.id == "average" }!
-        XCTAssertEqual(avg.title, "You average 6 h 40 min of calm a night")
+        XCTAssertEqual(avg.title, "You average 6 h 40 min in bed a night")
         XCTAssertEqual(avg.detail, "2 of your last 3 nights came in under seven hours, the least most adults need.")
         let bed = p.first { $0.id == "bedtime" }!
         XCTAssertEqual(bed.title, "Your bedtime is steady")

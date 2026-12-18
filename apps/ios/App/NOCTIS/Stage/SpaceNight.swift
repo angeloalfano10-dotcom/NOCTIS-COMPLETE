@@ -27,14 +27,41 @@ final class SpaceNight {
     private let streaks = SCNNode()
     private var clouds: SCNParticleSystem?
     private var eyes = SCNNode()
+    private let glints = SCNNode()
+    /// The home page's sky, on a big card far behind everything, that falls away as NOCTIS rises.
+    private let backdrop = SCNNode()
+    private let streakRush = SCNNode()
     private let still: Bool
+    /// Half of what a hat adds on top: NOCTIS's middle sits that much below the middle of what is seen.
+    private var hatLift: Float = 0
+    /// Where NOCTIS floats once it has arrived, worked out from the gap the night screen leaves for it.
+    private var rest = SCNVector3(0, 4.6, 0)
+    private var screen = CGSize(width: 402, height: 874)
+    private var settled = false
 
     /// The camera: 60 cm in front, 38 degrees tall, lifted so NOCTIS sits low in the middle of the screen, under the clock.
     static let cameraZ: Float = 60
     static let cameraY: Float = 10.2
     static let fov: Float = 38
 
+    /// One made ahead, at Start sleep, while NOCTIS crouches on its sill: building space takes a moment.
+    private static var ready: SpaceNight?
+
+    static func prepare(season: NoctisSeason) {
+        if ready == nil { ready = SpaceNight(still: false, season: season) }
+    }
+
+    /// The one made ahead, if it suits, or a new one.
+    static func take(still: Bool, season: NoctisSeason) -> SpaceNight {
+        defer { ready = nil }
+        if let ready, !still, ready.season == season { return ready }
+        return SpaceNight(still: still, season: season)
+    }
+
+    private let season: NoctisSeason
+
     init(still: Bool, season: NoctisSeason) {
+        self.season = season
         self.still = still
         scene.background.contents = UIColor.black
         buildCamera()
@@ -65,9 +92,10 @@ final class SpaceNight {
         cam.zNear = 1
         cam.zFar = 6000
         cam.wantsHDR = true
-        cam.bloomIntensity = 0.9
-        cam.bloomThreshold = 0.82
-        cam.bloomBlurRadius = 14
+        // Bloom only for the Sun and the brightest stars: NOCTIS itself must never glow.
+        cam.bloomIntensity = 0.4
+        cam.bloomThreshold = 1.2
+        cam.bloomBlurRadius = 12
         cam.vignettingIntensity = 0.35
         cam.vignettingPower = 0.6
         camera.camera = cam
@@ -78,14 +106,14 @@ final class SpaceNight {
     // MARK: - Light
 
     private func buildLights() {
-        // The Sun, top left: warm, hard, the only real light.
+        // The Sun, up on the right: warm, hard, the only real light.
         let key = SCNLight()
         key.type = .directional
         key.color = UIColor(red: 1, green: 0.95, blue: 0.86, alpha: 1)
-        key.intensity = 1450
+        key.intensity = 950
         let keyNode = SCNNode()
         keyNode.light = key
-        keyNode.position = SCNVector3(-60, 60, 30)
+        keyNode.position = SCNVector3(60, 55, 40)
         keyNode.look(at: SCNVector3(0, 4, 0))
         scene.rootNode.addChildNode(keyNode)
 
@@ -96,7 +124,7 @@ final class SpaceNight {
         bounce.intensity = 260
         let bounceNode = SCNNode()
         bounceNode.light = bounce
-        bounceNode.position = SCNVector3(60, -20, 10)
+        bounceNode.position = SCNVector3(70, -10, 10)
         bounceNode.look(at: SCNVector3(0, 4, 0))
         scene.rootNode.addChildNode(bounceNode)
 
@@ -107,7 +135,7 @@ final class SpaceNight {
         rim.intensity = 520
         let rimNode = SCNNode()
         rimNode.light = rim
-        rimNode.position = SCNVector3(30, 20, -60)
+        rimNode.position = SCNVector3(-40, 20, -60)
         rimNode.look(at: SCNVector3(0, 4, 0))
         scene.rootNode.addChildNode(rimNode)
 
@@ -139,11 +167,18 @@ final class SpaceNight {
         stars.eulerAngles = SCNVector3(0.35, 2.2, 0.2)
         stars.renderingOrder = -100
         scene.rootNode.addChildNode(stars)
+        // Sharp stars, drawn as points a pixel or two across whatever the screen: many faint, a few bright.
+        for (count, size, bright, seed) in [(1800, 1.2, 0.55, UInt64(3)), (420, 2.0, 0.8, 5), (70, 3.0, 1.0, 9)] {
+            let node = SCNNode(geometry: Self.pointStars(count: count, size: CGFloat(size), brightness: Float(bright), seed: seed))
+            node.renderingOrder = -98
+            stars.addChildNode(node)
+        }
+        scene.rootNode.addChildNode(glints)
         // A handful of bright stars that twinkle, in front of the map.
         var r = Seeded(91)
-        for _ in 0..<26 {
+        for _ in 0..<12 {
             let p = Self.place(Float(r.next()), Float(pow(r.next(), 1.2) * 0.95), depth: 3000)
-            let size = CGFloat(r.range(6, 16))
+            let size = CGFloat(r.range(4, 10))
             let glint = SCNNode(geometry: SCNPlane(width: size, height: size))
             let gm = SCNMaterial()
             gm.lightingModel = .constant
@@ -159,14 +194,47 @@ final class SpaceNight {
                 let speed = r.range(0.8, 2.6)
                 glint.runAction(.repeatForever(.sequence([.fadeOpacity(to: low, duration: speed), .fadeOpacity(to: 1, duration: speed * 0.8)])))
             }
-            scene.rootNode.addChildNode(glint)
+            glints.addChildNode(glint)
         }
+    }
+
+    /// `count` stars on a big sphere round the camera, as points `size` pixels across, coloured like real stars.
+    private static func pointStars(count: Int, size: CGFloat, brightness: Float, seed: UInt64) -> SCNGeometry {
+        var r = Seeded(seed)
+        var positions = [SIMD3<Float>](), colors = [SIMD3<Float>]()
+        for _ in 0..<count {
+            let z = Float(r.range(-1, 1)), a = Float(r.range(0, 2 * .pi))
+            let s = (1 - z * z).squareRoot()
+            positions.append(SIMD3(s * cos(a), z, s * sin(a)) * 3500)
+            let k = brightness * Float(r.range(0.45, 1))
+            let t = r.next()
+            let c: SIMD3<Float> = t < 0.12 ? SIMD3(1, 0.78, 0.58) : t > 0.82 ? SIMD3(0.74, 0.84, 1) : SIMD3(1, 1, 1)
+            colors.append(c * k)
+        }
+        func source(_ a: [SIMD3<Float>], _ semantic: SCNGeometrySource.Semantic) -> SCNGeometrySource {
+            SCNGeometrySource(data: a.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: semantic, vectorCount: a.count,
+                              usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0,
+                              dataStride: MemoryLayout<SIMD3<Float>>.stride)
+        }
+        let indices = (0..<UInt32(count)).map { $0 }
+        let element = SCNGeometryElement(indices: indices, primitiveType: .point)
+        element.pointSize = size
+        element.minimumPointScreenSpaceRadius = size / 2
+        element.maximumPointScreenSpaceRadius = size / 2
+        let g = SCNGeometry(sources: [source(positions, .vertex), source(colors, .color)], elements: [element])
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = UIColor.white
+        m.writesToDepthBuffer = false
+        g.materials = [m]
+        return g
     }
 
     // MARK: - The Sun
 
     private func buildSun() {
-        sun.position = Self.place(0.06, 0.05, depth: 1600)
+        // Just past the right edge, level with the clock: its glow reaches in, its glare stays off the words.
+        sun.position = Self.place(1.06, 0.2, depth: 1600)
         let disc = SCNNode(geometry: SCNSphere(radius: 26))
         let dm = SCNMaterial()
         dm.lightingModel = .constant
@@ -176,9 +244,9 @@ final class SpaceNight {
         disc.geometry?.materials = [dm]
         sun.addChildNode(disc)
         // Corona and glare: soft sprites, bigger and fainter, and a thin flare streak across.
-        for (size, image, alpha) in [(150.0, SpaceArt.glow(r: 1, g: 0.93, b: 0.75), 1.0), (420.0, SpaceArt.glow(r: 1, g: 0.75, b: 0.45), 0.55),
-                                     (1100.0, SpaceArt.glow(r: 0.95, g: 0.6, b: 0.35), 0.28), (1300.0, SpaceArt.flare, 0.5)] {
-            let plane = SCNNode(geometry: SCNPlane(width: size, height: image === SpaceArt.flare ? size * 0.08 : size))
+        for (size, image, alpha) in [(150.0, SpaceArt.glow(r: 1, g: 0.93, b: 0.75), 0.9), (420.0, SpaceArt.glow(r: 1, g: 0.75, b: 0.45), 0.32),
+                                     (1100.0, SpaceArt.glow(r: 0.95, g: 0.6, b: 0.35), 0.12)] {
+            let plane = SCNNode(geometry: SCNPlane(width: size, height: size))
             let m = SCNMaterial()
             m.lightingModel = .constant
             m.diffuse.contents = image
@@ -200,7 +268,8 @@ final class SpaceNight {
     // MARK: - Jupiter
 
     private func buildJupiter() {
-        jupiter.position = Self.place(0.9, 0.7, depth: 640)
+        // Half off the right edge, beside NOCTIS, between the clock and the button: never behind words.
+        jupiter.position = Self.place(0.97, 0.66, depth: 1250)
         jupiter.eulerAngles = SCNVector3(0.05, 0, 0.055)
         let ball = SCNSphere(radius: 46)
         ball.segmentCount = 128
@@ -238,7 +307,8 @@ final class SpaceNight {
     // MARK: - Saturn
 
     private func buildSaturn() {
-        saturn.position = Self.place(0.16, 0.86, depth: 1000)
+        // Small, far off on the left, level with NOCTIS.
+        saturn.position = Self.place(0.1, 0.36, depth: 2300)
         saturn.eulerAngles = SCNVector3(0.42, 0.3, -0.38)
         let ball = SCNSphere(radius: 14)
         ball.segmentCount = 96
@@ -313,7 +383,15 @@ final class SpaceNight {
     // MARK: - NOCTIS
 
     private func buildNoctis(season: NoctisSeason) {
-        let shell = SCNNode(geometry: NoctisScene.printedCase)
+        // Its own copy of the case and paint: the home page's NOCTIS may be red with anger, this one is calm.
+        let geometry = NoctisScene.printedCase.copy() as! SCNGeometry
+        geometry.materials = geometry.materials.map { m in
+            let copy = m.copy() as! SCNMaterial
+            copy.multiply.contents = UIColor.white
+            copy.emission.contents = UIColor.black
+            return copy
+        }
+        let shell = SCNNode(geometry: geometry)
         noctis.addChildNode(shell)
         let front = SCNNode()
         front.position = SCNVector3(0, NoctisScene.windowY, NoctisScene.windowZ)
@@ -326,7 +404,10 @@ final class SpaceNight {
         eyes.addChildNode(NoctisScene.face(for: still ? .closed : .sleepy))
         front.addChildNode(eyes)
         noctis.addChildNode(front)
-        if let hat = NoctisProps.build(season).worn { noctis.addChildNode(hat) }
+        if let hat = NoctisProps.build(season).worn {
+            noctis.addChildNode(hat)
+            hatLift = 2.3
+        }
         // Turned a little, as on its sill, and floating about its middle.
         noctis.position = SCNVector3(0, -4.6, 0.92)
         float.addChildNode(noctis)
@@ -373,67 +454,169 @@ final class SpaceNight {
         c.particleColor = UIColor(white: 1, alpha: 0.55)
         c.blendMode = .alpha
         c.isLightingEnabled = false
-        c.emitterShape = SCNBox(width: 70, height: 2, length: 30, chamferRadius: 0)
+        c.emitterShape = SCNBox(width: 90, height: 2, length: 50, chamferRadius: 0)
         c.birthLocation = .volume
         let cloudNode = SCNNode()
-        cloudNode.position = SCNVector3(0, 46, 8)
+        cloudNode.position = SCNVector3(0, 52, -12)
         cloudNode.addParticleSystem(c)
         scene.rootNode.addChildNode(cloudNode)
         clouds = c
     }
 
-    /// Puts NOCTIS's middle at `fy` of the screen's height (0 top, 1 bottom), in the gap the night screen leaves for it.
-    func aim(at fy: Float) {
-        let h = 2 * Self.cameraZ * tan(Self.fov / 2 * .pi / 180)
-        camera.position.y = 4.6 + (min(max(fy, 0.2), 0.8) - 0.5) * h
+    // MARK: - Where NOCTIS is drawn
+
+    private static var tanHalf: Float { tan(fov / 2 * .pi / 180) }
+
+    /// The point `d` cm in front of the camera that is drawn at `p` on the screen.
+    private func point(_ p: CGPoint, distance d: Float) -> SCNVector3 {
+        let H = Float(screen.height), W = Float(screen.width), half = d * Self.tanHalf
+        return SCNVector3((Float(p.x) / W - 0.5) * 2 * half * W / H, Self.cameraY + (0.5 - Float(p.y) / H) * 2 * half,
+                          Self.cameraZ - d)
+    }
+
+    /// How far from the camera a centimetre is drawn `ppcm` points tall.
+    private func distance(ppcm: Float) -> Float { Float(screen.height) / (2 * Self.tanHalf * max(ppcm, 1)) }
+
+    /// The night screen's size and the gap it leaves for NOCTIS, both in screen points.
+    func layout(screen size: CGSize, gap: CGRect) {
+        guard size.height > 100, gap.height > 20 else { return }
+        screen = size
+        let seen: Float = 9.2 + hatLift * 2
+        let ppcm = Float(gap.height) * 0.9 / seen
+        var p = point(CGPoint(x: gap.midX, y: gap.midY), distance: distance(ppcm: ppcm))
+        p.y -= hatLift
+        rest = p
+        if settled || still { float.position = rest }
     }
 
     // MARK: - Arriving
 
-    /// The trip up from the sill. `duration` seconds; the screen's own words fade in near the end.
-    func arrive(duration: TimeInterval = 4.6) {
-        guard !still else { return }
-        // NOCTIS comes up from below, overshoots a touch and settles. The sky it leaves is the page's, fading over it.
-        float.position = SCNVector3(0, -34, 0)
-        float.eulerAngles = SCNVector3(-0.15, NoctisScene.restAngle * 0.7 + 0.6, -0.1)
-        let rise = SCNAction.move(to: SCNVector3(0, 5.4, 0), duration: duration * 0.62)
-        rise.timingMode = .easeOut
-        let settle = SCNAction.move(to: SCNVector3(0, 4.6, 0), duration: duration * 0.3)
+    /// The trip up. NOCTIS starts exactly where the home page left it, hovering over where its sill was, in front of the
+    /// same sky. Then it shoots up: the sky falls away below, clouds rush past, the Earth's curve drops out of sight, the
+    /// stars come out, and it slows, drifts to its place between the planets and falls asleep. `from` is the home page's
+    /// spot, or nil to rise in from below.
+    func arrive(from home: NoctisScene.Spot?, sky: UIImage?) {
+        guard !still else { arrived(); return }
+        settled = false
+        let start: SCNVector3
+        if let home {
+            start = point(home.centre, distance: distance(ppcm: Float(home.pointsPerCentimetre)))
+        } else {
+            start = SCNVector3(rest.x, rest.y - 30, rest.z)
+        }
+        float.position = start
+        // The home camera looks down a little on a NOCTIS turned to the side: start in the same pose.
+        float.eulerAngles = SCNVector3(0.14, NoctisScene.restAngle, 0)
+        setEyes(.happy)
+
+        // 1. Hold for the cross-fade from the home page (0.45 s), then the boost.
+        let boostAt = 0.45, boost = 1.7
+        let high = SCNVector3(start.x * 0.5 + rest.x * 0.5, max(start.y, rest.y) + 3.2, start.z * 0.6 + rest.z * 0.4)
+        let up = SCNAction.move(to: high, duration: boost)
+        up.timingMode = .easeInEaseOut
+        let stretch = SCNAction.sequence([.scale(to: 1, duration: 0), .customAction(duration: boost) { node, elapsed in
+            let t = Float(elapsed / CGFloat(boost))
+            let k = sin(t * .pi) * 0.05
+            node.scale = SCNVector3(1 - k * 0.5, 1 + k, 1 - k * 0.5)
+        }, .scale(to: 1, duration: 0.1)])
+        // 2. Then it slows, turns to face the stars and drifts to its place.
+        let settle = SCNAction.move(to: rest, duration: 2.2)
         settle.timingMode = .easeInEaseOut
-        let turn = SCNAction.rotateTo(x: 0.06, y: CGFloat(NoctisScene.restAngle * 0.7), z: 0.05, duration: duration * 0.9,
-                                      usesShortestUnitArc: true)
+        let turn = SCNAction.rotateTo(x: 0.06, y: CGFloat(NoctisScene.restAngle * 0.7), z: 0.05, duration: 2.6, usesShortestUnitArc: true)
         turn.timingMode = .easeInEaseOut
-        float.runAction(.group([.sequence([rise, settle]), turn])) { [weak self] in
-            DispatchQueue.main.async { self?.startFloating() }
+        float.runAction(.sequence([.wait(duration: boostAt), .group([up, .sequence([.wait(duration: boost * 0.5), turn])]), settle])) {
+            [weak self] in DispatchQueue.main.async { self?.settled = true; self?.startFloating() }
         }
-        // Clouds rush past for the first second.
-        clouds?.birthRate = 90
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration * 0.25) { [weak self] in self?.clouds?.birthRate = 0 }
-        // The Earth's curve rises into view below, then falls away.
-        earth.position = SCNVector3(-40, -250, -260)
+        noctis.runAction(.sequence([.wait(duration: boostAt), stretch]))
+
+        // The home sky, far behind, falls away and fades as NOCTIS climbs.
+        if let sky { showBackdrop(sky, boostAt: boostAt, boost: boost) }
+        // Clouds and thin streaks of air rush down past NOCTIS during the boost.
+        rush(clouds: clouds, from: boostAt + 0.1, for: 1.1, rate: 110)
+        startStreaks(at: boostAt + 0.2, for: 1.4, near: start)
+
+        // The Earth's curve shows below for a moment, then drops away.
+        earth.position = SCNVector3(-40, -270, -260)
         earth.opacity = 0
-        let earthIn = SCNAction.fadeIn(duration: duration * 0.2)
-        let earthAway = SCNAction.move(to: SCNVector3(-40, -560, -330), duration: duration * 0.95)
+        let earthAway = SCNAction.move(to: SCNVector3(-40, -620, -360), duration: 3.4)
         earthAway.timingMode = .easeIn
-        earth.runAction(.group([.sequence([.wait(duration: duration * 0.1), earthIn]), earthAway,
-                                .sequence([.wait(duration: duration * 0.7), .fadeOut(duration: duration * 0.3)])]))
-        // Stars and planets come out as the air thins.
-        for (node, delay) in [(stars, 0.15), (sun, 0.3), (jupiter, 0.45), (saturn, 0.55)] {
+        earth.runAction(.sequence([.wait(duration: boostAt + 0.7), .group([.fadeIn(duration: 0.5), earthAway,
+                                   .sequence([.wait(duration: 2.2), .fadeOut(duration: 1.0)])])]))
+
+        // Stars, then the Sun and the planets, come out as the air thins.
+        for (node, delay) in [(stars, 1.1), (glints, 1.4), (sun, 1.8), (jupiter, 2.0), (saturn, 2.3)] {
             node.opacity = 0
-            node.runAction(.sequence([.wait(duration: duration * delay), .fadeIn(duration: duration * 0.5)]))
+            node.runAction(.sequence([.wait(duration: delay), .fadeIn(duration: 1.4)]))
         }
-        jupiter.position.y -= 40
-        jupiter.runAction(.moveBy(x: 0, y: 40, z: 0, duration: duration))
-        // Eyes: wide at the stars, then sleepy, then shut.
-        setEyes(.open)
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration * 0.7) { [weak self] in self?.setEyes(.sleepy) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration * 1.15) { [weak self] in self?.setEyes(.closed) }
+        let jupiterRest = jupiter.position
+        jupiter.position.y -= 60
+        let jupiterUp = SCNAction.move(to: jupiterRest, duration: 3.6)
+        jupiterUp.timingMode = .easeOut
+        jupiter.runAction(.sequence([.wait(duration: 1.6), jupiterUp]))
+
+        // Eyes: happy on the sill, wide at the stars, then sleepy, then shut.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { [weak self] in self?.setEyes(.open) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.6) { [weak self] in self?.setEyes(.sleepy) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in self?.setEyes(.closed) }
     }
 
     /// No trip: already up there (a night that started a while ago, or opened again).
     func arrived() {
-        setEyes(still ? .closed : .closed)
+        float.position = rest
+        float.eulerAngles = SCNVector3(0.06, NoctisScene.restAngle * 0.7, 0.05)
+        settled = true
+        setEyes(.closed)
         startFloating()
+    }
+
+    private func showBackdrop(_ sky: UIImage, boostAt: TimeInterval, boost: TimeInterval) {
+        let depth: Float = 2400
+        let h = CGFloat(2 * depth * Self.tanHalf)
+        let w = h * screen.width / max(screen.height, 1)
+        let plane = SCNPlane(width: w * 1.02, height: h * 1.02)
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = sky
+        m.writesToDepthBuffer = false
+        plane.materials = [m]
+        backdrop.geometry = plane
+        backdrop.position = SCNVector3(0, Self.cameraY, Self.cameraZ - depth)
+        backdrop.renderingOrder = -95
+        backdrop.opacity = 1
+        if backdrop.parent == nil { scene.rootNode.addChildNode(backdrop) }
+        let fall = SCNAction.moveBy(x: 0, y: -h * 0.85, z: 0, duration: boost + 0.4)
+        fall.timingMode = .easeIn
+        backdrop.runAction(.sequence([.wait(duration: boostAt), .group([fall, .sequence([.wait(duration: boost * 0.35),
+                                      .fadeOut(duration: boost * 0.8)])]), .removeFromParentNode()]))
+    }
+
+    private func rush(clouds: SCNParticleSystem?, from: TimeInterval, for length: TimeInterval, rate: CGFloat) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + from) { clouds?.birthRate = rate }
+        DispatchQueue.main.asyncAfter(deadline: .now() + from + length) { clouds?.birthRate = 0 }
+    }
+
+    /// Long thin lines of light racing down past NOCTIS: the feeling of speed.
+    private func startStreaks(at: TimeInterval, for length: TimeInterval, near start: SCNVector3) {
+        let s = SCNParticleSystem()
+        s.particleImage = SpaceArt.streak
+        s.birthRate = 0
+        s.particleLifeSpan = 0.5
+        s.particleVelocity = 260
+        s.emittingDirection = SCNVector3(0, -1, 0)
+        s.spreadingAngle = 1
+        s.particleSize = 0.18
+        s.stretchFactor = 0.06
+        s.particleColor = UIColor(red: 0.8, green: 0.88, blue: 1, alpha: 0.55)
+        s.blendMode = .additive
+        s.isLightingEnabled = false
+        s.emitterShape = SCNBox(width: 70, height: 1, length: 30, chamferRadius: 0)
+        s.birthLocation = .volume
+        streakRush.position = SCNVector3(start.x, start.y + 40, start.z)
+        streakRush.removeAllParticleSystems()
+        streakRush.addParticleSystem(s)
+        if streakRush.parent == nil { scene.rootNode.addChildNode(streakRush) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + at) { s.birthRate = 70 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + at + length) { s.birthRate = 0 }
     }
 
     private func setEyes(_ mood: StageMood) {
@@ -511,7 +694,7 @@ final class SpaceNight {
         m.writesToDepthBuffer = false
         text.materials = [m]
         let z = SCNNode(geometry: text)
-        z.position = SCNVector3(3.6, 10.2 + noctis.position.y, 1.5)
+        z.position = SCNVector3(rest.x + 3.4, rest.y + 5.4 + hatLift * 1.6, rest.z + 1.5)
         z.scale = SCNVector3(0.5, 0.5, 0.5)
         z.opacity = 0
         scene.rootNode.addChildNode(z)
@@ -636,20 +819,16 @@ enum SpaceArt {
             c.setFillColor(color.cgColor)
             c.fillEllipse(in: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
         }
+        // Only the faint haze of far stars is painted: the map is seen magnified, so a painted star would be a blob. The
+        // stars you pick out one by one are points drawn at screen size (SpaceNight.pointStars).
         for _ in 0..<Int(16000 * k) {
             let x = r.next() * w, y = r.next() * h
-            star(x, y, 0.8 + r.next() * 0.9, 0.25 + r.next() * 0.5, r.next())
+            star(x, y, 0.8 + r.next() * 0.9, 0.08 + r.next() * 0.16, r.next())
         }
         for _ in 0..<Int(9000 * k) {
             let x = r.next() * w
             let y = bandY(x) + (r.next() + r.next() + r.next() - 1.5) * h * 0.07
-            star(x, y, 0.7 + r.next() * 0.9, 0.3 + r.next() * 0.5, r.next())
-        }
-        for _ in 0..<1400 {
-            let x = r.next() * w, y = r.next() * h
-            let size = 1.8 + r.next() * 1.8
-            glow(x, y, size * 2.6, .white, 0.18)
-            star(x, y, size, 0.75 + r.next() * 0.25, r.next())
+            star(x, y, 0.7 + r.next() * 0.9, 0.1 + r.next() * 0.2, r.next())
         }
     }
 

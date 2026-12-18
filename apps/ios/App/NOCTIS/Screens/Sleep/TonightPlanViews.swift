@@ -31,6 +31,12 @@ final class Trials {
         save()
     }
 
+    /// Testing mode: forgets every promise.
+    func forgetAll() {
+        promises = [:]
+        save()
+    }
+
     /// Takes back tonight's promise, when it was tapped by mistake.
     func cancel(_ tip: String, now: Date = Date()) {
         guard var dates = promises[tip], let last = dates.last, now.timeIntervalSince(last) < 20 * 3600 else { return }
@@ -388,5 +394,153 @@ struct TrialMorning: View {
                 Tile { TrialRow(result: result) }
             }
         }
+    }
+}
+
+// MARK: - Alarm ideas
+
+/// Wake times that fit the person's bedtime: the one that gives their goal, and ones that end a sleep cycle. One tap sets
+/// it on NOCTIS (the alarm sheet opens with the time filled in).
+struct AlarmIdeasCard: View {
+    let nights: [SleepNight]
+    let schedule: SleepSchedule
+    let now: Date
+    @Environment(\.noctisActions) private var actions
+    @State private var goal = SleepGoal.shared
+
+    var body: some View {
+        let (bed, why) = bedtime
+        let settles = nights.compactMap(\.latency)
+        let settle = settles.isEmpty ? 15 * 60 : min(45 * 60, settles.reduce(0, +) / Double(settles.count))
+        let ideas = AlarmIdea.ideas(bedtime: bed, settle: settle, goal: goal.seconds) {
+            $0.formatted(date: .omitted, time: .shortened)
+        }
+        Tile {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Alarm ideas for tomorrow", systemImage: "alarm.waves.left.and.right.fill")
+                    .noctis(.eyebrow, .custom(Brand.dawn))
+                Text(why).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 10) {
+                    ForEach(ideas) { idea in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(idea.title)
+                                    .font(.sora(idea.best ? 30 : 24, .light, relativeTo: .title))
+                                    .foregroundStyle(.white)
+                                    .monospacedDigit()
+                                Text(idea.detail).noctis(.footnote, .custom(idea.best ? Brand.dawn : CoachInk.soft))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Button {
+                                Haptics.tap()
+                                actions.newAlarm(idea.hour, idea.minute)
+                            } label: {
+                                Text("Set").font(.headline)
+                                    .foregroundStyle(idea.best ? Brand.ink : .white)
+                                    .frame(minWidth: 64, minHeight: 44)
+                                    .background(idea.best ? Brand.dawn : CoachInk.iconWell, in: Capsule())
+                            }
+                            .accessibilityLabel("Set an alarm for \(idea.title)")
+                        }
+                        .padding(12)
+                        .background(Color.white.opacity(idea.best ? 0.07 : 0.03), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                }
+                Text("Waking at the end of a sleep cycle (about every 90 minutes) often feels lighter. It’s a rule of thumb, not a measurement.")
+                    .noctis(.footnote, .custom(CoachInk.soft))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The bedtime the ideas start from, and the sentence that says which one it is.
+    private var bedtime: (Date, String) {
+        let calendar = Calendar.current
+        if let usual = schedule.usualBed,
+           let next = calendar.nextDate(after: now.addingTimeInterval(-3600), matching: usual, matchingPolicy: .nextTime) {
+            let text = next.formatted(date: .omitted, time: .shortened)
+            return (next, "If you’re in bed around \(text), your usual time:")
+        }
+        let hour = calendar.component(.hour, from: now)
+        if hour >= 20 || hour < 3 {
+            let t = now.timeIntervalSinceReferenceDate
+            let soon = Date(timeIntervalSinceReferenceDate: (t / 900).rounded(.up) * 900)
+            return (soon, "If you go to bed at \(soon.formatted(date: .omitted, time: .shortened)):")
+        }
+        let eleven = calendar.nextDate(after: now, matching: DateComponents(hour: 23, minute: 0), matchingPolicy: .nextTime) ?? now
+        return (eleven, "If you go to bed at 11 PM:")
+    }
+}
+
+// MARK: - Your schedule
+
+/// When you went to bed and got up, the last seven nights, as bars on a clock: the steadier they line up, the better.
+struct ScheduleCard: View {
+    let schedule: SleepSchedule
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        Tile {
+            VStack(alignment: .leading, spacing: 14) {
+                if let bed = schedule.usualBed, let up = schedule.usualUp {
+                    Text("You usually go to bed around \(text(bed)) and get up around \(text(up)).")
+                        .noctis(.headline, .night)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let steadiness = schedule.steadiness {
+                        Text(steadiness).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text("Three nights and NOCTIS shows your usual bedtime and how steady it is.")
+                        .noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+                }
+                if !schedule.nights.isEmpty { chart }
+            }
+        }
+        .onAppear { withAnimation(reduceMotion ? nil : .smooth(duration: 0.9).delay(0.15)) { shown = true } }
+    }
+
+    private var chart: some View {
+        let lo = max(6 * 60, (schedule.nights.map(\.bed).min() ?? 600) - 45)
+        let hi = min(24 * 60, (schedule.nights.map(\.up).max() ?? 1140) + 45)
+        let span = max(hi - lo, 60)
+        return VStack(spacing: 7) {
+            ForEach(schedule.nights) { n in
+                HStack(spacing: 10) {
+                    Text(n.start.addingTimeInterval(12 * 3600).formatted(.dateTime.weekday(.abbreviated)))
+                        .font(.caption.weight(.semibold)).foregroundStyle(CoachInk.soft)
+                        .frame(width: 34, alignment: .leading)
+                    GeometryReader { geo in
+                        let x0 = (n.bed - lo) / span * geo.size.width, x1 = (n.up - lo) / span * geo.size.width
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.06))
+                            Capsule()
+                                .fill(LinearGradient(colors: [Color(hex: 0x7C8CFF), Brand.dawn], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(8, (x1 - x0) * (shown ? 1 : 0.05)))
+                                .offset(x: x0)
+                        }
+                    }
+                    .frame(height: 12)
+                }
+                .accessibilityElement()
+                .accessibilityLabel("\(n.start.formatted(date: .abbreviated, time: .shortened)) to \(n.end.formatted(date: .omitted, time: .shortened))")
+            }
+            HStack {
+                Text(label(lo)); Spacer(); Text(label((lo + hi) / 2)); Spacer(); Text(label(hi))
+            }
+            .font(.caption2.weight(.medium)).foregroundStyle(CoachInk.soft)
+            .padding(.leading, 44)
+        }
+    }
+
+    private func text(_ c: DateComponents) -> String {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: c.hour, minute: c.minute))?
+            .formatted(date: .omitted, time: .shortened) ?? ""
+    }
+
+    private func label(_ afterNoon: Double) -> String {
+        let m = (Int(afterNoon) + 12 * 60) % (24 * 60)
+        return text(DateComponents(hour: m / 60, minute: (m % 60) / 15 * 15))
     }
 }

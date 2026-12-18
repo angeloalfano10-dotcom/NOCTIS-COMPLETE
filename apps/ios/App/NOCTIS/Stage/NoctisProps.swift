@@ -170,6 +170,14 @@ enum PropMaterial {
         return m
     }
 
+    /// A soft round light, for small glowing bulbs.
+    static let glowDot: UIImage = image(CGSize(width: 64, height: 64)) { c in
+        let colours = [UIColor.white.withAlphaComponent(0.9).cgColor, UIColor.white.withAlphaComponent(0).cgColor] as CFArray
+        let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours, locations: [0, 1])!
+        c.drawRadialGradient(g, startCenter: CGPoint(x: 32, y: 32), startRadius: 0, endCenter: CGPoint(x: 32, y: 32), endRadius: 32,
+                             options: [])
+    }
+
     /// A fine woven texture as a normal map: felt and velvet catch the light in tiny ridges.
     static let fabricNormal: UIImage = normalMap(size: 256) { x, y in
         let fx = Float(x) / 256, fy = Float(y) / 256
@@ -227,7 +235,7 @@ enum NoctisProps {
     /// it (it stays put).
     static func build(_ season: NoctisSeason) -> (worn: SCNNode?, beside: SCNNode?) {
         switch season {
-        case .christmas: return (santaHat(), nil)
+        case .christmas: return (santaHat(), christmasDecor())
         case .newYear: return (partyHat(), nil)
         case .valentine: return (nil, heart())
         case .easter: return (nil, eggs())
@@ -237,72 +245,218 @@ enum NoctisProps {
         }
     }
 
-    // A red velvet hat, white fur round the brim, the tip flopping over to one side with a fluffy bobble.
+    /// A rounded rectangle, as a superellipse: `n` 2 is an ellipse, higher is squarer.
+    static func superellipse(_ u: Float, a: Float, b: Float, n: Float) -> SIMD2<Float> {
+        let t = u * 2 * .pi
+        let c = cos(t), s = sin(t)
+        let x = a * (c < 0 ? -1 : 1) * pow(abs(c), 2 / n)
+        let z = b * (s < 0 ? -1 : 1) * pow(abs(s), 2 / n)
+        return SIMD2(x, z)
+    }
+
+    // A red velvet hat made for NOCTIS's top: the brim follows the case's long, narrow top (9.1 by 3.4 cm), the cone rises
+    // from it, rounds off and leans to one side, and a fluffy bobble sits on the tip. Every part is a closed, solid shape
+    // drawn from both sides, so nothing shows through from any angle.
     static func santaHat() -> SCNNode {
         let hat = SCNNode()
         hat.name = "prop.santa"
-        // The cone: wide at the brim, narrowing as it rises, then bending over and hanging down the side.
-        let spine: (Float) -> SIMD3<Float> = { v in
-            let rise = min(v / 0.55, 1)
-            let bend = max(0, (v - 0.35) / 0.65)
-            let x = -sin(bend * 1.9) * 3.9
-            let y = rise * 4.6 + sin(bend * 1.9) * 0.9 - bend * bend * 2.4
-            let z = -bend * 0.8
-            return SIMD3(x, y, z)
+        let topY: Float = 8.95, midZ: Float = 0.1
+        let height: Float = 4.2, lean: Float = -2.6
+        // The cone, slice by slice: each slice a rounded rectangle that turns into a circle as it rises.
+        let centre: (Float) -> SIMD3<Float> = { v in
+            SIMD3(lean * pow(v, 1.7), topY + height * (1 - pow(1 - v, 1.35)), midZ - 0.5 * v * v)
         }
-        let cone = Mesh.tube(sides: 64, steps: 96, spine: spine, radius: { u, v in
-            let base: Float = 3.35 * pow(1 - v, 0.85) + 0.18
-            // Soft folds in the fabric.
-            let fold = 1 + 0.035 * sin(u * 2 * .pi * 5 + v * 7) * (1 - v)
-            return base * fold
-        }, shade: { u, v in
-            // Darker in the folds and deep inside the bend, like real velvet.
-            0.78 + 0.22 * (0.5 + 0.5 * sin(u * 2 * .pi * 5 + v * 7)) - 0.15 * max(0, v - 0.6)
-        }, uvScale: SIMD2(6, 10))
-        cone.materials = [PropMaterial.pbr(UIColor(red: 0.72, green: 0.04, blue: 0.09, alpha: 1), roughness: 0.82,
-                                           normal: PropMaterial.fabricNormal, normalScale: 1, normalIntensity: 0.6)]
+        let cone = Mesh.surface(u: 96, v: 64, point: { u, v in
+            let a: Float = 4.55 * pow(1 - v, 0.95) + 0.32
+            let b: Float = 2.0 * pow(1 - v, 0.6) + 0.32
+            let n: Float = 2 + 3.2 * pow(1 - v, 2)
+            // Soft folds in the fabric, deepest near the brim.
+            let fold = 1 + 0.045 * sin(u * 2 * .pi * 6 + v * 5) * (1 - v)
+            let q = superellipse(u, a: a * fold, b: b * fold, n: n)
+            let c = centre(v)
+            return SIMD3(c.x + q.x, c.y, c.z + q.y)
+        }, inside: { _, v in centre(v) }, shade: { u, v in
+            0.8 + 0.2 * (0.5 + 0.5 * sin(u * 2 * .pi * 6 + v * 5)) - 0.12 * v
+        }, uvScale: SIMD2(8, 6))
+        let velvet = PropMaterial.pbr(UIColor(red: 0.74, green: 0.05, blue: 0.1, alpha: 1), roughness: 0.78,
+                                      normal: PropMaterial.fabricNormal, normalScale: 1, normalIntensity: 0.35)
+        velvet.isDoubleSided = true
+        cone.materials = [velvet]
         let coneNode = SCNNode(geometry: cone)
         coneNode.castsShadow = true
-        coneNode.position = SCNVector3(0, 0.55, 0)
         hat.addChildNode(coneNode)
 
-        // The fur brim: a fat ring, lumpy all over.
-        let fur = PropMaterial.pbr(UIColor(white: 0.97, alpha: 1), roughness: 1, normal: PropMaterial.furNormal,
-                                   normalScale: 3, normalIntensity: 1.0)
-        let brim = Mesh.tube(sides: 40, steps: 120, spine: { v in
-            let a = v * 2 * .pi
-            return SIMD3(cos(a) * 3.45, 0, sin(a) * 3.45)
+        // The fur brim: a soft round roll that hugs the top, gently lumpy, never spiky.
+        let fur = PropMaterial.pbr(UIColor(white: 0.96, alpha: 1), roughness: 1, normal: PropMaterial.furNormal,
+                                   normalScale: 2, normalIntensity: 0.45)
+        fur.isDoubleSided = true
+        let ringA: Float = 4.95, ringB: Float = 2.3
+        let brim = Mesh.tube(sides: 36, steps: 160, spine: { v in
+            let q = superellipse(v, a: ringA, b: ringB, n: 4.2)
+            return SIMD3(q.x, topY + 0.05, midZ + q.y)
         }, radius: { u, v in
-            let a = v * 2 * .pi, b = u * 2 * .pi
-            let p = SIMD3<Float>(cos(a) * 3.45 + cos(b), sin(b), sin(a) * 3.45) * 1.9
-            return 0.82 * (1 + Noise.fbm(p, octaves: 4) * 0.55)
+            let q = superellipse(v, a: ringA, b: ringB, n: 4.2)
+            let b = u * 2 * .pi
+            let p = SIMD3<Float>(q.x + cos(b) * 0.8, sin(b) * 0.8, q.y) * 1.6
+            return 0.78 * (1 + Noise.fbm(p, octaves: 3) * 0.16)
         }, shade: { u, v in
-            let a = v * 2 * .pi, b = u * 2 * .pi
-            let p = SIMD3<Float>(cos(a) * 3.45 + cos(b), sin(b), sin(a) * 3.45) * 5
-            return 0.86 + Noise.fbm(p, octaves: 3) * 0.5
-        }, uvScale: SIMD2(4, 24))
+            let q = superellipse(v, a: ringA, b: ringB, n: 4.2)
+            let p = SIMD3<Float>(q.x, Float(u) * 2, q.y) * 4
+            return 0.9 + Noise.fbm(p, octaves: 3) * 0.2
+        }, uvScale: SIMD2(3, 30))
         brim.materials = [fur]
         let brimNode = SCNNode(geometry: brim)
-        brimNode.scale = SCNVector3(1, 0.82, 1)
-        brimNode.position = SCNVector3(0, 0.55, 0)
         brimNode.castsShadow = true
         hat.addChildNode(brimNode)
 
-        // The bobble on the end.
+        // The bobble on the tip.
         let bobble = Mesh.blob(rings: 40, segments: 56, radius: { d in
-            0.95 * (1 + Noise.fbm(d * 3.2, octaves: 4) * 0.5)
-        }, shade: { d in 0.85 + Noise.fbm(d * 7, octaves: 3) * 0.5 })
+            0.95 * (1 + Noise.fbm(d * 2.6, octaves: 3) * 0.14)
+        }, shade: { d in 0.9 + Noise.fbm(d * 6, octaves: 3) * 0.2 })
         bobble.materials = [fur]
         let bobbleNode = SCNNode(geometry: bobble)
-        let tip = spine(1)
-        bobbleNode.position = SCNVector3(tip.x, tip.y + 0.55, tip.z)
+        let tip = centre(1)
+        bobbleNode.position = SCNVector3(tip.x - 0.25, tip.y + 0.35, tip.z)
         bobbleNode.castsShadow = true
         hat.addChildNode(bobbleNode)
-
-        // Sits on the top, pushed back a little and tipped to the right, at a jaunty angle.
-        hat.position = SCNVector3(0.55, 9.0, -0.9)
-        hat.eulerAngles = SCNVector3(-0.08, 0.25, -0.17)
         return hat
+    }
+
+    // Christmas on the sill: three wrapped presents with ribbons and bows, and a string of little lights along the front.
+    static func christmasDecor() -> SCNNode {
+        let group = SCNNode()
+        group.name = "prop.christmas"
+        let gifts: [(size: SIMD3<Float>, at: SIMD3<Float>, turn: Float, paper: UIColor, ribbon: UIColor, pattern: Int)] = [
+            (SIMD3(3.4, 2.9, 3.0), SIMD3(-7.7, 0, -0.2), 0.35, UIColor(red: 0.08, green: 0.32, blue: 0.22, alpha: 1),
+             UIColor(red: 0.86, green: 0.1, blue: 0.14, alpha: 1), 0),
+            (SIMD3(2.2, 1.9, 2.2), SIMD3(-6.3, 0, 3.1), -0.25, UIColor(red: 0.95, green: 0.93, blue: 0.88, alpha: 1),
+             UIColor(red: 0.8, green: 0.62, blue: 0.24, alpha: 1), 1),
+            (SIMD3(2.5, 2.1, 2.4), SIMD3(7.1, 0, 1.4), 0.5, UIColor(red: 0.72, green: 0.06, blue: 0.1, alpha: 1),
+             UIColor(red: 0.96, green: 0.95, blue: 0.92, alpha: 1), 2),
+        ]
+        for g in gifts { group.addChildNode(gift(g.size, paper: g.paper, ribbon: g.ribbon, pattern: g.pattern, at: g.at, turn: g.turn)) }
+        group.addChildNode(fairyLights())
+        return group
+    }
+
+    private static func gift(_ size: SIMD3<Float>, paper: UIColor, ribbon: UIColor, pattern: Int, at: SIMD3<Float>, turn: Float) -> SCNNode {
+        let node = SCNNode()
+        let wrap = PropMaterial.image(CGSize(width: 256, height: 256), opaque: true) { c in
+            c.setFillColor(paper.cgColor)
+            c.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+            var light: CGFloat = 0, a: CGFloat = 0
+            paper.getWhite(&light, alpha: &a)
+            let ink = light > 0.6 ? UIColor(red: 0.75, green: 0.1, blue: 0.12, alpha: 0.85) : UIColor(white: 1, alpha: 0.55)
+            c.setFillColor(ink.cgColor)
+            c.setStrokeColor(ink.cgColor)
+            switch pattern {
+            case 0:
+                for x in stride(from: 0, to: 256, by: 32) { for y in stride(from: 0, to: 256, by: 32) {
+                    let off = (y / 32) % 2 == 0 ? 0 : 16
+                    c.fillEllipse(in: CGRect(x: x + off + 12, y: y + 12, width: 7, height: 7))
+                } }
+            case 1:
+                c.setLineWidth(10)
+                for i in stride(from: -256, to: 512, by: 40) {
+                    c.move(to: CGPoint(x: i, y: 0)); c.addLine(to: CGPoint(x: i + 256, y: 256))
+                }
+                c.strokePath()
+            default:
+                c.setLineWidth(3)
+                for x in stride(from: 16, to: 256, by: 48) { for y in stride(from: 16, to: 256, by: 48) {
+                    // Little snowflakes.
+                    for k in 0..<3 {
+                        let ang = CGFloat(k) * .pi / 3
+                        c.move(to: CGPoint(x: CGFloat(x) - cos(ang) * 9, y: CGFloat(y) - sin(ang) * 9))
+                        c.addLine(to: CGPoint(x: CGFloat(x) + cos(ang) * 9, y: CGFloat(y) + sin(ang) * 9))
+                    }
+                } }
+                c.strokePath()
+            }
+        }
+        let paperMat = PropMaterial.pbr(.white, roughness: 0.55, clearCoat: 0.25)
+        paperMat.diffuse.contents = wrap
+        let box = SCNBox(width: CGFloat(size.x), height: CGFloat(size.y), length: CGFloat(size.z), chamferRadius: 0.12)
+        box.materials = [paperMat]
+        let boxNode = SCNNode(geometry: box)
+        boxNode.position = SCNVector3(0, size.y / 2, 0)
+        boxNode.castsShadow = true
+        node.addChildNode(boxNode)
+        let satin = PropMaterial.pbr(ribbon, roughness: 0.3, clearCoat: 0.6)
+        let w: Float = min(size.x, size.z) * 0.16
+        for (bw, bl) in [(w, size.z + 0.06), (size.x + 0.06, w)] {
+            let band = SCNBox(width: CGFloat(bw), height: CGFloat(size.y + 0.06), length: CGFloat(bl), chamferRadius: 0.03)
+            band.materials = [satin]
+            let bandNode = SCNNode(geometry: band)
+            bandNode.position = SCNVector3(0, size.y / 2, 0)
+            node.addChildNode(bandNode)
+        }
+        // The bow: two loops and a knot.
+        for side: Float in [-1, 1] {
+            let loop = SCNTorus(ringRadius: CGFloat(w * 1.6), pipeRadius: CGFloat(w * 0.28))
+            loop.materials = [satin]
+            let loopNode = SCNNode(geometry: loop)
+            loopNode.scale = SCNVector3(1, 1, 0.45)
+            loopNode.eulerAngles = SCNVector3(0, 0, Float.pi / 2 - side * 0.55)
+            loopNode.position = SCNVector3(side * w * 1.3, size.y + w * 0.9, 0)
+            node.addChildNode(loopNode)
+        }
+        let knot = SCNSphere(radius: CGFloat(w * 0.5))
+        knot.materials = [satin]
+        let knotNode = SCNNode(geometry: knot)
+        knotNode.position = SCNVector3(0, size.y + w * 0.3, 0)
+        node.addChildNode(knotNode)
+        node.position = SCNVector3(at.x, at.y, at.z)
+        node.eulerAngles.y = turn
+        return node
+    }
+
+    /// Tiny warm lights on a dark wire, draped along the front of the sill, each twinkling at its own pace.
+    private static func fairyLights() -> SCNNode {
+        let node = SCNNode()
+        let wireMat = PropMaterial.pbr(UIColor(red: 0.1, green: 0.14, blue: 0.1, alpha: 1), roughness: 0.6)
+        let z: Float = 7.6
+        let spine: (Float) -> SIMD3<Float> = { v in
+            let x = -22 + v * 44
+            let sag = abs(sin(v * .pi * 5)) * 0.55
+            return SIMD3(x, 0.18 + sag * 0.2, z + sag * 0.7)
+        }
+        let wire = Mesh.tube(sides: 8, steps: 200, spine: spine, radius: { _, _ in 0.045 })
+        wire.materials = [wireMat]
+        node.addChildNode(SCNNode(geometry: wire))
+        let colours: [UIColor] = [UIColor(red: 1, green: 0.78, blue: 0.45, alpha: 1), UIColor(red: 1, green: 0.32, blue: 0.3, alpha: 1),
+                                  UIColor(red: 0.45, green: 0.9, blue: 0.55, alpha: 1), UIColor(red: 0.45, green: 0.65, blue: 1, alpha: 1)]
+        for i in 0..<28 {
+            let v = (Float(i) + 0.5) / 28
+            let p = spine(v)
+            let bulb = SCNSphere(radius: 0.2)
+            bulb.segmentCount = 16
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            let colour = colours[i % colours.count]
+            m.diffuse.contents = colour
+            m.emission.contents = colour
+            bulb.materials = [m]
+            let b = SCNNode(geometry: bulb)
+            b.position = SCNVector3(p.x, p.y + 0.12, p.z)
+            b.scale = SCNVector3(0.8, 1.15, 0.8)
+            let glow = SCNNode(geometry: SCNPlane(width: 1.3, height: 1.3))
+            let g = SCNMaterial()
+            g.lightingModel = .constant
+            g.diffuse.contents = PropMaterial.glowDot
+            g.multiply.contents = colour
+            g.blendMode = .add
+            g.writesToDepthBuffer = false
+            glow.geometry?.materials = [g]
+            glow.constraints = [SCNBillboardConstraint()]
+            b.addChildNode(glow)
+            let low = SCNAction.fadeOpacity(to: 0.45, duration: Double.random(in: 0.8...1.8))
+            let high = SCNAction.fadeOpacity(to: 1, duration: Double.random(in: 0.8...1.8))
+            low.timingMode = .easeInEaseOut; high.timingMode = .easeInEaseOut
+            b.runAction(.sequence([.wait(duration: Double.random(in: 0...2)), .repeatForever(.sequence([low, high]))]))
+            node.addChildNode(b)
+        }
+        return node
     }
 
     // A striped party cone in gold and midnight, with a little gold bobble and an elastic you can't see.
