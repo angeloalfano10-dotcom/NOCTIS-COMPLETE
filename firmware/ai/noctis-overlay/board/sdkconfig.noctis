@@ -40,9 +40,10 @@ CONFIG_LWIP_TCP_RECVMBOX_SIZE=16
 # LVGL for the SleepOS UI
 CONFIG_LV_USE_TINY_TTF=y
 CONFIG_LV_USE_SNAPSHOT=y
-CONFIG_LV_DEF_REFR_PERIOD=15
+CONFIG_LV_DEF_REFR_PERIOD=12
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1
+CONFIG_LV_DRAW_THREAD_STACK_SIZE=4608
 CONFIG_LV_DRAW_THREAD_PRIO=1
 # faster drawing: cached style lookups, no style checks on every access, and room for the eyes' many corner
 # radii in the circle cache (4 entries were recomputed every frame)

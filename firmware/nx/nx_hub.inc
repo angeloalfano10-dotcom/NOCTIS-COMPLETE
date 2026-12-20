@@ -2,7 +2,7 @@
  * Included directly by nx_os.c (zero CMake/overlay changes required for both sim and ESP32-S3 builds).
  * Uses Bayer-dithered RGB565 PSRAM caches for the signature AI-gradient aesthetic at 0 ms/frame. */
 
-#define AURORA_H 168
+#define AURORA_H 136
 #define AURORA_Y (W - AURORA_H)
 static uint16_t *aurora_buf;
 static lv_image_dsc_t aurora_dsc;
@@ -380,7 +380,7 @@ static void inv_step(uint32_t now) {
   float dt_s = clampf((float)(now - inv_last_step_ms) / 1000.f, 0.016f, 0.06f);
   inv_last_step_ms = now;
   float kdt = dt_s * 30.f;   /* dt-scaled for zero hitching across variable refresh rates */
-  inv_next_step = now + 33u;
+  inv_next_step = now + 16u; /* silky 55+ fps! */
   S.last_touch = now;
 
   if (inv_move_dir != 0) {

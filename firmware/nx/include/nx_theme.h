@@ -24,7 +24,7 @@ typedef enum {
   NX_IC_SUN, NX_IC_CAL, NX_IC_HOME, NX_IC_DOTS, NX_IC_SPEAKER, NX_IC_WIFI,
   NX_IC_ARROW_R, NX_IC_ARROW_L, NX_IC_TIMER, NX_IC_GAME, NX_IC_SNAKE, NX_IC_PLUS, NX_IC_SLIDERS
 } nx_icon_kind;
-typedef struct { lv_obj_t *root; lv_obj_t *part[10]; lv_point_precise_t pts[8][6]; int n; nx_icon_kind kind; int size; } nx_icon;
+typedef struct { lv_obj_t *root; nx_icon_kind kind; int size; lv_color_t col; bool has_col; } nx_icon;
 void nx_icon_create(nx_icon *ic, lv_obj_t *parent, nx_icon_kind k, int size);
 void nx_icon_set_kind(nx_icon *ic, nx_icon_kind k);
 void nx_icon_color(nx_icon *ic, lv_color_t c, lv_color_t cutout);   /* cutout = colour behind the icon (for the crescent) */

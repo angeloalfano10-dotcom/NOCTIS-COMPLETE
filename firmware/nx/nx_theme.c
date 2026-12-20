@@ -72,106 +72,34 @@ const lv_font_t *nx_font(int w, int px) {
   return f;
 }
 
-/* ---- icons (24-unit grid) ---- */
-static lv_obj_t *prim(lv_obj_t *p) { lv_obj_t *o = lv_obj_create(p); lv_obj_remove_style_all(o); lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE); return o; }
-static void circ(lv_obj_t *o, float cx, float cy, float r, float s, bool ring, float bw) {
-  lv_obj_set_size(o, (int)(r * 2 * s + .5f), (int)(r * 2 * s + .5f)); lv_obj_set_pos(o, (int)((cx - r) * s + .5f), (int)((cy - r) * s + .5f));
-  lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
-  if (ring) { lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(o, (int)(bw * s + .5f) < 1 ? 1 : (int)(bw * s + .5f), 0); lv_obj_set_style_border_opa(o, LV_OPA_COVER, 0); }
-  else { lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0); lv_obj_set_style_border_width(o, 0, 0); }
-}
-static void rect(lv_obj_t *o, float x, float y, float w, float h, float rad, float s) {
-  lv_obj_set_size(o, (int)(w * s + .5f), (int)(h * s + .5f)); lv_obj_set_pos(o, (int)(x * s + .5f), (int)(y * s + .5f));
-  lv_obj_set_style_radius(o, (int)(rad * s + .5f), 0); lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-}
-static void stroke(nx_icon *ic, int idx, lv_obj_t *o, const float *xy, int n, float s, float w) {
-  for (int i = 0; i < n; i++) { ic->pts[idx][i].x = xy[i * 2] * s; ic->pts[idx][i].y = xy[i * 2 + 1] * s; }
-  lv_line_set_points(o, ic->pts[idx], n); lv_obj_set_style_line_width(o, (int)(w * s + .5f) < 2 ? 2 : (int)(w * s + .5f), 0); lv_obj_set_style_line_rounded(o, true, 0);
-}
+/* ---- icons (4x-supersampled A8 alpha bitmaps — Lucide/SF-Symbols quality, 1 LVGL object per icon!) ---- */
+#include "nx_icons.inc"
 
 void nx_icon_set_kind(nx_icon *ic, nx_icon_kind k) {
-  ic->kind = k; float s = ic->size / 24.f;
-  for (int i = 0; i < 10; i++) if (ic->part[i]) { lv_obj_delete(ic->part[i]); ic->part[i] = NULL; }
-  ic->n = 0;
-  lv_obj_t *r = ic->root;
-#define P() (ic->part[ic->n++] = prim(r))
-#define L() (ic->part[ic->n++] = lv_line_create(r))
-  switch (k) {
-    case NX_IC_ALARM: { lv_obj_t *a = P(); circ(a, 12, 13, 7.5f, s, true, 2.2f);
-      lv_obj_t *h = L(); float hp[] = {12, 9.5f, 12, 13, 14.5f, 14.5f}; stroke(ic, 0, h, hp, 3, s, 2.2f);
-      lv_obj_t *e1 = L(); float p1[] = {5, 3.5f, 2.5f, 6}; stroke(ic, 1, e1, p1, 2, s, 2.2f);
-      lv_obj_t *e2 = L(); float p2[] = {19, 3.5f, 21.5f, 6}; stroke(ic, 2, e2, p2, 2, s, 2.2f); break; }
-    case NX_IC_BED: { lv_obj_t *a = P(); rect(a, 3, 12.5f, 18, 5.5f, 1.5f, s);
-      lv_obj_t *b = P(); rect(b, 3, 8.5f, 18, 2.2f, 1.1f, s); lv_obj_t *c = P(); rect(c, 4.5f, 5, 6, 4.5f, 2, s); lv_obj_t *d = P(); rect(d, 13, 5, 6, 4.5f, 2, s); break; }
-    case NX_IC_MOON: { lv_obj_t *a = P(); circ(a, 12, 12, 8.5f, s, false, 0); lv_obj_t *b = P(); circ(b, 17, 8, 7, s, false, 0); break; } /* b = cutout colour */
-    case NX_IC_BELL: { lv_obj_t *a = P(); rect(a, 5.5f, 4, 13, 12, 6.5f * 1.0f, s); lv_obj_t *b = P(); rect(b, 3.5f, 14.5f, 17, 2.8f, 1.4f, s); lv_obj_t *c = P(); circ(c, 12, 19.5f, 2, s, false, 0); break; }
-    case NX_IC_OFF: { lv_obj_t *a = P(); rect(a, 5.5f, 4, 13, 12, 6.5f, s); lv_obj_t *b = P(); rect(b, 3.5f, 14.5f, 17, 2.8f, 1.4f, s); lv_obj_t *c = P(); circ(c, 12, 19.5f, 2, s, false, 0);
-      lv_obj_t *l = L(); float lp[] = {4, 4, 20, 20}; stroke(ic, 0, l, lp, 2, s, 2.4f); break; }
-    case NX_IC_CHECK: { lv_obj_t *l = L(); float p[] = {5, 12.5f, 9.5f, 17, 19, 7.5f}; stroke(ic, 0, l, p, 3, s, 3); break; }
-    case NX_IC_SUN: { lv_obj_t *a = P(); circ(a, 12, 12, 4.2f, s, true, 2.2f);
-      static const float R[8][4] = {{12,2.5f,12,4.7f},{12,19.3f,12,21.5f},{2.5f,12,4.7f,12},{19.3f,12,21.5f,12},{5.3f,5.3f,6.8f,6.8f},{17.2f,17.2f,18.7f,18.7f},{5.3f,18.7f,6.8f,17.2f},{17.2f,6.8f,18.7f,5.3f}};
-      for (int i = 0; i < 8; i++) { lv_obj_t *l = L(); stroke(ic, i, l, R[i], 2, s, 2.2f); } break; }
-    case NX_IC_CAL: { lv_obj_t *a = P(); rect(a, 3.5f, 5, 17, 15.5f, 3, s); lv_obj_set_style_bg_opa(a, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(a, 2, 0); lv_obj_set_style_border_opa(a, LV_OPA_COVER, 0);
-      lv_obj_t *l = L(); float p[] = {3.5f, 10, 20.5f, 10}; stroke(ic, 0, l, p, 2, s, 2); break; }
-    case NX_IC_HOME: { lv_obj_t *l = L(); float p[] = {3.5f, 11, 12, 4, 20.5f, 11}; stroke(ic, 0, l, p, 3, s, 2);
-      lv_obj_t *b = P(); rect(b, 6, 9.5f, 12, 10.5f, 2, s); lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(b, 2, 0); lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0); break; }
-    case NX_IC_DOTS: for (int i = 0; i < 3; i++) { lv_obj_t *a = P(); circ(a, 5 + 7 * i, 12, 2.2f, s, false, 0); } break;
-    case NX_IC_WIFI: {
-      static const float arcs[][10] = {{2,8, 7,5.5f, 12,5, 17,5.5f, 22,8},
-                                       {5,12, 8,10.5f, 12,10, 16,10.5f, 19,12},
-                                       {8,16, 10,15, 12,14.7f, 14,15, 16,16}};
-      for (int i = 0; i < 3; ++i) { lv_obj_t *l = L(); stroke(ic, i, l, arcs[i], 5, s, 2); }
-      lv_obj_t *dot = P(); circ(dot, 12, 19.5f, 1.5f, s, false, 0); break; }
-    case NX_IC_SPEAKER: { lv_obj_t *a = P(); rect(a, 3, 9, 5.5f, 6, 1.2f, s);                      /* NOCTIS merge: volume */
-      lv_obj_t *c = L(); float cp[] = {8, 9.5f, 12.5f, 5.5f, 12.5f, 18.5f, 8, 14.5f}; stroke(ic, 0, c, cp, 4, s, 2.2f);
-      lv_obj_t *w1 = L(); float p1[] = {16, 9, 17.3f, 12, 16, 15}; stroke(ic, 1, w1, p1, 3, s, 2);
-      lv_obj_t *w2 = L(); float p2[] = {19.3f, 6.5f, 21.3f, 12, 19.3f, 17.5f}; stroke(ic, 2, w2, p2, 3, s, 2); break; }
-    case NX_IC_ARROW_R: { lv_obj_t *l = L(); float p[] = {9, 5, 16, 12, 9, 19}; stroke(ic, 0, l, p, 3, s, 2.4f); break; }
-    case NX_IC_ARROW_L: { lv_obj_t *l = L(); float p[] = {15, 5, 8, 12, 15, 19}; stroke(ic, 0, l, p, 3, s, 2.4f); break; }
-    case NX_IC_TIMER: {
-      lv_obj_t *a = P(); circ(a, 12, 13.5f, 7.2f, s, true, 2.2f);
-      lv_obj_t *cap = L(); float cp[] = {9.5f, 3.2f, 14.5f, 3.2f}; stroke(ic, 0, cap, cp, 2, s, 2.2f);
-      lv_obj_t *h = L(); float hp[] = {12, 13.5f, 15.2f, 10.3f}; stroke(ic, 1, h, hp, 2, s, 2.2f);
-      break; }
-    case NX_IC_GAME: { /* minimal space-invader alien silhouette */
-      lv_obj_t *b = P(); rect(b, 5, 9, 14, 7, 2.2f, s);
-      lv_obj_t *h1 = P(); rect(h1, 8, 5.5f, 8, 4.5f, 1.4f, s);
-      lv_obj_t *a1 = L(); float p1[] = {5, 12, 2.5f, 14.5f}; stroke(ic, 0, a1, p1, 2, s, 2.2f);
-      lv_obj_t *a2 = L(); float p2[] = {19, 12, 21.5f, 14.5f}; stroke(ic, 1, a2, p2, 2, s, 2.2f);
-      lv_obj_t *l1 = L(); float q1[] = {8.5f, 16, 7, 19}; stroke(ic, 2, l1, q1, 2, s, 2.2f);
-      lv_obj_t *l2 = L(); float q2[] = {15.5f, 16, 17, 19}; stroke(ic, 3, l2, q2, 2, s, 2.2f);
-      break; }
-    case NX_IC_SNAKE: { /* sleek S-curve snake + apple dot */
-      lv_obj_t *l = L(); float p[] = {5, 17, 14, 17, 14, 12, 7, 12, 7, 7, 15, 7}; stroke(ic, 0, l, p, 6, s, 3.0f);
-      lv_obj_t *d = P(); circ(d, 19.5f, 7, 2.2f, s, false, 0);
-      break; }
-    case NX_IC_PLUS: {
-      lv_obj_t *h = L(); float hp[] = {5, 12, 19, 12}; stroke(ic, 0, h, hp, 2, s, 2.5f);
-      lv_obj_t *v = L(); float vp[] = {12, 5, 12, 19}; stroke(ic, 1, v, vp, 2, s, 2.5f);
-      break; }
-    case NX_IC_SLIDERS: {
-      lv_obj_t *l1 = L(); float p1[] = {4, 7, 20, 7}; stroke(ic, 0, l1, p1, 2, s, 2.0f);
-      lv_obj_t *l2 = L(); float p2[] = {4, 12, 20, 12}; stroke(ic, 1, l2, p2, 2, s, 2.0f);
-      lv_obj_t *l3 = L(); float p3[] = {4, 17, 20, 17}; stroke(ic, 2, l3, p3, 2, s, 2.0f);
-      lv_obj_t *k1 = P(); circ(k1, 9, 7, 2.3f, s, false, 0);
-      lv_obj_t *k2 = P(); circ(k2, 16, 12, 2.3f, s, false, 0);
-      lv_obj_t *k3 = P(); circ(k3, 10, 17, 2.3f, s, false, 0);
-      break; }
-  }
+  if (!ic || !ic->root) return;
+  if (ic->kind == k && lv_image_get_src(ic->root)) return;
+  ic->kind = k;
+  lv_image_set_src(ic->root, NX_ICON_DSC[k]);
 }
 
 void nx_icon_create(nx_icon *ic, lv_obj_t *parent, nx_icon_kind k, int size) {
-  memset(ic, 0, sizeof *ic); ic->size = size;
-  ic->root = prim(parent); lv_obj_set_size(ic->root, size, size);
+  memset(ic, 0, sizeof *ic);
+  ic->size = size;
+  ic->kind = (nx_icon_kind)-1;
+  lv_obj_t *im = lv_image_create(parent);
+  lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(im, size, size);
+  lv_image_set_inner_align(im, LV_IMAGE_ALIGN_STRETCH);
+  lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
+  ic->root = im;
   nx_icon_set_kind(ic, k);
 }
 
 void nx_icon_color(nx_icon *ic, lv_color_t c, lv_color_t cutout) {
-  for (int i = 0; i < ic->n; i++) {
-    lv_obj_t *o = ic->part[i]; if (!o) continue;
-    bool line = lv_obj_check_type(o, &lv_line_class);
-    if (line) lv_obj_set_style_line_color(o, c, 0);
-    else { lv_obj_set_style_bg_color(o, c, 0); lv_obj_set_style_border_color(o, c, 0); }
-  }
-  if (ic->kind == NX_IC_MOON && ic->part[1]) lv_obj_set_style_bg_color(ic->part[1], cutout, 0);
+  (void)cutout;
+  if (!ic || !ic->root) return;
+  if (ic->has_col && lv_color_eq(ic->col, c)) return;
+  ic->col = c;
+  ic->has_col = true;
+  lv_obj_set_style_image_recolor(ic->root, c, 0);
 }

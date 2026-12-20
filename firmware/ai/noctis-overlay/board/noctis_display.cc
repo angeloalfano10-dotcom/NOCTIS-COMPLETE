@@ -192,7 +192,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     if (c > s_fill_max_cyc) s_fill_max_cyc = c;
     s_fill_cyc = s_fill_cyc + c;
     s_fill_core = esp_cpu_get_core_id();
-    if (c > 760u * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {      // close to or past the 866 us budget at 12 MHz PCLK
+    if (c > 650u * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {      // close to or past the 717 us budget at 14.5 MHz PCLK
         if (sl != SL_NONE) s_fill_late_slide = s_fill_late_slide + 1;
         else s_fill_late = s_fill_late + 1;
     }
@@ -289,7 +289,7 @@ static void perf_log(lv_timer_t*) {
     }
     // a row fill must finish within one bounce buffer's time on the wire (20 rows x 520 clocks / 16 MHz = 650 us)
     ESP_LOGI(TAG, "MEM internal %u KB free (min %u, largest %u KB), DMA-capable %u KB; scan-out fill max %u us, "
-             "%u of %u fills over 760 us (%u in slides), fills use %u%% of core %d",
+             "%u of %u fills over 650 us (%u in slides), fills use %u%% of core %d",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
@@ -310,55 +310,8 @@ static void perf_log(lv_timer_t*) {
 }
 
 /* ---------------------------------------------------------------- 60 fps slides */
-// The DMA engine copies the finished picture into the other buffer at the end of a slide (~8 ms; a CPU copy takes
-// ~29 ms with PSRAM at 80 MHz), so LVGL carries on from two matching buffers and only draws what changes next.
-static async_memcpy_handle_t s_dma;
-static SemaphoreHandle_t s_dma_done;
-static int s_dma_jobs;
-static struct { void* dst; size_t n; } s_dma_dst[4];
-
-static IRAM_ATTR bool dma_done(async_memcpy_handle_t, async_memcpy_event_t*, void*) {
-    BaseType_t woken = pdFALSE;
-    xSemaphoreGiveFromISR(s_dma_done, &woken);
-    return woken == pdTRUE;
-}
-
-static void copy_wait();
-
-// Each DMA copy needs a descriptor list from internal RAM, ~1.4 KB for a whole screen. Copying in 64 KB pieces keeps
-// every list small (~200 B), so it fits even when internal RAM is low and fragmented.
-#define DMA_PIECE (64 * W * 2 / 2)                // 32 rows
-static void copy(void* dst, const void* src, size_t n) {
-    uint8_t* d = static_cast<uint8_t*>(dst);
-    const uint8_t* sp = static_cast<const uint8_t*>(src);
-    while (n) {
-        size_t k = n < DMA_PIECE ? n : DMA_PIECE;
-        bool done = false;
-        if (s_dma) {
-            if (s_dma_jobs == 4) copy_wait();
-            // the source was drawn through the CPU cache: write it out first; drop the destination's cached lines
-            esp_cache_msync(const_cast<uint8_t*>(sp), k, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
-            esp_cache_msync(d, k, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
-            if (esp_async_memcpy(s_dma, d, const_cast<uint8_t*>(sp), k, dma_done, nullptr) == ESP_OK) {
-                s_dma_dst[s_dma_jobs].dst = d;
-                s_dma_dst[s_dma_jobs].n = k;
-                s_dma_jobs++;
-                done = true;
-            }
-        }
-        if (!done) memcpy(d, sp, k);
-        d += k;
-        sp += k;
-        n -= k;
-    }
-}
-
-// Wait for the DMA copies, then drop those rows from the CPU cache (the DMA writes memory directly).
-static void copy_wait() {
-    for (int i = 0; i < s_dma_jobs; i++) xSemaphoreTake(s_dma_done, pdMS_TO_TICKS(100));
-    for (int i = 0; i < s_dma_jobs; i++) esp_cache_msync(s_dma_dst[i].dst, s_dma_dst[i].n, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
-    s_dma_jobs = 0;
-}
+// Slides run completely in scan-out with zero per-frame drawing (see fill_rows above).
+// Dead async_memcpy DMA engine removed to reclaim precious internal DMA-capable RAM.
 
 // LVGL's next frame goes into the buffer that isn't on screen
 static void hand_back() {
@@ -455,25 +408,25 @@ static bool slide_run(lv_obj_t* obj, int kind, int dur_ms) {
 // SleepOS pages: sideways becomes vertical (a deeper page: the old one lifts away; going back: it drops away)
 static bool slide(lv_obj_t* scr, ui_anim_t anim) {
     if (anim == UI_CUT) return false;
-    if (!slide_run(scr, anim == UI_UP || anim == UI_LEFT ? SL_LIFT : SL_DROP, 230)) return false;
+    if (!slide_run(scr, anim == UI_UP || anim == UI_LEFT ? SL_LIFT : SL_DROP, 185)) return false;
     lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_NONE, 0, 0, lv_screen_active() != ui_keep_scr);
     return true;
 }
 
 // the NOCTIS UI's sheets: `obj` rises over the screen, or (obj NULL) the screen is revealed as the sheet drops away
 extern "C" bool nx_display_sheet(lv_obj_t* obj, bool up) {
-    return slide_run(obj ? obj : lv_screen_active(), up ? SL_RISE : SL_DROP, 210);
+    return slide_run(obj ? obj : lv_screen_active(), up ? SL_RISE : SL_DROP, 180);
 }
 
 // 4-way 60 Hz sheet slides: 1=rise from bottom, -1=drop to bottom, 2=drop down from top (Control Center), -2=lift up to top
 extern "C" bool nx_display_sheet_dir(lv_obj_t* obj, int dir) {
     int kind = (dir == 2) ? SL_TOP_IN : (dir == -2) ? SL_LIFT : (dir > 0) ? SL_RISE : SL_DROP;
-    return slide_run(obj ? obj : lv_screen_active(), kind, 210);
+    return slide_run(obj ? obj : lv_screen_active(), kind, 180);
 }
 
 // the NOCTIS UI's pages (face <-> clock, the clock's pages): the screen as it is now slides in sideways
 extern "C" bool nx_display_page(int dir) {
-    return slide_run(lv_screen_active(), dir > 0 ? SL_PUSH_L : SL_PUSH_R, 230);
+    return slide_run(lv_screen_active(), dir > 0 ? SL_PUSH_L : SL_PUSH_R, 190);
 }
 
 /* ---------------------------------------------------------------- assistant state -> face */
@@ -837,14 +790,6 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     // slides need no buffers of their own: the new page is drawn into the hidden frame buffer
     s_sl_timer = lv_timer_create(slide_tick, 4, nullptr);
     lv_timer_pause(s_sl_timer);
-    async_memcpy_config_t dma_cfg = ASYNC_MEMCPY_DEFAULT_CONFIG();
-    dma_cfg.backlog = 4;
-    dma_cfg.dma_burst_size = 64;
-    s_dma_done = xSemaphoreCreateCounting(8, 0);
-    if (esp_async_memcpy_install(&dma_cfg, &s_dma) != ESP_OK) {
-        ESP_LOGW(TAG, "no DMA for slides, using memcpy");
-        s_dma = nullptr;
-    }
     ui_slide_hook = slide;
     ESP_LOGI(TAG, "PSRAM free after display: %u KB", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     lvgl_port_unlock();

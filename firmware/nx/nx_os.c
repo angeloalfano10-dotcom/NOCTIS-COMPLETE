@@ -2060,7 +2060,9 @@ static void on_refr_start(lv_event_t *e) {
   FRAME_CB(NULL);
 }
 static void idle_tick(lv_timer_t *t) {
-  uint32_t gap = (S.m == M_CLOCK || S.m == M_INVADERS || S.m == M_SNAKE || S.m == M_VOICE || (S.m == M_ALARM && stop_holding)) ? 16u : 32u;
+  bool anim = (S.m == M_CLOCK || S.m == M_INVADERS || S.m == M_SNAKE || S.m == M_VOICE || S.m == M_POMO ||
+               S.m == M_HELLO || (S.m == M_ALARM && stop_holding) || E.beh_on || E.blink_t >= 0);
+  uint32_t gap = anim ? 16u : 28u;
   if (lv_tick_elaps(S.last_tick_ms) >= gap) FRAME_CB(t);
 }
 
