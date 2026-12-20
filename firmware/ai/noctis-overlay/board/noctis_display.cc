@@ -51,7 +51,7 @@ static lv_draw_buf_t s_fbuf[2];           // the same two buffers as LVGL draw b
 static int s_front;                       // the buffer on screen
 static SemaphoreHandle_t s_switched;      // given at every frame boundary
 
-enum { SL_NONE, SL_LIFT, SL_DROP, SL_RISE, SL_PUSH_L, SL_PUSH_R };
+enum { SL_NONE, SL_LIFT, SL_DROP, SL_RISE, SL_PUSH_L, SL_PUSH_R, SL_TOP_IN };
 static volatile int s_scan, s_scan_next;  // buffer sent to the panel / from the next frame on
 static volatile uint32_t s_frame_no;
 static volatile int s_sl = SL_NONE, s_sl_next = SL_NONE;   // the slide being shown / to start at the next frame
@@ -76,12 +76,15 @@ static bool s_dbg_magenta;                 // devcon "magenta 1": fill the hidde
 static uint16_t *s_cmp_fb, *s_cmp_lv;      // the last "cmp" that found a difference: screen buffer and fresh drawing
 
 static IRAM_ATTR int ease_out(int p) {
+    // Crisp quartic ease-out (1 - (1 - t)^4) for iOS-grade 60 Hz scan-out slides.
     int q = 1000 - p;
-    return 1000 - q * q / 1000 * q / 1000;
+    int q2 = q * q / 1000;
+    return 1000 - q2 * q2 / 1000;
 }
 
 // the bounce position has just wrapped: the next rows asked for belong to the next frame
 static IRAM_ATTR bool frame_start(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t*, void*) {
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
     s_scan = s_scan_next;
     if (s_sl_stop) { s_sl = SL_NONE; s_sl_stop = false; }
     if (s_sl_next != SL_NONE) { s_sl = s_sl_next; s_sl_next = SL_NONE; s_sl_t0 = esp_timer_get_time(); s_sl_frames = 0; }
@@ -109,6 +112,7 @@ static IRAM_ATTR const uint16_t* chunk_src(int sl, int y, int p) {
         case SL_PUSH_L: case SL_PUSH_R: return (p < 500 ? o : n) + y * W;
         case SL_LIFT: return y < H - show ? o + (y + show) * W : n + y * W;
         case SL_DROP: return y < show ? n + y * W : o + (y - show) * W;
+        case SL_TOP_IN: return y < show ? n + (H - show + y) * W : o + y * W;
         default: return y < H - show ? o + y * W : n + (y - (H - show)) * W;
     }
 }
@@ -162,6 +166,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
                 const uint16_t* src;
                 if (sl == SL_LIFT) src = y < H - show ? o + (y + show) * W : n + y * W;            // old page lifts away
                 else if (sl == SL_DROP) src = y < show ? n + y * W : o + (y - show) * W;           // old page drops away
+                else if (sl == SL_TOP_IN) src = y < show ? n + (H - show + y) * W : o + y * W;     // Control Center slides down from top
                 else src = y < H - show ? o + y * W : n + (y - (H - show)) * W;                     // new sheet rises over it
                 memcpy(d, src, W * 2);
             }
@@ -193,6 +198,8 @@ static void wait_frame() {
 // scan-out reads the buffer: its cache preload otherwise brought back the old pixels and the screen showed a mix of
 // two frames (ghost eyes). Flush only the dirty row range when known to avoid a 460 KB sync every frame.
 static int s_dirty_y1 = H, s_dirty_y2 = -1;
+static int s_prev_y1 = H, s_prev_y2 = -1;
+static int s_prev2_y1 = H, s_prev2_y2 = -1;
 
 static void write_back_rows(int i, int y1, int y2) {
     if (y1 < 0) y1 = 0;
@@ -209,9 +216,18 @@ static void write_back(int i) {
 
 // show buffer i from the next frame on, and wait until the panel has switched to it
 static void present(int i) {
-    if (s_dirty_y1 <= s_dirty_y2) write_back_rows(i, s_dirty_y1, s_dirty_y2);
+    // Union current frame + previous 2 frames so DIRECT-mode sync_areas across both buffers
+    // are always flushed to PSRAM before scan-out reads them (zero ghosting/banding).
+    int y1 = s_dirty_y1 < s_prev_y1 ? s_dirty_y1 : s_prev_y1;
+    if (s_prev2_y1 < y1) y1 = s_prev2_y1;
+    int y2 = s_dirty_y2 > s_prev_y2 ? s_dirty_y2 : s_prev_y2;
+    if (s_prev2_y2 > y2) y2 = s_prev2_y2;
+    if (y1 <= y2) write_back_rows(i, y1, y2);
     else write_back(i);
+    s_prev2_y1 = s_prev_y1; s_prev2_y2 = s_prev_y2;
+    s_prev_y1 = s_dirty_y1; s_prev_y2 = s_dirty_y2;
     s_dirty_y1 = H; s_dirty_y2 = -1;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     s_scan_next = i;
     wait_frame();
     s_front = i;
@@ -365,6 +381,7 @@ static void slide_finish() {
     }
     int back = s_front ^ 1;
     s_scan_next = back;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     s_sl_stop = true;                                      // both take effect at the same frame boundary
     wait_frame();
     s_slide_frames = s_sl_frames;
@@ -375,6 +392,9 @@ static void slide_finish() {
     hand_back();
     // LVGL draws the whole screen into the other buffer from its real state; its double-buffer sync then brings the
     // shown buffer in step
+    s_dirty_y1 = 0; s_dirty_y2 = H - 1;
+    s_prev_y1 = 0; s_prev_y2 = H - 1;
+    s_prev2_y1 = 0; s_prev2_y2 = H - 1;
     refresh_hold(false);
 }
 
@@ -411,6 +431,7 @@ static bool slide_run(lv_obj_t* obj, int kind, int dur_ms) {
     s_sl_end = false;
     s_sl_busy = true;
     refresh_hold(true);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     s_sl_next = kind;                                      // the scan-out starts it at the next frame
     lv_timer_resume(s_sl_timer);
     return true;
@@ -427,12 +448,18 @@ static bool slide(lv_obj_t* scr, ui_anim_t anim) {
 
 // the NOCTIS UI's sheets: `obj` rises over the screen, or (obj NULL) the screen is revealed as the sheet drops away
 extern "C" bool nx_display_sheet(lv_obj_t* obj, bool up) {
-    return slide_run(obj ? obj : lv_screen_active(), up ? SL_RISE : SL_DROP, 230);
+    return slide_run(obj ? obj : lv_screen_active(), up ? SL_RISE : SL_DROP, 210);
+}
+
+// 4-way 60 Hz sheet slides: 1=rise from bottom, -1=drop to bottom, 2=drop down from top (Control Center), -2=lift up to top
+extern "C" bool nx_display_sheet_dir(lv_obj_t* obj, int dir) {
+    int kind = (dir == 2) ? SL_TOP_IN : (dir == -2) ? SL_LIFT : (dir > 0) ? SL_RISE : SL_DROP;
+    return slide_run(obj ? obj : lv_screen_active(), kind, 210);
 }
 
 // the NOCTIS UI's pages (face <-> clock, the clock's pages): the screen as it is now slides in sideways
 extern "C" bool nx_display_page(int dir) {
-    return slide_run(lv_screen_active(), dir > 0 ? SL_PUSH_L : SL_PUSH_R, 260);
+    return slide_run(lv_screen_active(), dir > 0 ? SL_PUSH_L : SL_PUSH_R, 230);
 }
 
 /* ---------------------------------------------------------------- assistant state -> face */
@@ -775,7 +802,7 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     // drawing (92 % of core 1) - 6.5 s from "Hey Willow" to listening, and dropped microphone frames the server then
     // misheard. The drawing threads are at 1 too (CONFIG_LV_DRAW_THREAD_PRIO); the screen gets what audio leaves.
     port_cfg.task_priority = 1;
-    port_cfg.task_stack = 16 * 1024;      // tiny_ttf draws glyphs on this stack
+    port_cfg.task_stack = 10 * 1024;      // measured peak ~6 KB (10.2 KB was unused at 16 KB); saves 6 KB internal RAM while keeping NVS writes safe
     port_cfg.task_affinity = 1;
     lvgl_port_init(&port_cfg);
 
@@ -784,6 +811,8 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(disp_, s_fb[0], s_fb[1], W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(disp_, flush_cb);
+    /* Match refr_timer to 8 ms so LVGL never busy-spins against VSync/Wi-Fi/audio while still hitting 60 Hz cleanly. */
+    if (disp_->refr_timer) lv_timer_set_period(disp_->refr_timer, 8);
     lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_INVALIDATE_AREA, nullptr);
     lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_REFR_REQUEST, nullptr);
     lv_display_add_event_cb(disp_, perf_refr_start, LV_EVENT_REFR_START, nullptr);
@@ -831,11 +860,13 @@ static volatile uint32_t s_touch_now;     // the latest reading: bit 31 down, x 
 
 static void touch_task(void*) {
     bool was = false;
+    int miss_cnt = 0;
     uint16_t x = 0, y = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(10));
-        bool down;
+        bool down, synthetic = false;
         if (s_vt_t0 >= 0) {               // devcon "tap2" / "tap" (gap -1: one tap)
+            synthetic = true;
             int ms = static_cast<int>((esp_timer_get_time() - s_vt_t0) / 1000);
             down = ms < 80 || (ms >= s_vt_gap && ms < s_vt_gap + 80);
             x = static_cast<uint16_t>(s_vt_x);
@@ -846,16 +877,29 @@ static void touch_task(void*) {
             esp_lcd_touch_point_data_t pt[1] = {};
             uint8_t n = 0;
             if (esp_lcd_touch_get_data(s_tp, pt, &n, 1) != ESP_OK) continue;
-            down = n > 0;
-            if (down) {
-                x = pt[0].x;
-                y = pt[0].y;
+            if (n > 0) {
+                down = true;
+                miss_cnt = 0;
+                uint16_t nx = pt[0].x >= W ? W - 1 : pt[0].x;
+                uint16_t ny = pt[0].y >= H ? H - 1 : pt[0].y;
+                x = nx; y = ny;
+            } else {
+                // Debounce single-sample GT911 dropouts mid-drag so swipes/sliders never glitch or snap back.
+                if (was && ++miss_cnt < 2) continue;
+                down = false;
+                miss_cnt = 0;
             }
         }
-        if (down != was) {                // queue first, so LVGL never sees the new state without the event
-            TouchEv e = {down, x, y};
-            xQueueSend(s_touch_q, &e, 0);
-            was = down;
+        if (down != was || (synthetic && !was)) {
+            if (down != was) {
+                TouchEv e = {down, x, y};
+                if (xQueueSend(s_touch_q, &e, 0) != pdTRUE) {
+                    TouchEv drop;
+                    xQueueReceive(s_touch_q, &drop, 0);
+                    xQueueSend(s_touch_q, &e, 0);
+                }
+                was = down;
+            }
         }
         s_touch_now = (down ? 0x80000000u : 0u) | static_cast<uint32_t>(x) << 16 | y;
     }

@@ -10,19 +10,19 @@
 #include "lvgl.h"
 
 #ifdef NOCTIS_NX
-/* the NOCTIS UI's look (nx_theme.c, White theme): black, white text, grey captions, near-black tiles */
+/* the NOCTIS OS aurora palette (nx_theme.c): deep OLED black, crisp white, cool lavender-grey, obsidian-indigo tiles */
 #define C_BLACK   lv_color_hex(0x000000)
 #define C_NIGHT   lv_color_hex(0x000000)
-#define C_TEXT    lv_color_hex(0xFFFFFF)
+#define C_TEXT    lv_color_hex(0xF5F5F7)
 #define C_EYE     C_TEXT
-#define C_DIM     lv_color_hex(0x929298)
-#define C_FAINT   lv_color_hex(0x4B4B4E)
-#define C_LINE    lv_color_hex(0x1C1C1E)
-#define C_PRESS   lv_color_hex(0x38383A)
-#define C_PERI    lv_color_hex(0xFFFFFF)
-#define C_PEACH   lv_color_hex(0xFFFFFF)
-#define C_NAVY    lv_color_hex(0x000000)
-#define C_TILE    lv_color_hex(0x121214)
+#define C_DIM     lv_color_hex(0xA4A4B6)
+#define C_FAINT   lv_color_hex(0x4E4E62)
+#define C_LINE    lv_color_hex(0x27253B)
+#define C_PRESS   lv_color_hex(0x232136)
+#define C_PERI    lv_color_hex(0xA89AFF)
+#define C_PEACH   lv_color_hex(0xFFB347)
+#define C_NAVY    lv_color_hex(0x0A0A0E)
+#define C_TILE    lv_color_hex(0x12111B)
 #else
 #define C_BLACK   lv_color_hex(0x000000)   /* the face: as little light as possible at night */
 #define C_NIGHT   lv_color_hex(0x000810)   /* the night sky above the horizon glow (exact in RGB565) */

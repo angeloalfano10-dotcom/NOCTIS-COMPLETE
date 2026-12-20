@@ -162,6 +162,8 @@ void nxb_wifi_join(const char *ssid, const char *pass)
 void nxb_wifi_closed(void) {}
 bool nxb_wifi_connected(void) { return wifi_st == 2; }
 bool nx_display_sheet(lv_obj_t *obj, bool up) { (void)obj; (void)up; return false; }
+/* NOCTIS merge: the simulator draws the sheet directly, without panel scan-out. */
+bool nx_display_sheet_dir(lv_obj_t *obj, int dir) { (void)obj; (void)dir; return false; }
 bool nx_display_page(int dir) { (void)dir; return false; }
 void noctis_feeds_kick(void) {}
 #endif

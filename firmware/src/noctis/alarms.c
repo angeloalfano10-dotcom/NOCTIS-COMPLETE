@@ -497,7 +497,7 @@ static void day_style(lv_obj_t *b)
     /* also for the checked state: LVGL's theme has its own colour there (red), which won over the plain style */
     static const lv_style_selector_t SEL[] = { 0, LV_STATE_CHECKED, LV_STATE_CHECKED | LV_STATE_PRESSED };
     for (int i = 0; i < 3; i++) {
-        lv_obj_set_style_bg_color(b, on ? lv_color_hex(0xFFD2A2) : C_TEXT, SEL[i]);
+        lv_obj_set_style_bg_color(b, on ? lv_color_hex(0xF5F5F7) : C_TEXT, SEL[i]);
         lv_obj_set_style_bg_opa(b, on ? LV_OPA_COVER : 22, SEL[i]);
     }
     lv_obj_set_style_text_color(lv_obj_get_child(b, 0), on ? C_NAVY : C_TEXT, 0);
@@ -552,7 +552,7 @@ static void gallery_select(lv_event_t *e)
     if (e) selected = (int)(intptr_t)lv_event_get_user_data(e);
     for (int i=0; i<NOCTIS_TONE_COUNT; i++) {
         bool on = i == selected;
-        lv_obj_set_style_bg_color(tiles[i], on ? lv_color_hex(0xFFD2A2) : C_TILE, 0);
+        lv_obj_set_style_bg_color(tiles[i], on ? lv_color_hex(0xF5F5F7) : C_TILE, 0);
         lv_obj_set_style_text_color(lv_obj_get_child(tiles[i],0), on ? C_NAVY : C_TEXT, 0);
     }
     if (e) {
@@ -631,7 +631,7 @@ static void sound_panel(lv_event_t *e)
     lv_obj_set_pos(m, 34, 332);
     lv_obj_add_event_cb(m, option_select, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_t *done = ui_button_main(s, "Done", tone_close, NULL);
-    lv_obj_set_style_bg_color(done, lv_color_hex(0xFFD2A2), 0);
+    lv_obj_set_style_bg_color(done, lv_color_hex(0xF5F5F7), 0);
     lv_obj_set_size(done, 412, 60);
     lv_obj_set_pos(done, 34, 402);
 }
@@ -651,6 +651,10 @@ static void step_clock(lv_event_t *e)
     int index = (lv_roller_get_selected(roller) + n + (step > 0 ? 1 : -1)) % n;
     lv_roller_set_selected(roller, index, LV_ANIM_ON);
 }
+static lv_obj_t *edit_scr;
+static void edit_scr_deleted(lv_event_t *e) { if (edit_scr == lv_event_get_target(e)) edit_scr = NULL; }
+bool noctis_alarm_editing(void) { return edit_scr && lv_screen_active() == edit_scr; }
+
 static void show_edit(int slot)
 {
     static const char *LETTER[] = { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" };
@@ -665,6 +669,8 @@ static void show_edit(int slot)
 #endif
 
     lv_obj_t *scr = ui_page();
+    edit_scr = scr;
+    lv_obj_add_event_cb(scr, edit_scr_deleted, LV_EVENT_DELETE, NULL);
     ui_header(scr, a ? "Alarm" : "New alarm", alarm_back, NULL);
     e_on = ui_switch(scr, edit.enabled);
     lv_obj_align(e_on, LV_ALIGN_TOP_RIGHT, -32, 27);
@@ -715,7 +721,7 @@ static void show_edit(int slot)
 #endif
 
     lv_obj_t *save = ui_button_main(scr, "Save", edit_save, NULL);
-    lv_obj_set_style_bg_color(save, lv_color_hex(0xFFD2A2), 0);
+    lv_obj_set_style_bg_color(save, lv_color_hex(0xF5F5F7), 0);
     if (a) {
         lv_obj_t *del = ui_button(scr, "Delete", confirm_delete, NULL);
         lv_obj_set_size(del, 140, 60);
@@ -884,3 +890,6 @@ static void show_list(ui_anim_t anim)
 
 void noctis_alarms_page(void) { show_list(UI_LEFT); }
 void noctis_alarm_edit_page(int slot) { show_edit(slot); }
+#ifdef NOCTIS_NX
+void noctis_nap_page(void) { nap_page(NULL); }
+#endif

@@ -9,20 +9,30 @@ typedef struct { float v, t, vel, k, c; } nx_sp;
 static inline void nx_sp_init(nx_sp *s, float v, float k, float c) { s->v = s->t = v; s->vel = 0; s->k = k; s->c = c; }
 static inline void nx_sp_set(nx_sp *s, float t, float k, float c) { s->t = t; if (k > 0) s->k = k; if (c > 0) s->c = c; }
 static inline void nx_sp_snap(nx_sp *s, float t) { s->v = s->t = t; s->vel = 0; }
-static inline void nx_sp_step(nx_sp *s, float dt) { float a = -s->k * (s->v - s->t) - s->c * s->vel; s->vel += a * dt; s->v += s->vel * dt; }
+static inline void nx_sp_step(nx_sp *s, float dt) {
+  float d = s->v - s->t;
+  if (d == 0.f && s->vel == 0.f) return;
+  float a = -s->k * d - s->c * s->vel;
+  s->vel += a * dt;
+  s->v += s->vel * dt;
+  float nd = s->v - s->t;
+  if (nd > -0.0008f && nd < 0.0008f && s->vel > -0.005f && s->vel < 0.005f) { s->v = s->t; s->vel = 0.f; }
+}
 
 typedef struct { float x, y, w, h; } nx_pose;                 /* one eye */
 typedef struct { nx_pose e[2]; } nx_pose2;
 
-typedef enum { NX_PRE_IDLE, NX_PRE_IDLE_EVENING, NX_PRE_SLEEP, NX_PRE_COLON, NX_PRE_VOICE, NX_PRE_HELLO, NX_PRE_HEADER } nx_preset;
+typedef enum { NX_PRE_IDLE, NX_PRE_IDLE_EVENING, NX_PRE_SLEEP, NX_PRE_COLON, NX_PRE_VOICE, NX_PRE_HELLO, NX_PRE_HEADER, NX_PRE_GLANCE } nx_preset;
 typedef struct { float k, c, ck, cc; float closed; float op; int stagger_ms; } nx_goto_opts;
 
 typedef enum { NX_B_GLANCE, NX_B_LOOK, NX_B_PEEK, NX_B_FLY, NX_B_HOP, NX_B_UP, NX_B_SQUINT, NX_B_SHAKE,
-               NX_B_DROWSY, NX_B_NOTICE, NX_B_STARTLE, NX_B_NONE } nx_beh_id;
+               NX_B_DROWSY, NX_B_NOTICE, NX_B_STARTLE,
+               NX_B_WINK, NX_B_CURIOUS, NX_B_HAPPY, NX_B_YAWN, NX_B_LOVE, NX_B_THINK, NX_B_SAD,
+               NX_B_NONE } nx_beh_id;
 
-#define NX_MAX_STEPS 6
+#define NX_MAX_STEPS 8
 typedef struct {
-  uint16_t t, mask; float gx, gy, sq, lidT, lidB, lift, wide, k, c, gk, gc; uint8_t blink; int8_t fn;
+  uint16_t t, mask; float gx, gy, sq, lidT, lidB, lift, wide, k, c, gk, gc, wink, tilt; uint8_t blink; int8_t fn;
 } nx_step;
 
 typedef struct { /* what the renderer needs, per eye */
@@ -31,12 +41,13 @@ typedef struct { /* what the renderer needs, per eye */
   float arc_x, arc_y, arc_w, arc_a; /* sleeping curve */
   float lid_t_edge, lid_b_edge, lid_w; bool lid_t_on, lid_b_on;
   float ring_x, ring_y, ring_w, ring_h;
+  float glint_x, glint_y, glint_r, glint_a; /* subtle specular catchlight */
   float glow;                       /* halo scale */
 } nx_eye_draw;
 
 typedef struct nx_eyes {
   nx_sp x[2], y[2], w[2], h[2], cl[2], op[2];
-  nx_sp gx, gy, amp, lidT, lidB, sq, lift, wide;
+  nx_sp gx, gy, amp, lidT, lidB, sq, lift, wide, wink, tilt;
   /* inputs set by the OS */
   bool face;            /* true: the eyes are a face. false: they are the colon (follows pages) */
   float page_off;       /* page scroll offset in px, applied when !face */

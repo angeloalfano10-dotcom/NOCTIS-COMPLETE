@@ -14,7 +14,13 @@ void noctis_feeds_kick(void);     /* fetch the calendar now (throttled to once a
 /* noctis_display.cc: 60 fps slides composed while the panel is fed (see there): a sheet up or down, a page sideways */
 typedef struct _lv_obj_t lv_obj_t;
 bool nx_display_sheet(lv_obj_t *obj, bool up);
+bool nx_display_sheet_dir(lv_obj_t *obj, int dir);
 bool nx_display_page(int dir);
+
+/* NOCTIS merge: night display and theme, called under the LVGL lock. */
+void noctis_set_night_mode(int mode, bool sleep_now);
+int noctis_get_night_mode(void);
+void noctis_set_theme(int warm);
 #ifdef __cplusplus
 }
 #endif

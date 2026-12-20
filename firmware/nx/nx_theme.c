@@ -3,27 +3,45 @@
 #include <string.h>
 
 #define C(h) lv_color_hex(h)
-static nx_colors WHITE, WARM; static bool pal_init;
+static nx_colors WHITE, WARM, NIGHT_RED; static bool pal_init;
 static void pal(void) {
   if (pal_init) return; pal_init = true;
   WHITE = (nx_colors){
-    .scr = C(0x000000), .fg = C(0xF5F3EE), .fg2 = C(0xB8B7BC), .fg3 = C(0x5C6070),
-    .acc = C(0xFFB36B), .acc_ink = C(0x141210),
-    .tile = C(0x11131C), .night_fg = C(0x8F887D), .night_fg2 = C(0x6E685F),
-    .dot_off = C(0x303445), .dawn = C(0xFF9D48), .dawn_mid = C(0xFFD2A2), .edge = C(0x6F8CFF),
-    .amber = C(0xFFB36B), .indigo = C(0x6F8CFF), .sage = C(0x6EC4A7), .coral = C(0xFF7E67),
-    .edge_listen = C(0x6F8CFF), .edge_speak = C(0xFFB36B),
-    .eye = {C(0xFFFFFF), C(0xF4F4F6), C(0x8E8E93), C(0xFFFFFF)} };
+    .scr = C(0x000000), .fg = C(0xF5F5F7), .fg2 = C(0xA8A8B8), .fg3 = C(0x565668),
+    .acc = C(0xFF9F0A), .acc_ink = C(0x0A0A0E),
+    .tile = C(0x11111A), .surface2 = C(0x1B1A28), .border = C(0x2E2C44),
+    .night_fg = C(0x8F887D), .night_fg2 = C(0x6E685F),
+    .dot_off = C(0x272736), .dawn = C(0xFF9D48), .dawn_mid = C(0xFFD2A2), .edge = C(0x5AC8FA),
+    .amber = C(0xFFB347), .indigo = C(0x8E7BFF), .sage = C(0x5AC8FA), .coral = C(0xFF7A70),
+    .teal = C(0x4EE2C0), .red = C(0xFF453A), .green = C(0x34D399),
+    .edge_listen = C(0x38A3FF), .edge_speak = C(0xFF9F43),
+    .aurora_a = C(0x1E6FFF), .aurora_b = C(0x6B4CE6), .aurora_c = C(0xFF7E5F), .rim = C(0x3C3A5C),
+    .eye = {C(0xFFFFFF), C(0xFFF1E2), C(0x8E8E93), C(0xFFFFFF), C(0xFFF4D4), C(0xDCEBFF), C(0xFFE0EB), C(0xE8E3FF)} };
   WARM = (nx_colors){
-    .scr = C(0x000000), .fg = C(0xFAF8F4), .fg2 = C(0xC9BFB0), .fg3 = C(0x6F665A),
-    .acc = C(0xFFB36B), .acc_ink = C(0x141210),
-    .tile = C(0x161412), .night_fg = C(0xB89364), .night_fg2 = C(0x7A664D),
-    .dot_off = C(0x3A3530), .dawn = C(0xFF9D48), .dawn_mid = C(0xFFD2A2), .edge = C(0xFFB36B),
-    .amber = C(0xFFB36B), .indigo = C(0x8CA2FF), .sage = C(0x78CBAE), .coral = C(0xFF8A70),
-    .edge_listen = C(0x8CA2FF), .edge_speak = C(0xFFB36B),
-    .eye = {C(0xFFFFFF), C(0xF2EEE7), C(0xA88459), C(0xFFFFFF)} };
+    .scr = C(0x000000), .fg = C(0xFAF6F0), .fg2 = C(0xC6B9A8), .fg3 = C(0x6D6256),
+    .acc = C(0xFFA94D), .acc_ink = C(0x0E0B09),
+    .tile = C(0x151115), .surface2 = C(0x211A20), .border = C(0x3A2E38),
+    .night_fg = C(0xB89364), .night_fg2 = C(0x7A664D),
+    .dot_off = C(0x342B30), .dawn = C(0xFF9D48), .dawn_mid = C(0xFFD2A2), .edge = C(0xFF9F0A),
+    .amber = C(0xFFB347), .indigo = C(0xA194FF), .sage = C(0x6EC4A7), .coral = C(0xFF7E67),
+    .teal = C(0x64D2FF), .red = C(0xFF453A), .green = C(0x32D74B),
+    .edge_listen = C(0x64D2FF), .edge_speak = C(0xFF9F43),
+    .aurora_a = C(0xE67E22), .aurora_b = C(0x7A3EC8), .aurora_c = C(0xFF6B6B), .rim = C(0x4D3B48),
+    .eye = {C(0xFFF3E2), C(0xF6E6D0), C(0xA88459), C(0xFFF3E2), C(0xFFE8C2), C(0xE7DCFF), C(0xFFD6CC), C(0xFFF3E2)} };
+  NIGHT_RED = (nx_colors){
+    .scr = C(0x000000), .fg = C(0xFF3B30), .fg2 = C(0x9E241E), .fg3 = C(0x52120F),
+    .acc = C(0xFF3B30), .acc_ink = C(0x000000),
+    .tile = C(0x160505), .surface2 = C(0x240908), .border = C(0x3D100E),
+    .night_fg = C(0xD8241C), .night_fg2 = C(0x7A1612),
+    .dot_off = C(0x330B0A), .dawn = C(0xFF3B30), .dawn_mid = C(0xCC2920), .edge = C(0xFF3B30),
+    .amber = C(0xFF3B30), .indigo = C(0xCC2920), .sage = C(0xD8241C), .coral = C(0xFF453A),
+    .teal = C(0xD8241C), .red = C(0xFF3B30), .green = C(0xCC2920),
+    .edge_listen = C(0xFF3B30), .edge_speak = C(0xD8241C),
+    .aurora_a = C(0x7A120D), .aurora_b = C(0x4A0906), .aurora_c = C(0xA01C16), .rim = C(0x4E1512),
+    .eye = {C(0xD8241C), C(0xB81E17), C(0x8C1712), C(0xFF3B30), C(0xFF453A), C(0xFF3B30), C(0xFF453A), C(0xD8241C)} };
 }
 const nx_colors *nx_colors_for(nx_theme_id t) { pal(); return t == NX_THEME_WARM ? &WARM : &WHITE; }
+const nx_colors *nx_colors_night_red(void) { pal(); return &NIGHT_RED; }
 
 lv_color_t nx_mix(lv_color_t a, lv_color_t b, float t) {
   if (t < 0) t = 0; if (t > 1) t = 1;
@@ -108,6 +126,37 @@ void nx_icon_set_kind(nx_icon *ic, nx_icon_kind k) {
       lv_obj_t *c = L(); float cp[] = {8, 9.5f, 12.5f, 5.5f, 12.5f, 18.5f, 8, 14.5f}; stroke(ic, 0, c, cp, 4, s, 2.2f);
       lv_obj_t *w1 = L(); float p1[] = {16, 9, 17.3f, 12, 16, 15}; stroke(ic, 1, w1, p1, 3, s, 2);
       lv_obj_t *w2 = L(); float p2[] = {19.3f, 6.5f, 21.3f, 12, 19.3f, 17.5f}; stroke(ic, 2, w2, p2, 3, s, 2); break; }
+    case NX_IC_ARROW_R: { lv_obj_t *l = L(); float p[] = {9, 5, 16, 12, 9, 19}; stroke(ic, 0, l, p, 3, s, 2.4f); break; }
+    case NX_IC_ARROW_L: { lv_obj_t *l = L(); float p[] = {15, 5, 8, 12, 15, 19}; stroke(ic, 0, l, p, 3, s, 2.4f); break; }
+    case NX_IC_TIMER: {
+      lv_obj_t *a = P(); circ(a, 12, 13.5f, 7.2f, s, true, 2.2f);
+      lv_obj_t *cap = L(); float cp[] = {9.5f, 3.2f, 14.5f, 3.2f}; stroke(ic, 0, cap, cp, 2, s, 2.2f);
+      lv_obj_t *h = L(); float hp[] = {12, 13.5f, 15.2f, 10.3f}; stroke(ic, 1, h, hp, 2, s, 2.2f);
+      break; }
+    case NX_IC_GAME: { /* minimal space-invader alien silhouette */
+      lv_obj_t *b = P(); rect(b, 5, 9, 14, 7, 2.2f, s);
+      lv_obj_t *h1 = P(); rect(h1, 8, 5.5f, 8, 4.5f, 1.4f, s);
+      lv_obj_t *a1 = L(); float p1[] = {5, 12, 2.5f, 14.5f}; stroke(ic, 0, a1, p1, 2, s, 2.2f);
+      lv_obj_t *a2 = L(); float p2[] = {19, 12, 21.5f, 14.5f}; stroke(ic, 1, a2, p2, 2, s, 2.2f);
+      lv_obj_t *l1 = L(); float q1[] = {8.5f, 16, 7, 19}; stroke(ic, 2, l1, q1, 2, s, 2.2f);
+      lv_obj_t *l2 = L(); float q2[] = {15.5f, 16, 17, 19}; stroke(ic, 3, l2, q2, 2, s, 2.2f);
+      break; }
+    case NX_IC_SNAKE: { /* sleek S-curve snake + apple dot */
+      lv_obj_t *l = L(); float p[] = {5, 17, 14, 17, 14, 12, 7, 12, 7, 7, 15, 7}; stroke(ic, 0, l, p, 6, s, 3.0f);
+      lv_obj_t *d = P(); circ(d, 19.5f, 7, 2.2f, s, false, 0);
+      break; }
+    case NX_IC_PLUS: {
+      lv_obj_t *h = L(); float hp[] = {5, 12, 19, 12}; stroke(ic, 0, h, hp, 2, s, 2.5f);
+      lv_obj_t *v = L(); float vp[] = {12, 5, 12, 19}; stroke(ic, 1, v, vp, 2, s, 2.5f);
+      break; }
+    case NX_IC_SLIDERS: {
+      lv_obj_t *l1 = L(); float p1[] = {4, 7, 20, 7}; stroke(ic, 0, l1, p1, 2, s, 2.0f);
+      lv_obj_t *l2 = L(); float p2[] = {4, 12, 20, 12}; stroke(ic, 1, l2, p2, 2, s, 2.0f);
+      lv_obj_t *l3 = L(); float p3[] = {4, 17, 20, 17}; stroke(ic, 2, l3, p3, 2, s, 2.0f);
+      lv_obj_t *k1 = P(); circ(k1, 9, 7, 2.3f, s, false, 0);
+      lv_obj_t *k2 = P(); circ(k2, 16, 12, 2.3f, s, false, 0);
+      lv_obj_t *k3 = P(); circ(k3, 10, 17, 2.3f, s, false, 0);
+      break; }
   }
 }
 

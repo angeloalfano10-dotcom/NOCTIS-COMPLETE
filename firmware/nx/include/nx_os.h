@@ -6,6 +6,15 @@
 #include "nx_ics.h"
 
 typedef struct {
+  int slot;                /* underlying alarm slot index (0..7) */
+  uint8_t hour, minute;
+  bool enabled, is_next;
+  char label[24];          /* alarm label or "" */
+  char meta[48];           /* e.g. "Every day · First Light" or "Off · Chimes" */
+  char eta[32];            /* e.g. "in 7h 12m" or "Wed 28 Oct" */
+} nx_alarm_item;
+
+typedef struct {
   int64_t (*epoch_ms)(void);                          /* wall clock, ms since 1970 (UTC). Host sim may skew it. */
   void (*backlight)(int pct);                         /* 0..100 */
   void (*tick_sound)(void);                           /* tiny UI click */
@@ -22,6 +31,7 @@ typedef struct {
   void (*black_level)(void);                                  /* optional panel black-level calibration (long-press the Wi-Fi row) */
   bool (*sheet_slide)(lv_obj_t *obj, bool up);                /* optional 60 fps slide: obj rises over the screen (up), or
                                                                  (obj NULL) the screen is revealed as the old one drops away */
+  bool (*sheet_slide_dir)(lv_obj_t *obj, int dir);            /* 1=rise from bottom, -1=drop to bottom, 2=drop from top, -2=lift to top */
   bool (*page_slide)(int dir);                                /* NOCTIS merge: optional 60 fps sideways slide to the screen as it
                                                                  is now (dir 1: it comes in from the right, -1: from the left) */
   /* NOCTIS merge: the firmware's own alarms (several, by weekday or date) and pages. All optional. */
@@ -29,12 +39,13 @@ typedef struct {
   const char *(*alarm_label)(void);                           /* the Controls alarm tile's caption, e.g. "Next alarm · Wed" */
   void (*open_alarms)(void);                                  /* tap on the alarm tile: the platform's alarm list */
   bool (*alarm_switch)(bool on);                              /* the alarm tile's switch */
-  void (*open_more)(void);                                    /* the "More" tile next to Wi-Fi */
+  bool (*alarm_set_time)(int hour, int minute, bool enable);  /* direct roller edit on Alarm card -> saves & arms alarm */
+  void (*open_more)(void);                                    /* Settings / Device / Calendar QR / Test (long-press Link tile) */
   int (*volume_get)(void);                                    /* a volume slider next to brightness (0..100) */
   void (*volume_set)(int v);
   int (*wake_min)(void);                                     /* morning wake-up, minutes after midnight */
   void (*hello_done)(void);                                  /* first start: "Let's begin" */
-  void (*open_tonight)(void);                                /* face: swipe down */
+  void (*open_tonight)(void);                                /* legacy hook */
   int (*night_display)(void);                                /* 0 eyes, 1 dim clock, 2 dark */
   bool (*night_start)(void);                                /* begin room monitoring; false if not ready */
   bool (*room_summary)(int *observed, int *total, int *quiet); /* recent completed night, in seconds */
@@ -43,6 +54,19 @@ typedef struct {
   void (*next_status)(char *buf, size_t size);                /* render a platform alarm's upcoming date/time */
   bool (*boot_complete)(void);                               /* true if the platform chose the first screen */
   int (*snooze_minutes)(void);                               /* 5, 9 or 15; missing/invalid defaults to 9 */
+  void (*haptic)(uint16_t ms);
+  bool (*night_red_get)(void);
+  void (*night_red_set)(bool on);
+  bool (*quiet_get)(void);
+  void (*quiet_set)(bool on);
+  /* NOCTIS Hub: upcoming-first alarms list & direct Bento shortcuts */
+  int (*alarm_list)(nx_alarm_item *out, int max_n);         /* returns count, upcoming enabled alarm first */
+  bool (*alarm_toggle_slot)(int slot, bool on);
+  void (*alarm_edit_slot)(int slot);                        /* slot = -1 to add a new alarm */
+  void (*open_nap)(void);
+  void (*open_wake_settings)(void);
+  void (*open_display_settings)(void);
+  void (*open_device_settings)(void);
 } nx_hal;
 
 void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code /* NULL: skip first-setup screen */);
@@ -68,6 +92,9 @@ void nx_os_wifi_status(const char *state, const char *ssid);   /* "connecting" |
 typedef enum { NX_AI_IDLE, NX_AI_CONNECTING, NX_AI_LISTENING, NX_AI_SPEAKING } nx_ai_state;
 void nx_os_ai_state(nx_ai_state st);
 void nx_os_ai_text(const char *role, const char *text);   /* "user" | "assistant" | anything else = notice; "" clears */
+void nx_os_ai_emotion(const char *emotion);               /* live assistant emotion -> expressive eyes & mood color */
+bool nx_os_get_weather(float *temp, char *cond, size_t cond_n, float *hi, float *lo);
+bool nx_os_get_room(float *temp, float *hum);
 
 /* platform callbacks */
 void nx_os_voice_result(const char *question, const char *answer, const char *say);

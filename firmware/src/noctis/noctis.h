@@ -69,6 +69,8 @@ int noctis_alarm_find(const noctis_alarm_t *a);            /* the slot of an ala
 void noctis_alarm_tidy(time_t now);                        /* drop one-off alarms whose time passed unrung */
 void noctis_alarms_page(void);
 void noctis_alarm_edit_page(int slot);
+bool noctis_alarm_editing(void);
+void noctis_nap_page(void);
 
 /* Personality: how NOCTIS talks, chosen during onboarding (and in the menu). The assistant reads it
  * through a device tool, so changing it here changes the next conversation. */

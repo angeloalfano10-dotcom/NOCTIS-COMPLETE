@@ -34,8 +34,12 @@ static void save(const nx_settings *s) { hal_settings_save("nxcfg", s, sizeof *s
 /* NOCTIS merge: separate from nx_settings and alarms, so upgrades preserve both. */
 typedef struct { uint8_t sound, rise, snooze, buzz; } wake_options;
 static wake_options wake;
-static uint8_t alarm_level, level_draft, night_mode;
+static uint8_t alarm_level, level_draft, night_mode, s_night_red, s_quiet_mode;
 static int night_display(void) { return night_mode; }
+static bool night_red_get(void) { return false; }
+static void night_red_set(bool on) { (void)on; s_night_red = 0; }
+static bool quiet_get(void) { return s_quiet_mode != 0; }
+static void quiet_set(bool on) { s_quiet_mode = on ? 1 : 0; hal_settings_save("quiet_mode", &s_quiet_mode, 1); }
 static void open_tonight(void);
 static void device_page(ui_anim_t anim);
 static void more_page(ui_anim_t anim);
@@ -444,7 +448,7 @@ static void settings_row(lv_obj_t *scr, int i, const lv_image_dsc_t *icon, const
   lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_set_style_radius(row, 18, 0);
   lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, NULL);
-  if (icon) lv_obj_align(ui_icon(row, icon, i<3 ? C_PEACH : lv_color_hex(0xB4C0FF)), LV_ALIGN_LEFT_MID, 10, 0);
+  if (icon) lv_obj_align(ui_icon(row, icon, i<3 ? C_PEACH : lv_color_hex(0x8E8E93)), LV_ALIGN_LEFT_MID, 10, 0);
   else {
     static nx_icon wifi;
     nx_icon_create(&wifi, row, NX_IC_WIFI, 27);
@@ -502,7 +506,15 @@ static void device_page(ui_anim_t anim) {
   settings_row(scr, 5, &icon_restart, "Set up again", NULL, confirm_setup);
   ui_load(scr, anim);
 }
-static lv_obj_t *night_rows[3], *night_marks[3];
+static lv_obj_t *night_rows[3], *night_marks[3], *theme_pill_lbl;
+static void theme_toggle(lv_event_t *e) {
+  (void)e;
+  nx_settings *st = nx_os_settings();
+  st->theme = (st->theme == NX_THEME_WARM) ? NX_THEME_WHITE : NX_THEME_WARM;
+  nx_os_settings_changed(false);
+  save(st);
+  if (theme_pill_lbl) lv_label_set_text(theme_pill_lbl, st->theme == NX_THEME_WARM ? "Theme  ·  Warm Amber" : "Theme  ·  Crisp White");
+}
 static void night_select(lv_event_t *e) {
   if (e) {
     night_mode = (uint8_t)(intptr_t)lv_event_get_user_data(e);
@@ -520,16 +532,16 @@ static void night_page(lv_event_t *e) {
   (void)e;
   static const char *desc[] = {"Tap the sleepy eyes for the time", "Keep the time softly lit", "Screen off until a tap or sunrise"};
   lv_obj_t *scr = ui_page();
-  ui_header(scr, "Night display", options_back, NULL);
+  ui_header(scr, "Display & theme", options_back, NULL);
   for (int i=0; i<3; ++i) {
     lv_obj_t *b = night_rows[i] = lv_button_create(scr);
     ui_plain(b); lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(b, 412, 90); lv_obj_set_pos(b, 34, 92+i*102);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0); lv_obj_set_style_radius(b, 24, 0);
+    lv_obj_set_size(b, 412, 86); lv_obj_set_pos(b, 34, 88+i*96);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0); lv_obj_set_style_radius(b, 22, 0);
     lv_obj_set_style_border_color(b, C_PERI, 0);
     lv_obj_set_style_bg_color(b, C_PRESS, LV_STATE_PRESSED);
     lv_obj_set_pos(ui_label(b, f_body, C_TEXT, display_modes[i]), 20, 12);
-    lv_obj_set_pos(ui_label(b, f_small, C_DIM, desc[i]), 20, 50);
+    lv_obj_set_pos(ui_label(b, f_small, C_DIM, desc[i]), 20, 48);
     lv_obj_t *dot = night_marks[i] = lv_obj_create(b); ui_plain(dot);
     lv_obj_set_size(dot, 20, 20); lv_obj_align(dot, LV_ALIGN_RIGHT_MID, -20, 0);
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
@@ -537,7 +549,9 @@ static void night_page(lv_event_t *e) {
     lv_obj_add_event_cb(b, night_select, LV_EVENT_CLICKED, (void *)(intptr_t)i);
   }
   night_select(NULL);
-  lv_obj_align(ui_label(scr, f_small, C_DIM, "Saves on tap  ·  Alarms stay on"), LV_ALIGN_TOP_MID, 0, 416);
+  lv_obj_t *th = ui_button(scr, nx_os_settings()->theme == NX_THEME_WARM ? "Theme  ·  Warm Amber" : "Theme  ·  Crisp White", theme_toggle, NULL);
+  theme_pill_lbl = lv_obj_get_child(th, 0);
+  lv_obj_set_size(th, 412, 56); lv_obj_set_pos(th, 34, 392);
   ui_load(scr, UI_LEFT);
 }
 static void more_page(ui_anim_t anim) {
@@ -603,6 +617,169 @@ static bool alarm_switch(bool on) {
   }
   mirror_next(now);
   return saved;
+}
+
+static bool alarm_toggle_slot(int slot, bool on) {
+  const noctis_alarm_t *cur = noctis_alarm_at(slot);
+  if (!cur) return false;
+  noctis_alarm_t a = *cur;
+  a.enabled = on ? 1 : 0;
+  bool ok = noctis_alarm_save(slot, &a) >= 0;
+  if (ok && !on) s_switched = slot;
+  mirror_next(now_s());
+  return ok;
+}
+
+static time_t alarm_next_occurrence(const noctis_alarm_t *a, int slot, time_t now, int skipped_slot, time_t skipped_at) {
+  if (!a || !a->used || !a->enabled || now < 1735689600) return 0;
+  if (!a->days) {
+    struct tm d = {0};
+    d.tm_year = a->year - 1900; d.tm_mon = a->month - 1; d.tm_mday = a->mday;
+    d.tm_hour = a->hour; d.tm_min = a->minute; d.tm_isdst = -1;
+    time_t t = mktime(&d);
+    return t > now ? t : 0;
+  }
+  const alarm_book_t *bk = alarm_book();
+  for (int k = 0; k <= 14; k++) {
+    struct tm d = *localtime(&now);
+    d.tm_mday += k; d.tm_hour = 12; d.tm_min = d.tm_sec = 0; d.tm_isdst = -1;
+    mktime(&d);
+    if (!((a->days >> d.tm_wday) & 1)) continue;
+    d.tm_hour = a->hour; d.tm_min = a->minute; d.tm_isdst = -1;
+    time_t t = mktime(&d);
+    if (t <= now) continue;
+    if (skipped_slot == slot && skipped_at == t) continue;
+    if (bk->rang[slot] == t) continue;
+    return t;
+  }
+  return 0;
+}
+
+static int alarm_list(nx_alarm_item *out, int max_n) {
+  if (!out || max_n <= 0) return 0;
+  time_t now = now_s();
+  bool has_time = now >= 1735689600;
+  int next_slot = -1, skipped_slot = -1;
+  time_t next_at = 0, skipped_at = 0;
+  if (has_time) {
+    noctis_alarm_next(now, &next_at, &next_slot);
+    skipped_at = noctis_alarm_skipped(now, &skipped_slot);
+  }
+  typedef struct { nx_alarm_item item; time_t when; int sort_key; } alarm_sort_t;
+  alarm_sort_t tmp[NOCTIS_ALARM_MAX];
+  int n = 0;
+  for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
+    const noctis_alarm_t *a = noctis_alarm_at(i);
+    if (!a) continue;
+    memset(&tmp[n], 0, sizeof tmp[n]);
+    nx_alarm_item *it = &tmp[n].item;
+    it->slot = i;
+    it->hour = a->hour;
+    it->minute = a->minute;
+    it->enabled = a->enabled != 0;
+    it->is_next = (has_time && i == next_slot);
+    snprintf(it->label, sizeof it->label, "%s", a->label);
+    char desc[32];
+    if (a->enabled) {
+      noctis_alarm_describe(a, desc, sizeof desc);
+      if (skipped_at && skipped_slot == i) snprintf(desc, sizeof desc, "Next skipped");
+    } else {
+      strcpy(desc, "Off");
+    }
+    snprintf(it->meta, sizeof it->meta, "%s · %s", desc, noctis_sounds[noctis_tone(i)]);
+    time_t when = alarm_next_occurrence(a, i, now, skipped_slot, skipped_at);
+    tmp[n].when = when;
+    tmp[n].sort_key = (int)a->hour * 60 + a->minute;
+    if (when > now) {
+      int mins = (int)((when - now + 59) / 60);
+      if (mins < 1440) {
+        char dur[24]; nx_fmt_dur(dur, sizeof dur, mins);
+        snprintf(it->eta, sizeof it->eta, "in %s", dur);
+      } else {
+        struct tm at = *localtime(&when);
+        strftime(it->eta, sizeof it->eta, "%a %d %b", &at);
+      }
+    } else if (a->enabled && !has_time) {
+      strcpy(it->eta, "Set time");
+    } else {
+      it->eta[0] = 0;
+    }
+    n++;
+  }
+  /* Sort: upcoming enabled alarms (earliest first), then enabled without time, then disabled by clock time */
+  for (int i = 0; i < n; i++) {
+    for (int j = i + 1; j < n; j++) {
+      int grp_i = tmp[i].when > 0 ? 0 : (tmp[i].item.enabled ? 1 : 2);
+      int grp_j = tmp[j].when > 0 ? 0 : (tmp[j].item.enabled ? 1 : 2);
+      bool swap = false;
+      if (grp_j < grp_i) swap = true;
+      else if (grp_j == grp_i) {
+        if (grp_i == 0 && tmp[j].when < tmp[i].when) swap = true;
+        else if (grp_i != 0 && tmp[j].sort_key < tmp[i].sort_key) swap = true;
+      }
+      if (swap) {
+        alarm_sort_t t = tmp[i]; tmp[i] = tmp[j]; tmp[j] = t;
+      }
+    }
+  }
+  if (n > max_n) n = max_n;
+  for (int i = 0; i < n; i++) out[i] = tmp[i].item;
+  return n;
+}
+
+static void alarm_edit_slot(int slot) {
+  device_menu = s_from_more = return_tonight = false;
+  page_open();
+  noctis_alarm_edit_page(slot);
+}
+static void open_nap_hub(void) {
+  device_menu = s_from_more = return_tonight = false;
+  page_open();
+  noctis_nap_page();
+}
+static void open_wake_hub(void) {
+  device_menu = s_from_more = return_tonight = false;
+  page_open();
+  more_wake(NULL);
+}
+static void open_display_hub(void) {
+  device_menu = s_from_more = return_tonight = false;
+  page_open();
+  night_page(NULL);
+}
+static void open_device_hub(void) {
+  device_menu = s_from_more = return_tonight = false;
+  page_open();
+  more_page(UI_LEFT);
+}
+
+static bool alarm_set_time(int hour, int minute, bool enable) {
+  time_t now = now_s(), when;
+  int slot = -1;
+  if (!noctis_alarm_next(now, &when, &slot)) {
+    if (s_switched >= 0 && noctis_alarm_at(s_switched)) slot = s_switched;
+    else {
+      for (int i = 0; i < NOCTIS_ALARM_MAX; i++)
+        if (noctis_alarm_at(i)) { slot = i; break; }
+    }
+  }
+  noctis_alarm_t a;
+  if (slot >= 0 && noctis_alarm_at(slot)) {
+    a = *noctis_alarm_at(slot);
+  } else {
+    memset(&a, 0, sizeof a);
+    a.days = NOCTIS_EVERY_DAY;
+    a.sunrise_min = 10;
+    a.used = 1;
+    slot = -1;
+  }
+  a.hour = (uint8_t)(hour % 24);
+  a.minute = (uint8_t)(minute % 60);
+  a.enabled = enable ? 1 : 0;
+  int res = noctis_alarm_save(slot, &a);
+  if (res >= 0) s_switched = res;
+  mirror_next(now);
+  return res >= 0;
 }
 
 /* nx_os shows the next alarm from its settings: keep them in step with the alarm list */
@@ -706,7 +883,7 @@ static void refresh_tonight(void) {
   lv_label_set_text(tonight_day, date);
   lv_label_set_text(tonight_time, hm);
   lv_label_set_text(tonight_detail, detail);
-  lv_label_set_text(lv_obj_get_child(skip_btn, 0), skip_text[0] ? skip_text : "Wake-up");
+  (void)skip_text;
 }
 
 static void tonight_alarms(lv_event_t *e) { return_tonight = true; more_alarms(e); }
@@ -739,55 +916,20 @@ static void good_night(lv_event_t *e) {
 }
 
 static void build_tonight(ui_anim_t anim);
-static lv_obj_t *breath_disk, *breath_ring, *breath_text, *breath_left;
-static uint32_t breath_start;
-static void wind_back(lv_event_t *e) { (void)e; build_tonight(UI_RIGHT); }
-static void timer_cleanup(lv_event_t *e) { lv_timer_delete(lv_event_get_user_data(e)); }
-static void breath_tick(lv_timer_t *timer) {
-  if (lv_screen_active() != lv_timer_get_user_data(timer)) return;
-  uint32_t ms = lv_tick_elaps(breath_start);
-  if (ms >= 60000) { good_night(NULL); return; }
-  int phase = ms % 10000;
-  float x = phase < 4000 ? phase / 4000.f : (10000 - phase) / 6000.f;
-  x = x * x * (3.f - 2.f * x);
-  int size = 94 + (int)(106.f * x);
-  lv_obj_set_size(breath_disk, size, size);
-  lv_obj_set_pos(breath_disk, 240 - size/2, 205 - size/2);
-  lv_color_t colour = nx_mix(lv_color_hex(0x9FB1FF), C_PERI, x);
-  lv_obj_set_style_bg_color(breath_disk, colour, 0);
-  lv_obj_set_style_border_color(breath_ring, nx_mix(C_NIGHT, colour, .37f), 0);
-  const char *cue = phase < 4000 ? "Breathe in" : "Breathe out";
-  if (strcmp(cue, lv_label_get_text(breath_text))) lv_label_set_text(breath_text, cue);
-  char remaining[44];
-  snprintf(remaining, sizeof remaining, "Night mode in %d sec", 60 - (int)(ms / 1000));
-  if (strcmp(remaining, lv_label_get_text(breath_left))) lv_label_set_text(breath_left, remaining);
+/* NOCTIS merge: keep night display independent of the alarm picker. */
+void noctis_set_night_mode(int mode, bool sleep_now) {
+  if (mode >= 0 && mode <= 2) {
+    night_mode = (uint8_t)mode;
+    hal_settings_save("night_mode", &night_mode, 1);
+  }
+  if (sleep_now) { nx_show(); nx_os_force("sleep"); }
 }
-
-static void wind_down(lv_event_t *e) {
-  (void)e;
-  lv_obj_t *scr = ui_page();
-  ui_header(scr, "Wind down", wind_back, NULL);
-  breath_ring = lv_obj_create(scr); ui_plain(breath_ring);
-  lv_obj_set_size(breath_ring, 220, 220);
-  lv_obj_set_pos(breath_ring, 130, 95);
-  lv_obj_set_style_radius(breath_ring, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_border_width(breath_ring, 2, 0);
-  lv_obj_set_style_border_color(breath_ring, C_LINE, 0);
-  breath_disk = lv_obj_create(scr); ui_plain(breath_disk);
-  lv_obj_set_style_radius(breath_disk, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_size(breath_disk, 94, 94);
-  lv_obj_set_pos(breath_disk, 193, 158);
-  lv_obj_set_style_bg_color(breath_disk, lv_color_hex(0x9FB1FF), 0);
-  lv_obj_set_style_bg_opa(breath_disk, LV_OPA_COVER, 0);
-  breath_text = ui_label(scr, f_body, C_TEXT, "Breathe in");
-  lv_obj_align(breath_text, LV_ALIGN_TOP_MID, 0, 330);
-  breath_left = ui_label(scr, f_small, C_DIM, "Night mode in 60 sec");
-  lv_obj_align(breath_left, LV_ALIGN_TOP_MID, 0, 363);
-  action(scr, 90, 402, 300, "Dim screen now", good_night, false);
-  breath_start = lv_tick_get();
-  lv_timer_t *t = lv_timer_create(breath_tick, 40, scr);
-  lv_obj_add_event_cb(scr, timer_cleanup, LV_EVENT_DELETE, t);
-  ui_load(scr, UI_LEFT);
+int noctis_get_night_mode(void) { return night_mode; }
+void noctis_set_theme(int warm) {
+  nx_settings *st = nx_os_settings();
+  st->theme = warm ? NX_THEME_WARM : NX_THEME_WHITE;
+  nx_os_settings_changed(false);
+  save(st);
 }
 
 /* NOCTIS merge: bedtime can begin and finish without a phone or network. */
@@ -810,6 +952,7 @@ static void toggle_sleep(lv_event_t *e) {
 static void tonight_deleted(lv_event_t *e) {
   if (tonight_scr == lv_event_get_target(e)) tonight_scr = NULL;
 }
+static void tonight_nap(lv_event_t *e) { (void)e; return_tonight = true; noctis_nap_page(); }
 static void build_tonight(ui_anim_t anim) {
   lv_obj_t *scr = ui_page();
   tonight_scr = scr;
@@ -820,10 +963,12 @@ static void build_tonight(ui_anim_t anim) {
   lv_obj_align(tonight_day, LV_ALIGN_TOP_MID, 0, 78);
   tonight_time = ui_label(scr, f_h1, C_TEXT, "");
   lv_obj_align(tonight_time, LV_ALIGN_TOP_MID, 0, 100);
+  lv_obj_add_flag(tonight_time, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(tonight_time, skip_once, LV_EVENT_CLICKED, NULL);
   tonight_detail = ui_label(scr, f_small, C_DIM, "");
   lv_obj_align(tonight_detail, LV_ALIGN_TOP_MID, 0, 185);
   action(scr, 34, 221, 200, "Alarms", tonight_alarms, false);
-  skip_btn = action(scr, 246, 221, 200, "", skip_once, false);
+  skip_btn = action(scr, 246, 221, 200, "Nap", tonight_nap, false);
   lv_obj_set_style_text_color(lv_obj_get_child(skip_btn, 0), C_PERI, 0);
   lv_obj_t *m = ui_segmented(scr, display_modes, night_mode, 412);
   lv_obj_set_pos(m, 34, 306);
@@ -832,10 +977,10 @@ static void build_tonight(ui_anim_t anim) {
   lv_obj_align(night_hint, LV_ALIGN_TOP_MID, 0, 368);
   display_choice(NULL);
   if (bedside_active()) lv_label_set_text(night_hint, "Tracking sleep  ·  Sound levels only");
-  action(scr, 34, 404, 200, "Wind down", wind_down, false);
-  lv_obj_t *sleep_btn = action(scr, 246, 404, 200, bedside_active() ? "End sleep" : "Start sleep", toggle_sleep, true);
+  lv_obj_t *sleep_btn = action(scr, 34, 404, 412, bedside_active() ? "End sleep" : "Start sleep", toggle_sleep, true);
   lv_obj_set_style_bg_color(sleep_btn, lv_color_hex(0xFFD2A2), 0);
   refresh_tonight();
+  lv_label_set_text(lv_obj_get_child(skip_btn, 0), "Quick nap");
   ui_load(scr, anim);
 }
 static void open_tonight(void) {
@@ -864,12 +1009,12 @@ static void ring(void) {
 }
 
 #ifdef ESP_PLATFORM
-/* NOCTIS merge: hand commands to LVGL promptly without running the alarm engine faster. */
+/* NOCTIS merge: hand commands to LVGL promptly; allow phone alarm saves whenever not actively ringing or editing an alarm. */
 static void phone_commands(lv_timer_t *timer) {
   (void)timer;
   extern bool bedside_pending(void);
   extern void bedside_tick(time_t, bool);
-  if (bedside_pending()) bedside_tick(now_s(), lv_screen_active() == s_nx_scr && !s_alarm_tmr);
+  if (bedside_pending()) bedside_tick(now_s(), !s_alarm_tmr && !noctis_alarm_editing());
 }
 #endif
 
@@ -879,7 +1024,7 @@ static void alarm_engine(lv_timer_t *t) {
 #ifdef ESP_PLATFORM
   /* NOCTIS merge: serialize remote saves with touch, voice and the alarm engine. */
   extern void bedside_tick(time_t, bool);
-  bedside_tick(now, lv_screen_active() == s_nx_scr && !s_alarm_tmr);
+  bedside_tick(now, !s_alarm_tmr && !noctis_alarm_editing());
 #endif
   if (auto_clock && now >= 1735689600) {
     if (auto_clock == lv_screen_active()) { noctis_go_home(); nx_os_force("clock"); }
@@ -934,18 +1079,26 @@ void noctis_onboarding_finished(void) {
 /* the sizes the voice screen and the welcome draw at: TinyTTF renders a glyph the first time it's drawn, which made
  * the first conversation stutter. Render them ahead, a few milliseconds at a time. */
 static void warm_voice_fonts(lv_timer_t *t) {
-  static const struct { int w, px; } F[] = {{NX_W_SEMIBOLD, 26}, {NX_W_SEMIBOLD, 23}, {NX_W_SEMIBOLD, 20}, {NX_W_SEMIBOLD, 18},
-                                            {NX_W_MEDIUM, 19}, {NX_W_MEDIUM, 17}, {NX_W_MEDIUM, 15}, {NX_W_SEMIBOLD, 34}, {NX_W_REGULAR, 20}};
-  static const char *CH = " !',-.0123456789:?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  static const struct { int w, px; bool digits_only; } F[] = {
+    {NX_W_SEMIBOLD, 88, true}, {NX_W_SEMIBOLD, 72, true}, {NX_W_SEMIBOLD, 64, true},
+    {NX_W_SEMIBOLD, 50, true}, {NX_W_SEMIBOLD, 118, true},
+    {NX_W_SEMIBOLD, 26, false}, {NX_W_SEMIBOLD, 24, false}, {NX_W_SEMIBOLD, 22, false},
+    {NX_W_SEMIBOLD, 19, false}, {NX_W_SEMIBOLD, 17, false}, {NX_W_SEMIBOLD, 15, false},
+    {NX_W_MEDIUM, 19, false}, {NX_W_MEDIUM, 17, false}, {NX_W_MEDIUM, 15, false},
+    {NX_W_REGULAR, 17, false}, {NX_W_REGULAR, 16, false}
+  };
+  static const char *CH_ALL = " !',-.0123456789:?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz°·";
+  static const char *CH_DIG = "0123456789:-° ";
   static unsigned f, c;
   uint32_t t0 = lv_tick_get();
   if (!strcmp(nx_os_mode_name(), "boot")) return;
   while (lv_tick_elaps(t0) < 5) {
     if (f >= sizeof F / sizeof F[0]) { lv_timer_delete(t); return; }
-    if (!CH[c]) { f++; c = 0; continue; }
+    const char *src = F[f].digits_only ? CH_DIG : CH_ALL;
+    if (!src[c]) { f++; c = 0; continue; }
     lv_font_glyph_dsc_t g;
     const lv_font_t *font = nx_font(F[f].w, F[f].px);
-    if (lv_font_get_glyph_dsc(font, &g, (uint32_t)CH[c], 0)) { lv_font_get_glyph_bitmap(&g, NULL); lv_font_glyph_release_draw_data(&g); }
+    if (lv_font_get_glyph_dsc(font, &g, (uint8_t)src[c], 0)) { lv_font_get_glyph_bitmap(&g, NULL); lv_font_glyph_release_draw_data(&g); }
     c++;
   }
 }
@@ -967,6 +1120,8 @@ void noctis_start(void) {
   if (!hal_settings_load("wake_level", &alarm_level, 1) || alarm_level < 60 || alarm_level > 100)
     alarm_level = 0;  /* preserve the previous behaviour until Wake-up is saved */
   if (!hal_settings_load("night_mode", &night_mode, 1) || night_mode > 2) night_mode = 0;
+  s_night_red = 0;
+  if (!hal_settings_load("quiet_mode", &s_quiet_mode, 1) || s_quiet_mode > 1) s_quiet_mode = 0;
   bool existing = hal_settings_load("nxcfg", &s, sizeof s);
   if (!existing) nx_settings_defaults(&s);
   setenv("TZ", "UTC0", 1); tzset();   /* the firmware keeps local time as its system time (that's how the server sends it) */
@@ -975,12 +1130,19 @@ void noctis_start(void) {
   if (s_chat_last) { hal_settings_load("chat", s_chat_last, CHAT_MAX + 1); s_chat_last[CHAT_MAX] = 0; }   /* the last conversation survives a restart */
   nx_hal h = {.epoch_ms = epoch_ms, .backlight = backlight, .alarm_sound = alarm_sound, .voice_listen = voice_listen,
               .voice_cancel = voice_cancel, .settings_save = save, .wifi_scan = wifi_scan, .wifi_connect = wifi_connect,
-              .wifi_closed = wifi_closed, .sheet_slide = nx_display_sheet, .page_slide = nx_display_page,
+              .wifi_closed = wifi_closed, .sheet_slide = nx_display_sheet, .sheet_slide_dir = nx_display_sheet_dir,
+              .page_slide = nx_display_page,
               .open_tonight = open_tonight, .night_display = night_display,
               .night_start = night_start, .room_summary = bedside_room_summary, .night_end = night_end, .previewing = is_demo, .next_status = next_status, .boot_complete = boot_complete, .snooze_minutes = snooze_minutes, .external_alarms = true, .alarm_label = alarm_label, .open_alarms = open_alarms,
-              .alarm_switch = alarm_switch, .open_more = open_more, .wake_min = wake_min,
+              .alarm_switch = alarm_switch, .alarm_set_time = alarm_set_time, .open_more = open_more, .wake_min = wake_min,
               .volume_get = hal_volume_get, .volume_set = volume_set, .brief_hint = noctis_feeds_kick,
-              .hello_done = hello_done};
+              .hello_done = hello_done, .haptic = hal_vibrate,
+              .night_red_get = night_red_get, .night_red_set = night_red_set,
+              .quiet_get = quiet_get, .quiet_set = quiet_set,
+              .alarm_list = alarm_list, .alarm_toggle_slot = alarm_toggle_slot,
+              .alarm_edit_slot = alarm_edit_slot, .open_nap = open_nap_hub,
+              .open_wake_settings = open_wake_hub, .open_display_settings = open_display_hub,
+              .open_device_settings = open_device_hub};
   nx_os_init(&s, &h, NULL);
   s_nx_scr = lv_screen_active();
   ui_keep_scr = s_nx_scr;             /* pages load over it; it is never deleted */
@@ -1044,6 +1206,8 @@ static const char *tool_line(const char *text) {
     {"self.get_device_status", "Checking myself..."},         {"self.system.reconfigure_wifi", "Opening Wi-Fi setup..."},
     {"self.reboot", "Restarting..."},                         {"self.upgrade_firmware", "Updating..."},
     {"self.get_system_info", "Checking myself..."},
+    {"self.noctis.set_night_mode", "Updating night mode..."},
+    {"self.noctis.set_theme", "Switching theme..."},          {"self.noctis.get_environment", "Checking your room..."},
   };
   if (!text) return NULL;
   for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) if (strstr(text, T[i].tool)) return T[i].say;
@@ -1069,8 +1233,8 @@ void noctis_ai_text(const char *role, const char *text) {
   else if (role && !strcmp(role, "assistant")) chat_add("NOCTIS", text);
   nx_os_ai_text(role, text);
 }
-void noctis_ai_emotion(const char *emotion) { (void)emotion; }
-void noctis_noise(void) { if (lv_screen_active() == s_nx_scr && s_ai == NOCTIS_AI_IDLE && !s_onboarding) nx_os_noise(); }
+void noctis_ai_emotion(const char *emotion) { nx_os_ai_emotion(emotion); }
+void noctis_noise(void) { if (!s_quiet_mode && lv_screen_active() == s_nx_scr && s_ai == NOCTIS_AI_IDLE && !s_onboarding) nx_os_noise(); }
 
 /* screenshots (simulator) and the board's dev console */
 void noctis_debug_show(int shot, bool anim) {

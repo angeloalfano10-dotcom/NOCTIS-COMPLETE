@@ -687,6 +687,68 @@ int main(int argc, char **argv)
         printf("due slot=%d (saved %d) seconds_to_ring=%d, again=%d\n", due, slot, secs, noctis_alarm_due(q + 20, &secs));
         return 0;
     }
+    if (argc > 2 && strcmp(argv[1], "--hubshots") == 0) {
+        extern void hal_sim_wifi(int st);
+        extern int hal_sim_backlight(void);
+        char path[512]; int errs = 0;
+        scripted = true; capture_ms = lv_tick_get(); lv_tick_set_cb(capture_tick);
+        uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done);
+        struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=20,.tm_hour=10,.tm_min=45};
+        hal_set_time(&d); hal_sim_wifi(2);
+        time_t now = mktime(&d);
+        noctis_alarm_t a0 = { 7, 0, 10, 0x3E, 0, 0, 0, 1, 1, "Work" };
+        noctis_alarm_t a1 = { 12, 30, 0, 0x7F, 0, 0, 0, 1, 1, "Lunch break" };
+        noctis_alarm_t a2 = { 18, 0, 0, 0, 0, 0, 0, 0, 1, "Gym" };
+        noctis_alarm_t a3 = { 21, 15, 0, 0, 0, 0, 0, 1, 1, "Wind down" };
+        noctis_alarm_save(0, &a0);
+        noctis_alarm_save(-1, &a1);
+        noctis_alarm_save(-1, &a2);
+        noctis_alarm_save(-1, &a3);
+        (void)now;
+        run_ms(4000);
+        nx_os_force("idle"); run_ms(600);
+        /* AI Listening & Speaking with dual-tone aurora gradient */
+        nx_os_ai_state(NX_AI_LISTENING); nx_os_ai_text("user", "What is on my schedule today?"); run_ms(500);
+        snprintf(path, sizeof path, "%s/ai_listen.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_ai_state(NX_AI_SPEAKING); nx_os_ai_text("assistant", "You have lunch at 12:30 and wind down at 21:15."); run_ms(500);
+        snprintf(path, sizeof path, "%s/ai_speak.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_ai_state(NX_AI_IDLE); run_ms(300);
+        /* Control Center + real brightness bar drag check */
+        nx_os_force("controls"); run_ms(400);
+        snprintf(path, sizeof path, "%s/controls.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        swipe(120, 100, 120, 260); run_ms(200);
+        int b_low = hal_sim_backlight(), s_low = nx_os_settings()->bright;
+        printf("BRIGHT LOW: slider=%d backlight=%d\n", s_low, b_low);
+        if (b_low > 20 || s_low > 20) { puts("FAIL brightness low drag"); errs++; }
+        swipe(120, 250, 120, 60); run_ms(200);
+        int b_hi = hal_sim_backlight(), s_hi = nx_os_settings()->bright;
+        printf("BRIGHT HIGH: slider=%d backlight=%d\n", s_hi, b_hi);
+        if (b_hi < 85 || s_hi < 85) { puts("FAIL brightness high drag"); errs++; }
+        /* Swipe UP -> Upcoming-first Alarms List */
+        nx_os_force("idle"); run_ms(300);
+        swipe(240, 420, 240, 80); run_ms(500);
+        if (strcmp(nx_os_mode_name(), "cards")) { printf("FAIL swipe up -> %s\n", nx_os_mode_name()); errs++; }
+        snprintf(path, sizeof path, "%s/alarms.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Tap minimalist right arrow -> Bento Hub */
+        tap(460, 240); run_ms(500);
+        if (strcmp(nx_os_mode_name(), "hub")) { printf("FAIL arrow tap -> %s\n", nx_os_mode_name()); errs++; }
+        snprintf(path, sizeof path, "%s/hub.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Pomodoro */
+        nx_os_force("pomo"); run_ms(300);
+        tap(240, 420); run_ms(4000); /* Start and tick 4s */
+        snprintf(path, sizeof path, "%s/pomo.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Live Pomodoro badge on Control Center! */
+        nx_os_force("controls"); run_ms(300);
+        snprintf(path, sizeof path, "%s/controls_pomo.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Space Invaders */
+        nx_os_force("invaders"); run_ms(1200);
+        snprintf(path, sizeof path, "%s/invaders.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Snake */
+        nx_os_force("snake"); run_ms(1100);
+        snprintf(path, sizeof path, "%s/snake.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        printf("HUBSHOTS DONE errs=%d\n", errs);
+        return errs;
+    }
     if (argc > 2 && strcmp(argv[1], "--shots") == 0) {
 #ifdef NOCTIS_NX
         {   /* first start: NOCTIS wakes up, looks around and introduces itself */
