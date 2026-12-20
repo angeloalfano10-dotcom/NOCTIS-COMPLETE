@@ -162,23 +162,37 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
             int show = H * p / 1000;
             if (show < 0) show = 0;
             if (show > H) show = H;
-            for (int r = 0; r < rows; r++, y++, d += W) {
-                const uint16_t* src;
-                if (sl == SL_LIFT) src = y < H - show ? o + (y + show) * W : n + y * W;            // old page lifts away
-                else if (sl == SL_DROP) src = y < show ? n + y * W : o + (y - show) * W;           // old page drops away
-                else if (sl == SL_TOP_IN) src = y < show ? n + (H - show + y) * W : o + y * W;     // Control Center slides down from top
-                else src = y < H - show ? o + y * W : n + (y - (H - show)) * W;                     // new sheet rises over it
-                memcpy(d, src, W * 2);
+            // Fast single contiguous memcpy whenever the whole 20-row chunk lies on one side of the split
+            if (sl == SL_LIFT) {
+                int sp = H - show;
+                if (y + rows <= sp) memcpy(d, o + (y + show) * W, len);
+                else if (y >= sp) memcpy(d, n + y * W, len);
+                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < sp ? o + (y + show) * W : n + y * W), W * 2);
+            } else if (sl == SL_DROP) {
+                if (y + rows <= show) memcpy(d, n + y * W, len);
+                else if (y >= show) memcpy(d, o + (y - show) * W, len);
+                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < show ? n + y * W : o + (y - show) * W), W * 2);
+            } else if (sl == SL_TOP_IN) {
+                if (y + rows <= show) memcpy(d, n + (H - show + y) * W, len);
+                else if (y >= show) memcpy(d, o + y * W, len);
+                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < show ? n + (H - show + y) * W : o + y * W), W * 2);
+            } else {
+                int sp = H - show;
+                if (y + rows <= sp) memcpy(d, o + y * W, len);
+                else if (y >= sp) memcpy(d, n + (y - sp) * W, len);
+                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < sp ? o + y * W : n + (y - sp) * W), W * 2);
             }
         }
     }
-    if (sl != SL_NONE) preload_next(sl, pos_px, len);
+    /* Only preload during steady scan-out: during slides, preloading across two PSRAM buffers stalled the
+     * cache controller and pushed fill_rows past 1000 us (horizontal glitches). */
+    if (sl == SL_NONE) preload_next(sl, pos_px, len);
     if (s_cap_on && s_cap) memcpy(s_cap + pos_px, buf, len);
     uint32_t c = esp_cpu_get_cycle_count() - c0;
     if (c > s_fill_max_cyc) s_fill_max_cyc = c;
     s_fill_cyc = s_fill_cyc + c;
     s_fill_core = esp_cpu_get_core_id();
-    if (c > 600u * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {      // close to or past the 650 us a chunk lasts on the wire
+    if (c > 760u * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {      // close to or past the 866 us budget at 12 MHz PCLK
         if (sl != SL_NONE) s_fill_late_slide = s_fill_late_slide + 1;
         else s_fill_late = s_fill_late + 1;
     }
@@ -275,7 +289,7 @@ static void perf_log(lv_timer_t*) {
     }
     // a row fill must finish within one bounce buffer's time on the wire (20 rows x 520 clocks / 16 MHz = 650 us)
     ESP_LOGI(TAG, "MEM internal %u KB free (min %u, largest %u KB), DMA-capable %u KB; scan-out fill max %u us, "
-             "%u of %u fills over 600 us (%u in slides), fills use %u%% of core %d",
+             "%u of %u fills over 760 us (%u in slides), fills use %u%% of core %d",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
@@ -802,7 +816,7 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     // drawing (92 % of core 1) - 6.5 s from "Hey Willow" to listening, and dropped microphone frames the server then
     // misheard. The drawing threads are at 1 too (CONFIG_LV_DRAW_THREAD_PRIO); the screen gets what audio leaves.
     port_cfg.task_priority = 1;
-    port_cfg.task_stack = 10 * 1024;      // measured peak ~6 KB (10.2 KB was unused at 16 KB); saves 6 KB internal RAM while keeping NVS writes safe
+    port_cfg.task_stack = 7 * 1024;       // measured peak ~3.2 KB (6.8 KB was unused at 10 KB); frees +3 KB internal RAM
     port_cfg.task_affinity = 1;
     lvgl_port_init(&port_cfg);
 

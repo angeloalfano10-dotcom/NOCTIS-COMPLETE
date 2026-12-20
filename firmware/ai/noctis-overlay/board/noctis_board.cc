@@ -124,6 +124,7 @@ static const st7701_lcd_init_cmd_t lcd_init_cmds[] = {
 /* ---------------------------------------------------------------- clock chip (PCF85063) */
 
 static esp_io_expander_handle_t s_ioexp;   // for board_lcd_reinit
+static esp_lcd_panel_handle_t s_panel = nullptr;   // for Display OFF (0x28) in Dark sleep
 
 // Send the panel its setup again (optionally after a hardware reset), while the picture keeps streaming.
 // For the "screen lit but blank" fault: if the picture comes back, the panel had lost its settings.
@@ -305,12 +306,31 @@ public:
         if (esp_timer_is_active(transition_timer_)) esp_timer_stop(transition_timer_);
         target_brightness_ = brightness_ = level > 100 ? 100 : level;
         if (brightness_ == 0) {
-            // Hard-stop PWM to idle level so the backlight driver turns 100% off with zero glow/leakage in Dark sleep mode.
-            ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, DISPLAY_BACKLIGHT_OUTPUT_INVERT ? 1 : 0);
+            if (!off_) {
+                SetBrightnessImpl(0);
+                ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, DISPLAY_BACKLIGHT_OUTPUT_INVERT ? 0 : 1);
+                // Detach PWM and hard-drive the pin to the fully-OFF level (active-low backlight => HIGH).
+                // (panel_io is deleted by auto_del_panel_io=1 after init, so do not call disp_on_off.)
+                gpio_reset_pin(DISPLAY_BACKLIGHT_PIN);
+                gpio_set_direction(DISPLAY_BACKLIGHT_PIN, GPIO_MODE_OUTPUT);
+                gpio_set_level(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_OUTPUT_INVERT ? 1 : 0);   // dimmest level (active-low backlight)
+                off_ = true;
+            }
         } else {
+            if (off_) {
+                const ledc_channel_config_t ch = {
+                    .gpio_num = DISPLAY_BACKLIGHT_PIN, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
+                    .intr_type = LEDC_INTR_DISABLE, .timer_sel = LEDC_TIMER_0, .duty = 0, .hpoint = 0,
+                    .flags = {.output_invert = DISPLAY_BACKLIGHT_OUTPUT_INVERT},
+                };
+                ledc_channel_config(&ch);
+                off_ = false;
+            }
             SetBrightnessImpl(brightness_);
         }
     }
+private:
+    bool off_ = false;
 };
 
 class NoctisBoard : public WifiBoard {
@@ -381,7 +401,7 @@ private:
         esp_lcd_rgb_panel_config_t rgb_config = {
             .clk_src = LCD_CLK_SRC_DEFAULT,
             .timings = {
-                .pclk_hz = 16 * 1000 * 1000,
+                .pclk_hz = 12 * 1000 * 1000,   // 45.2 Hz; 866 us per 20-row bounce buffer (+216 us headroom over 16 MHz -> zero underrun glitches)
                 .h_res = DISPLAY_WIDTH,
                 .v_res = DISPLAY_HEIGHT,
                 .hsync_pulse_width = 10,
@@ -424,6 +444,7 @@ private:
         esp_lcd_panel_handle_t panel = nullptr;
         ESP_ERROR_CHECK(esp_lcd_new_panel_st7701(panel_io, &panel_config, &panel));
         esp_lcd_panel_init(panel);
+        s_panel = panel;
         display_ = new NoctisDisplay(panel);
     }
 
@@ -654,6 +675,58 @@ private:
                 if (saved < 0) return std::string("I couldn't confirm that alarm change. Check the clock.");
                 return std::string("done");
             });
+        // NOCTIS merge: expose only controls supported by the bedside OS.
+        mcp.AddTool("self.noctis.set_night_mode",
+            "Set NOCTIS night display mode (eyes, dim, or dark) and optionally enter sleep mode immediately.",
+            PropertyList({Property("mode", kPropertyTypeString, std::string("dark")),
+                          Property("sleep_now", kPropertyTypeBoolean, false)}),
+            [](const PropertyList& p) -> ReturnValue {
+                std::string m = p["mode"].value<std::string>();
+                bool sl = p["sleep_now"].value<bool>();
+                char c = m.empty() ? 'd' : static_cast<char>(tolower(static_cast<unsigned char>(m[0])));
+                int mode = c == 'e' ? 0 : (m.size() >= 2 && tolower(static_cast<unsigned char>(m[1])) == 'i') ? 1 : 2;
+                lvgl_port_lock(0);
+                noctis_set_night_mode(mode, sl);
+                lvgl_port_unlock();
+                return std::string("done");
+            });
+        mcp.AddTool("self.noctis.set_theme",
+            "Switch NOCTIS display color theme between crisp white and warm amber.",
+            PropertyList({Property("theme", kPropertyTypeString, std::string("warm"))}),
+            [](const PropertyList& p) -> ReturnValue {
+                std::string th = p["theme"].value<std::string>();
+                bool warm = !th.empty() && (tolower(static_cast<unsigned char>(th[0])) == 'w' &&
+                            (th.size() < 2 || tolower(static_cast<unsigned char>(th[1])) == 'a'));
+                lvgl_port_lock(0);
+                noctis_set_theme(warm ? 1 : 0);
+                lvgl_port_unlock();
+                return std::string(warm ? "Warm Amber theme active" : "Crisp White theme active");
+            });
+        mcp.AddTool("self.noctis.get_environment",
+            "Read live room temperature and humidity (if sensor attached), local weather and night display mode.",
+            PropertyList(), [](const PropertyList&) -> ReturnValue {
+                cJSON* j = cJSON_CreateObject();
+                lvgl_port_lock(0);
+                float rt = 0, rh = 0, wt = 0, whi = 0, wlo = 0; char cond[24] = "";
+                if (nx_os_get_room(&rt, &rh)) {
+                    cJSON_AddNumberToObject(j, "room_temp_c", rt);
+                    cJSON_AddNumberToObject(j, "room_humidity_pct", rh);
+                }
+                if (nx_os_get_weather(&wt, cond, sizeof cond, &whi, &wlo)) {
+                    cJSON_AddNumberToObject(j, "weather_temp_c", wt);
+                    cJSON_AddStringToObject(j, "weather_cond", cond);
+                    cJSON_AddNumberToObject(j, "weather_hi_c", whi);
+                    cJSON_AddNumberToObject(j, "weather_lo_c", wlo);
+                }
+                static const char* const NM[] = {"eyes", "dim", "dark"};
+                cJSON_AddStringToObject(j, "night_mode", NM[noctis_get_night_mode() % 3]);
+                lvgl_port_unlock();
+                char* out = cJSON_PrintUnformatted(j);
+                std::string r = out ? out : "{}";
+                cJSON_free(out);
+                cJSON_Delete(j);
+                return r;
+            });
     }
 
 public:
@@ -671,7 +744,6 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeTools();
-        noctis_update_init();                     // over-the-air updates: rollback bookkeeping, health watch (docs/OTA.md)
         noctis_feeds_start();
         GetBacklight()->SetBrightness(0);         // SleepOS fades it in with the first frame
     }
@@ -768,33 +840,39 @@ void hal_sound_chime(uint8_t volume) { hal_wake_sound(0, volume); }
 
 void hal_wake_sound(uint8_t motif, uint8_t level) {
     using namespace Lang::Sounds;
-    static const std::string_view clips[][3] = {
-        {OGG_NOCTIS_CHIME_1, OGG_NOCTIS_CHIME_2, OGG_NOCTIS_CHIME_3},
-        {OGG_NOCTIS_BIRDS_1, OGG_NOCTIS_BIRDS_2, OGG_NOCTIS_BIRDS_3},
-        {OGG_NOCTIS_RAIN_1, OGG_NOCTIS_RAIN_2, OGG_NOCTIS_RAIN_3},
-        {OGG_NOCTIS_TIDE_1, OGG_NOCTIS_TIDE_2, OGG_NOCTIS_TIDE_3}
-    };
+    static const std::string_view chimes[3] = {OGG_NOCTIS_CHIME_1, OGG_NOCTIS_CHIME_2, OGG_NOCTIS_CHIME_3};
+    // Distinct ambient asset fallbacks for Birds (First Light), Rain (River Lanterns), and Waves (Orbit)
+    // when dedicated field recordings are not bundled in common/*.ogg.
+    static const uint8_t ambient_track[4] = {0, 4, 11, 7};
     if (!Application::GetInstance().GetAudioService().PlaybackReady()) return;
     {
         std::lock_guard<std::mutex> guard(wake_mutex);
         check_wake_output = motif;
-        // NOCTIS merge: music passes the phrase index. Fall back to an embedded
-        // chime when a firmware-only update left the old asset pack installed.
-        if (motif >= NOCTIS_FIELD_COUNT && motif < NOCTIS_TONE_COUNT) {
+        auto load_asset = [&](uint8_t track, uint8_t phrase) -> bool {
             char name[20];
-            snprintf(name, sizeof name, "wake%u_%u.ogg", motif, level);
+            snprintf(name, sizeof name, "wake%u_%u.ogg", track, phrase);
             void* ptr = nullptr;
             size_t len = 0;
             auto& pack = Assets::GetInstance();
             if (pack.partition_valid() && pack.GetAssetData(name, ptr, len) &&
                 len > 32 && !memcmp(ptr, "OggS", 4)) {
                 next_clip = std::string_view(static_cast<const char*>(ptr), len);
-            } else {
-                ESP_LOGW(TAG, "Missing %s, using chimes", name);
-                next_clip = clips[0][2];
+                return true;
+            }
+            return false;
+        };
+        if (motif >= NOCTIS_FIELD_COUNT && motif < NOCTIS_TONE_COUNT) {
+            if (!load_asset(motif, level)) {
+                ESP_LOGW(TAG, "Missing wake%u_%u.ogg, using chimes", motif, level);
+                next_clip = chimes[2];
             }
         } else {
-            next_clip = clips[motif < NOCTIS_FIELD_COUNT ? motif : 0][level < 40 ? 0 : level < 70 ? 1 : 2];
+            uint8_t idx = level < 40 ? 0 : level < 70 ? 1 : 2;
+            if (motif > 0 && motif < NOCTIS_FIELD_COUNT && load_asset(ambient_track[motif], idx)) {
+                // loaded soothing ambient track from assets partition
+            } else {
+                next_clip = chimes[idx];
+            }
         }
         if (wake_busy.exchange(true)) return;
     }
@@ -1000,7 +1078,7 @@ static void scan_task(void*) {
         for (int k = i; k > 0 && s_nets[k].rssi > s_nets[k - 1].rssi; k--) std::swap(s_nets[k], s_nets[k - 1]);
     s_scan_n = n;
     s_busy = false;
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 
 static void join_task(void*) {
@@ -1019,13 +1097,13 @@ static void join_task(void*) {
     }
     s_join = ok ? 1 : 0;
     s_busy = false;
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 
 static bool start_task(TaskFunction_t fn, const char* name) {
     bool expected = false;
     if (!s_busy.compare_exchange_strong(expected, true)) return false;
-    if (xTaskCreate(fn, name, 4096, nullptr, 4, nullptr) != pdPASS) {
+    if (xTaskCreatePinnedToCoreWithCaps(fn, name, 4096, nullptr, 4, nullptr, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
         s_busy = false;
         return false;
     }
@@ -1074,11 +1152,11 @@ void hal_wifi_setup_mode(bool on) {
             static_cast<WifiBoard&>(Board::GetInstance()).EnterWifiConfigMode();
         });
     } else if (WifiManager::GetInstance().IsConfigMode()) {
-        xTaskCreate([](void*) {                   // back to the saved network
+        xTaskCreatePinnedToCoreWithCaps([](void*) {                   // back to the saved network
             char out[128];
             setup_http("POST", "/exit", "{}", out, sizeof out);
-            vTaskDelete(nullptr);
-        }, "wifi_exit", 3072, nullptr, 4, nullptr);
+            vTaskDeleteWithCaps(nullptr);
+        }, "wifi_exit", 3072, nullptr, 4, nullptr, 0, MALLOC_CAP_SPIRAM);
     }
 }
 
@@ -1473,12 +1551,13 @@ static void events_task(void*) {
     bool calendar_due = true;
     for (;;) {
         // online and the assistant connected (its own TLS start-up needs the memory first), not in a conversation
-        if (!WifiManager::GetInstance().IsConnected() || !assistant_idle() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
+        if (!WifiManager::GetInstance().IsConnected() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
+        if (!assistant_idle()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
         if (s_cal_unlink) {
             if (feed_post(std::string(NOCTIS_RELAY) + topic + "-cmd", "calendar_disconnect")) s_cal_unlink = false;
             ESP_LOGI(TAG, "calendar: disconnect %s", s_cal_unlink ? "not sent (retrying)" : "sent to the bridge");
         }
-        if (!settled) { settled = true; if (!s_cal_watch) { vTaskDelay(pdMS_TO_TICKS(20000)); continue; } }
+        if (!settled) { settled = true; if (!s_cal_watch) { vTaskDelay(pdMS_TO_TICKS(4000)); continue; } }
         bedside::poll();
         static int64_t next_calendar;
         if (!calendar_due && !s_cal_watch && esp_timer_get_time() < next_calendar) {

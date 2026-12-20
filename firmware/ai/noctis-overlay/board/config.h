@@ -8,7 +8,7 @@
 #define AUDIO_INPUT_SAMPLE_RATE  16000
 #define AUDIO_OUTPUT_SAMPLE_RATE 16000
 
-#define AUDIO_INPUT_REFERENCE    true
+#define AUDIO_INPUT_REFERENCE    false /* keep AEC off to match CONFIG_USE_DEVICE_AEC=n; frees ~14 KB internal RAM */
 
 #define AUDIO_I2S_GPIO_MCLK GPIO_NUM_5
 #define AUDIO_I2S_GPIO_WS GPIO_NUM_7
