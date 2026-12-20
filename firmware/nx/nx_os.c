@@ -647,26 +647,26 @@ static void build_controls(void) {
   cc_meta_lbl = mklabel(controls, NX_W_SEMIBOLD, 14, k->fg2);
   place(cc_meta_lbl, 24, W - 48, 22);
 
-  /* Giant vertical Brightness pill slider (5%..100%) — vibrant transparent tinted glass! */
+  /* Giant vertical Brightness pill slider (5%..100%) — pure see-through frosted white glass matching Hub! */
   cc_bri_sl = lv_slider_create(controls); lv_obj_set_size(cc_bri_sl, 198, 242); lv_obj_set_pos(cc_bri_sl, 32, 42); lv_slider_set_range(cc_bri_sl, 5, 100);
   lv_obj_set_style_radius(cc_bri_sl, 32, LV_PART_MAIN); lv_obj_set_style_radius(cc_bri_sl, 26, LV_PART_INDICATOR);
   lv_obj_set_style_pad_all(cc_bri_sl, 6, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_10, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_40, LV_PART_INDICATOR);
-  lv_obj_set_style_border_width(cc_bri_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_bri_sl, k->amber, LV_PART_MAIN); lv_obj_set_style_border_opa(cc_bri_sl, LV_OPA_40, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_20, LV_PART_INDICATOR);
+  lv_obj_set_style_border_width(cc_bri_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_border_opa(cc_bri_sl, LV_OPA_20, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(cc_bri_sl, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(cc_bri_sl, 0, LV_PART_KNOB); lv_obj_set_style_border_width(cc_bri_sl, 0, LV_PART_KNOB);
   lv_obj_add_event_cb(cc_bri_sl, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)3);
   lv_obj_add_event_cb(cc_bri_sl, on_ctl, LV_EVENT_RELEASED, (void *)(intptr_t)4);
   cc_bri_val = mklabel(controls, NX_W_SEMIBOLD, 17, k->fg); lv_obj_set_width(cc_bri_val, 198); lv_obj_set_pos(cc_bri_val, 32, 62);
   nx_icon_create(&ic_cc_sun, controls, NX_IC_SUN, 32); lv_obj_set_pos(ic_cc_sun.root, 32 + 99 - 16, 42 + 242 - 26 - 32);
 
-  /* Giant vertical Volume pill slider (0%..100%) — vibrant transparent tinted glass! */
+  /* Giant vertical Volume pill slider (0%..100%) — pure see-through frosted white glass matching Hub! */
   cc_vol_sl = lv_slider_create(controls); lv_obj_set_size(cc_vol_sl, 198, 242); lv_obj_set_pos(cc_vol_sl, 250, 42); lv_slider_set_range(cc_vol_sl, 0, 100);
   lv_obj_set_style_radius(cc_vol_sl, 32, LV_PART_MAIN); lv_obj_set_style_radius(cc_vol_sl, 26, LV_PART_INDICATOR);
   lv_obj_set_style_pad_all(cc_vol_sl, 6, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_10, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_40, LV_PART_INDICATOR);
-  lv_obj_set_style_border_width(cc_vol_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN); lv_obj_set_style_border_opa(cc_vol_sl, LV_OPA_40, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_20, LV_PART_INDICATOR);
+  lv_obj_set_style_border_width(cc_vol_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_border_opa(cc_vol_sl, LV_OPA_20, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(cc_vol_sl, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(cc_vol_sl, 0, LV_PART_KNOB); lv_obj_set_style_border_width(cc_vol_sl, 0, LV_PART_KNOB);
   lv_obj_add_event_cb(cc_vol_sl, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)12);
   lv_obj_add_event_cb(cc_vol_sl, on_ctl, LV_EVENT_RELEASED, (void *)(intptr_t)13);
@@ -1502,10 +1502,11 @@ static void ctl_vol_visual(int vol) {
 }
 
 static void ctl_tile_glass(int i, bool active, lv_color_t tint) {
-  apply_bg_color(cc_tile[i], tint);
-  apply_bg_opa(cc_tile[i], active ? LV_OPA_30 : LV_OPA_10);
-  lv_obj_set_style_border_color(cc_tile[i], tint, 0);
-  lv_obj_set_style_border_opa(cc_tile[i], active ? LV_OPA_80 : LV_OPA_30, 0);
+  (void)tint;
+  apply_bg_color(cc_tile[i], lv_color_hex(0xFFFFFF));
+  apply_bg_opa(cc_tile[i], active ? LV_OPA_20 : LV_OPA_TRANSP);
+  lv_obj_set_style_border_color(cc_tile[i], lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_border_opa(cc_tile[i], active ? LV_OPA_50 : LV_OPA_20, 0);
 }
 
 static void ctl_refresh(void) {
@@ -2288,12 +2289,12 @@ static void apply_palette_live(void) {
   S.col = active_palette(); S.theme = S.cfg.theme; S.col_red = S.night_red;
   S.eye_col = S.col->eye[S.eye_key];
   const nx_colors *k = S.col;
-  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_INDICATOR);
-  lv_obj_set_style_border_color(cc_bri_sl, k->amber, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_INDICATOR);
-  lv_obj_set_style_border_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR);
+  lv_obj_set_style_border_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR);
+  lv_obj_set_style_border_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
   apply_bg_color(island, k->surface2); apply_border_color(island, k->border); apply_text_color(island_txt, k->fg);
   sync_sheet_aurora();
   ctl_refresh(); cards_refresh(); hub_refresh(); pomo_refresh(); wx_refresh(); sw_refresh(); glance_fill();
