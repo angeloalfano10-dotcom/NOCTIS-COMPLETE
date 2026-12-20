@@ -22,7 +22,7 @@ lv_color_t nx_mix(lv_color_t a, lv_color_t b, float t);
 typedef enum {
   NX_IC_ALARM, NX_IC_BED, NX_IC_MOON, NX_IC_BELL, NX_IC_OFF, NX_IC_CHECK,
   NX_IC_SUN, NX_IC_CAL, NX_IC_HOME, NX_IC_DOTS, NX_IC_SPEAKER, NX_IC_WIFI,
-  NX_IC_ARROW_R, NX_IC_ARROW_L, NX_IC_TIMER, NX_IC_GAME, NX_IC_SNAKE, NX_IC_PLUS, NX_IC_SLIDERS
+  NX_IC_ARROW_R, NX_IC_ARROW_L, NX_IC_TIMER, NX_IC_CLOUD, NX_IC_STOPWATCH, NX_IC_PLUS, NX_IC_SLIDERS
 } nx_icon_kind;
 typedef struct { lv_obj_t *root; nx_icon_kind kind; int size; lv_color_t col; bool has_col; } nx_icon;
 void nx_icon_create(nx_icon *ic, lv_obj_t *parent, nx_icon_kind k, int size);

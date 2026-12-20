@@ -4,7 +4,7 @@
 
 enum { M_GX = 1, M_GY = 2, M_SQ = 4, M_LT = 8, M_LB = 16, M_LIFT = 32, M_WIDE = 64, M_K = 128, M_C = 256,
        M_GK = 512, M_GC = 1024, M_BLINK = 2048, M_FN = 4096, M_END = 8192, M_WINK = 16384, M_TILT = 32768 };
-enum { FN_OFF = 0, FN_FLY = 1, FN_SHAKE = 2, FN_WIGGLE = 3 };
+enum { FN_OFF = 0, FN_FLY = 1, FN_SHAKE = 2, FN_WIGGLE = 3, FN_BOP = 4, FN_GIGGLE = 5 };
 
 #define CX 240.0f
 static float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
@@ -27,8 +27,9 @@ void nx_eyes_init(nx_eyes *E, uint32_t seed) {
   nx_sp_init(&E->lidT, 0, 200, 24); nx_sp_init(&E->lidB, 0, 200, 24); nx_sp_init(&E->sq, 0, 260, 18);
   nx_sp_init(&E->lift, 0, 240, 18); nx_sp_init(&E->wide, 0, 220, 20);
   nx_sp_init(&E->wink, 0, 320, 24); nx_sp_init(&E->tilt, 0, 180, 20);
+  nx_sp_init(&E->asym, 0, 220, 22);
   E->face = true; E->blink_t = -1; E->prev_beh = NX_B_NONE;
-  E->colon_gap = 27; E->colon_size = 18; E->colon_cy = 152 + 140 * 0.52f;
+  E->colon_gap = 20; E->colon_size = 16; E->colon_cy = 219.f;
 }
 
 void nx_eyes_pose(const nx_eyes *E, nx_preset p, nx_pose2 *o) {
@@ -179,6 +180,71 @@ static void build(nx_eyes *E, nx_beh_id id) {
       s = add(E, 0, M_LT | M_GY | M_SQ | M_K | M_C); s->lidT = .44f; s->gy = 9; s->sq = -.10f; s->k = 60; s->c = 14;
       s = add(E, 2200, M_LT | M_GY | M_SQ | M_K | M_C); s->lidT = 0; s->gy = 0; s->sq = 0; s->k = 140; s->c = 20;
       end_at(E, 2700); break;
+    case NX_B_SUSPICIOUS:
+      s = add(E, 0, M_LT | M_LB | M_GX | M_TILT | M_GK | M_GC);
+      s->lidT = .34f; s->lidB = .18f; s->gx = d * 18; s->tilt = -d * 5; s->gk = 90; s->gc = 16;
+      s = add(E, 1400, M_GX | M_TILT); s->gx = -d * 18; s->tilt = d * 5;
+      s = add(E, 2600, M_LT | M_LB | M_GX | M_TILT); s->lidT = 0; s->lidB = 0; s->gx = 0; s->tilt = 0;
+      s = add(E, 2850, M_BLINK); s->blink = 1;
+      end_at(E, 3300); break;
+    case NX_B_DOUBLETAKE:
+      s = add(E, 0, M_GX | M_GY); s->gx = d * 14; s->gy = 2;
+      s = add(E, 650, M_GX | M_GY); s->gx = -d * 4; s->gy = 0;
+      s = add(E, 920, M_GX | M_WIDE | M_LIFT | M_SQ | M_GK | M_GC | M_K | M_C);
+      s->gx = d * 24; s->wide = .72f; s->lift = 10; s->sq = -.18f; s->gk = 460; s->gc = 24; s->k = 420; s->c = 22;
+      s = add(E, 1850, M_BLINK); s->blink = 1;
+      s = add(E, 2150, M_GX | M_WIDE | M_LIFT | M_SQ); s->gx = 0; s->wide = 0; s->lift = 0; s->sq = 0;
+      end_at(E, 2650); break;
+    case NX_B_SHY:
+      s = add(E, 0, M_GY | M_GX | M_LT | M_SQ | M_K | M_C);
+      s->gy = 14; s->gx = d * 8; s->lidT = .28f; s->sq = .14f; s->k = 90; s->c = 16;
+      s = add(E, 1100, M_GY | M_LT); s->gy = 6; s->lidT = .14f;
+      s = add(E, 2100, M_GY | M_GX | M_LT | M_SQ); s->gy = 0; s->gx = 0; s->lidT = 0; s->sq = 0;
+      s = add(E, 2350, M_BLINK); s->blink = 1;
+      end_at(E, 2800); break;
+    case NX_B_EXCITED:
+      s = add(E, 0, M_WIDE | M_SQ | M_LIFT | M_K | M_C); s->wide = .45f; s->sq = .34f; s->lift = 0; s->k = 360; s->c = 18;
+      s = add(E, 140, M_SQ | M_LIFT); s->sq = -.26f; s->lift = 18;
+      s = add(E, 360, M_SQ | M_LIFT); s->sq = .26f; s->lift = 0;
+      s = add(E, 520, M_SQ | M_LIFT); s->sq = -.22f; s->lift = 15;
+      s = add(E, 760, M_WIDE | M_SQ | M_LIFT | M_LB); s->wide = .22f; s->sq = .1f; s->lift = 6; s->lidB = .28f;
+      s = add(E, 1550, M_WIDE | M_SQ | M_LIFT | M_LB); s->wide = 0; s->sq = 0; s->lift = 0; s->lidB = 0;
+      end_at(E, 2100); break;
+    case NX_B_GIGGLE:
+      s = add(E, 0, M_LB | M_LIFT | M_SQ | M_FN | M_K | M_C);
+      s->lidB = .48f; s->lift = 7; s->sq = .18f; s->fn = FN_GIGGLE; s->k = 320; s->c = 18;
+      s = add(E, 1750, M_LB | M_LIFT | M_SQ | M_FN); s->lidB = 0; s->lift = 0; s->sq = 0; s->fn = FN_OFF;
+      s = add(E, 1950, M_BLINK); s->blink = 1;
+      end_at(E, 2400); break;
+    case NX_B_DOZE_NOD:
+      s = add(E, 0, M_LT | M_GY | M_K | M_C); s->lidT = .58f; s->gy = 8; s->k = 20; s->c = 9;
+      s = add(E, 1600, M_LT | M_GY | M_K | M_C); s->lidT = .78f; s->gy = 16; s->k = 16; s->c = 8;
+      s = add(E, 2800, M_LT | M_GY | M_WIDE | M_LIFT | M_K | M_C);
+      s->lidT = 0; s->gy = -4; s->wide = .58f; s->lift = 10; s->k = 500; s->c = 24;
+      s = add(E, 3050, M_BLINK); s->blink = 1;
+      s = add(E, 3600, M_GY | M_WIDE | M_LIFT); s->gy = 0; s->wide = 0; s->lift = 0;
+      end_at(E, 4100); break;
+    case NX_B_CONFUSED:
+      s = add(E, 0, M_TILT | M_WINK | M_GX | M_GY); s->tilt = d * 11; s->wink = -d * 0.36f; s->gx = d * 9; s->gy = -4;
+      s = add(E, 1100, M_TILT | M_WINK | M_GX); s->tilt = -d * 9; s->wink = d * 0.36f; s->gx = -d * 9;
+      s = add(E, 2150, M_TILT | M_WINK | M_GX | M_GY); s->tilt = 0; s->wink = 0; s->gx = 0; s->gy = 0;
+      s = add(E, 2350, M_BLINK); s->blink = 1;
+      end_at(E, 2800); break;
+    case NX_B_BOP:
+      s = add(E, 0, M_FN | M_LB | M_TILT); s->fn = FN_BOP; s->lidB = .16f; s->tilt = 3;
+      s = add(E, 2600, M_FN | M_LB | M_TILT | M_LIFT); s->fn = FN_OFF; s->lidB = 0; s->tilt = 0; s->lift = 0;
+      end_at(E, 3000); break;
+    case NX_B_PROUD:
+      s = add(E, 0, M_LT | M_LIFT | M_GY | M_K | M_C); s->lidT = .22f; s->lift = 9; s->gy = -5; s->k = 120; s->c = 18;
+      s = add(E, 1900, M_LT | M_LIFT | M_GY); s->lidT = 0; s->lift = 0; s->gy = 0;
+      s = add(E, 2150, M_BLINK); s->blink = 1;
+      end_at(E, 2600); break;
+    case NX_B_SIGH:
+      s = add(E, 0, M_WIDE | M_LIFT | M_GY | M_K | M_C); s->wide = .34f; s->lift = 7; s->gy = -4; s->k = 55; s->c = 13;
+      s = add(E, 750, M_WIDE | M_LIFT | M_LT | M_GY | M_SQ | M_K | M_C);
+      s->wide = 0; s->lift = -4; s->lidT = .48f; s->gy = 12; s->sq = .12f; s->k = 36; s->c = 11;
+      s = add(E, 2400, M_LIFT | M_LT | M_GY | M_SQ | M_K | M_C); s->lift = 0; s->lidT = 0; s->gy = 0; s->sq = 0; s->k = 120; s->c = 18;
+      end_at(E, 2950); break;
     default: end_at(E, 0);
   }
 }
@@ -227,18 +293,31 @@ static void step_beh(nx_eyes *E, uint32_t now) {
       nx_sp_set(&E->gy, sinf(t / 420 + 1) * 7 - 2, 200, 20);
     } else if (E->fn == FN_SHAKE) { float f = 1 - t / 650; E->raw_x = sinf(t / 42) * 7 * (f > 0 ? f : 0); }
     else if (E->fn == FN_WIGGLE) { float f = 1 - t / 1800; E->raw_x = sinf(t / 120) * 4.5f * (f > 0 ? f : 0); }
+    else if (E->fn == FN_BOP) {
+      nx_sp_set(&E->lift, sinf(t / 160.f) * 7.f, 260, 20);
+      nx_sp_set(&E->gx, sinf(t / 320.f) * 6.f, 160, 18);
+      nx_sp_set(&E->tilt, sinf(t / 320.f) * 4.f, 160, 18);
+    } else if (E->fn == FN_GIGGLE) {
+      float f = 1.f - t / 1750.f; if (f < 0) f = 0;
+      E->raw_x = sinf(t / 70.f) * 4.f * f;
+      nx_sp_set(&E->lift, 8.f + fabsf(sinf(t / 115.f)) * 9.f * f, 300, 18);
+    }
   }
 }
 
 static nx_beh_id choose(nx_eyes *E) {
   static const struct { nx_beh_id id; float w; } DAY[] = {
-    {NX_B_GLANCE, 4.5f}, {NX_B_LOOK, 2.8f}, {NX_B_PEEK, 2.0f}, {NX_B_CURIOUS, 1.8f},
-    {NX_B_FLY, 1.4f}, {NX_B_HOP, 1.4f}, {NX_B_WINK, 1.3f}, {NX_B_UP, 1.0f}, {NX_B_SQUINT, 0.9f}, {NX_B_SHAKE, 0.5f}};
+    {NX_B_GLANCE, 3.6f}, {NX_B_LOOK, 2.2f}, {NX_B_PEEK, 1.8f}, {NX_B_CURIOUS, 1.9f},
+    {NX_B_FLY, 1.3f}, {NX_B_HOP, 1.3f}, {NX_B_WINK, 1.4f}, {NX_B_UP, 0.9f},
+    {NX_B_SQUINT, 0.9f}, {NX_B_SHAKE, 0.5f}, {NX_B_SUSPICIOUS, 1.4f}, {NX_B_DOUBLETAKE, 1.2f},
+    {NX_B_SHY, 1.1f}, {NX_B_EXCITED, 1.2f}, {NX_B_GIGGLE, 1.1f}, {NX_B_CONFUSED, 1.3f},
+    {NX_B_BOP, 1.0f}, {NX_B_PROUD, 1.0f}, {NX_B_SIGH, 0.8f}};
   static const struct { nx_beh_id id; float w; } EVE[] = {
-    {NX_B_GLANCE, 3.5f}, {NX_B_LOOK, 1.8f}, {NX_B_DROWSY, 3.5f}, {NX_B_YAWN, 2.4f},
-    {NX_B_CURIOUS, 0.9f}, {NX_B_UP, 0.6f}, {NX_B_SQUINT, 0.7f}, {NX_B_WINK, 0.6f}};
+    {NX_B_GLANCE, 3.0f}, {NX_B_LOOK, 1.6f}, {NX_B_DROWSY, 3.2f}, {NX_B_YAWN, 2.2f},
+    {NX_B_DOZE_NOD, 2.0f}, {NX_B_SIGH, 1.5f}, {NX_B_CURIOUS, 0.9f}, {NX_B_SHY, 0.9f},
+    {NX_B_UP, 0.6f}, {NX_B_SQUINT, 0.7f}, {NX_B_WINK, 0.6f}, {NX_B_BOP, 0.6f}};
   const void *tab = E->evening ? (const void *)EVE : (const void *)DAY;
-  int n = E->evening ? 8 : 10;
+  int n = E->evening ? 12 : 19;
   const struct { nx_beh_id id; float w; } *t = tab;
   float tot = 0; for (int i = 0; i < n; i++) if (t[i].id != E->prev_beh) tot += t[i].w;
   float r = rnd01(E) * tot;
@@ -262,8 +341,14 @@ void nx_eyes_step(nx_eyes *E, float dt, uint32_t now) {
     E->next_blink = now + (uint32_t)(E->blink_mode == 2 ? nx_eyes_rand(E, 8000, 16000) : nx_eyes_rand(E, 5000, 12000));
   }
   if (E->allow_beh && !E->hover && !E->pressing && !E->beh_on && (int32_t)(now - E->next_beh) > 0) {
-    nx_beh_id id = choose(E); nx_eyes_run(E, id, now);
-    E->next_beh = now + nx_eyes_beh_len(E) + (uint32_t)nx_eyes_rand(E, 2200, 6000);
+    /* 1-in-40 rare special Easter-egg roll on the default idle face! */
+    if (!E->rare_req && rnd01(E) < 0.025f) {
+      E->rare_req = 1 + (int)(rnd01(E) * 4.999f); /* 1=hearts, 2=stars, 3=dizzy, 4=meteor, 5=blush */
+      E->next_beh = now + 5200u;
+    } else {
+      nx_beh_id id = choose(E); nx_eyes_run(E, id, now);
+      E->next_beh = now + nx_eyes_beh_len(E) + (uint32_t)nx_eyes_rand(E, 2000, 5200);
+    }
   }
   step_beh(E, now);
   /* Keep voice eye geometry rock-solid at 60 FPS (audio cadence is rendered by the compact 5-bar strip,

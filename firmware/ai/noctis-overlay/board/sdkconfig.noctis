@@ -45,6 +45,7 @@ CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1
 CONFIG_LV_DRAW_THREAD_STACK_SIZE=4608
 CONFIG_LV_DRAW_THREAD_PRIO=1
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 # faster drawing: cached style lookups, no style checks on every access, and room for the eyes' many corner
 # radii in the circle cache (4 entries were recomputed every frame)
 CONFIG_LV_OBJ_STYLE_CACHE=y

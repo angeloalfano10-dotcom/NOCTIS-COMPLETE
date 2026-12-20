@@ -713,8 +713,8 @@ int main(int argc, char **argv)
         nx_os_ai_state(NX_AI_SPEAKING); nx_os_ai_text("assistant", "You have lunch at 12:30 and wind down at 21:15."); run_ms(500);
         snprintf(path, sizeof path, "%s/ai_speak.bmp", argv[2]); save_bmp(lv_screen_active(), path);
         nx_os_ai_state(NX_AI_IDLE); run_ms(300);
-        /* Control Center + real brightness bar drag check */
-        nx_os_force("controls"); run_ms(400);
+        /* Control Center + real brightness bar drag check (wait for bottom aurora fade-in!) */
+        nx_os_force("controls"); run_ms(950);
         snprintf(path, sizeof path, "%s/controls.bmp", argv[2]); save_bmp(lv_screen_active(), path);
         swipe(120, 100, 120, 260); run_ms(200);
         int b_low = hal_sim_backlight(), s_low = nx_os_settings()->bright;
@@ -740,12 +740,60 @@ int main(int argc, char **argv)
         /* Live Pomodoro badge on Control Center! */
         nx_os_force("controls"); run_ms(300);
         snprintf(path, sizeof path, "%s/controls_pomo.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Space Invaders */
-        nx_os_force("invaders"); run_ms(1200);
-        snprintf(path, sizeof path, "%s/invaders.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Snake */
-        nx_os_force("snake"); run_ms(1100);
-        snprintf(path, sizeof path, "%s/snake.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Weather (populated live forecast check) */
+        nx_os_set_weather(true, 21.f, "Partly Cloudy", 24.f, 15.f);
+        nx_os_set_room(true, 22.f, 48.f);
+        nx_os_force("weather"); run_ms(400);
+        snprintf(path, sizeof path, "%s/weather.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Stopwatch: start, run 2.4s, lap, run 1.8s, lap, run 0.9s */
+        nx_os_force("stopwatch"); run_ms(300);
+        tap(240, 420); run_ms(2400);
+        tap(86, 420);  run_ms(1800);
+        tap(86, 420);  run_ms(900);
+        snprintf(path, sizeof path, "%s/stopwatch.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Re-capture Hub showing live Pomodoro + live Weather + live Stopwatch! */
+        nx_os_force("hub"); run_ms(300);
+        snprintf(path, sizeof path, "%s/hub_live.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Morning Briefing Story Overhaul (seed weather + 2 upcoming events) */
+        nx_os_set_weather(true, 21.f, "Partly Cloudy", 24.f, 15.f);
+        struct tm e1t = d; e1t.tm_hour = 11; e1t.tm_min = 30;
+        struct tm e2t = d; e2t.tm_hour = 13; e2t.tm_min = 0;
+        nx_event evs[2] = {
+          { .start = mktime(&e1t), .allday = false, .title = "Team standup" },
+          { .start = mktime(&e2t), .allday = false, .title = "Lunch break" },
+        };
+        nx_os_set_events(evs, 2);
+        nx_os_force("brief"); run_ms(1200);
+        snprintf(path, sizeof path, "%s/brief_0.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        for (int bi = 1; bi < 3; bi++) {
+          nx_os_gesture(NX_G_TAP); run_ms(950);
+          snprintf(path, sizeof path, "%s/brief_%d.bmp", argv[2], bi); save_bmp(lv_screen_active(), path);
+        }
+        /* Clock Colon Morph -> Tap again -> Weather with reacting NOCTIS! */
+        nx_os_set_weather(true, 24.f, "Sunny", 27.f, 18.f);
+        nx_os_force("clock"); run_ms(900);
+        snprintf(path, sizeof path, "%s/clock_colon.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_gesture(NX_G_TAP); run_ms(1100);
+        snprintf(path, sizeof path, "%s/clock_wx.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        /* Live Weather & 1/40 Rare Face FX showcase */
+        nx_os_force("wx_sun"); run_ms(1200);
+        snprintf(path, sizeof path, "%s/fx_sun.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_force("wx_cloud"); run_ms(850);
+        snprintf(path, sizeof path, "%s/fx_cloud.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_force("wx_rain"); run_ms(900);
+        snprintf(path, sizeof path, "%s/fx_rain.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_set_weather(false, 0.f, "", 0.f, 0.f);
+        nx_os_force("wx_clear");
+        nx_os_force("rare_heart"); run_ms(700);
+        snprintf(path, sizeof path, "%s/fx_heart.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_force("rare_star"); run_ms(700);
+        snprintf(path, sizeof path, "%s/fx_star.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_force("rare_dizzy"); run_ms(700);
+        snprintf(path, sizeof path, "%s/fx_dizzy.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_force("rare_meteor"); run_ms(1500);
+        snprintf(path, sizeof path, "%s/fx_meteor.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        nx_os_force("rare_blush"); run_ms(700);
+        snprintf(path, sizeof path, "%s/fx_blush.bmp", argv[2]); save_bmp(lv_screen_active(), path);
         printf("HUBSHOTS DONE errs=%d\n", errs);
         return errs;
     }

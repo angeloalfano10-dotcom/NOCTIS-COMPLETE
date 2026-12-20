@@ -32,10 +32,10 @@ static void *nx_big(size_t n) { return calloc(1, n); }
 #define STOP_HOLD_MS   1200u
 
 typedef enum {
-  M_BOOT, M_IDLE, M_SLEEP, M_CLOCK, M_CONTROLS, M_CARDS, M_HUB, M_POMO, M_INVADERS, M_SNAKE, M_VOICE, M_ALARM, M_BRIEF, M_PAIR, M_WIFI, M_HELLO
+  M_BOOT, M_IDLE, M_SLEEP, M_CLOCK, M_CONTROLS, M_CARDS, M_HUB, M_POMO, M_WEATHER, M_STOPWATCH, M_VOICE, M_ALARM, M_BRIEF, M_PAIR, M_WIFI, M_HELLO
 } mode_t_;
 static const char *MODE_NAME[] = {
-  "boot", "idle", "sleep", "clock", "controls", "cards", "hub", "pomo", "invaders", "snake", "voice", "alarm", "brief", "pair", "wifi", "hello"
+  "boot", "idle", "sleep", "clock", "controls", "cards", "hub", "pomo", "weather", "stopwatch", "voice", "alarm", "brief", "pair", "wifi", "hello"
 };
 
 typedef struct { float t; bool valid; char cond[20]; float hi, lo; } weather_t;
@@ -102,7 +102,7 @@ static lv_obj_t *lbl_sleep_time;
 
 /* Glance Cycle (Tap on Pure Eyes -> Time -> Cal -> Wx -> Time -> Pure Eyes) */
 static lv_obj_t *glance_root;
-static lv_obj_t *gl_time_box, *gl_time_lbl, *gl_time_pill, *gl_time_pill_lbl;
+static lv_obj_t *gl_time_box, *gl_time_lbl, *gl_hh_lbl, *gl_mm_lbl, *gl_time_pill, *gl_time_pill_lbl;
 static lv_obj_t *gl_cal_box, *gl_cal_bar, *gl_cal_kicker, *gl_cal_title, *gl_cal_sub;
 static lv_obj_t *gl_wx_box, *gl_wx_orb, *gl_wx_temp, *gl_wx_meta;
 static lv_obj_t *gl_seg[4], *gl_segf[4];
@@ -129,7 +129,13 @@ static uint32_t stop_hold_t0;
 
 /* Morning Briefing, Boot, Island Toast, Pair QR, Wi-Fi, Hello */
 typedef struct { lv_obj_t *lab, *big, *t1, *t2; nx_icon ic; bool has_icon; } card_t;
-static lv_obj_t *brief_root, *b_hello, *b_date; static card_t *bc; static lv_obj_t *segs[4], *segf[4];
+/* Morning briefing (editorial story experience with lush sunrise aurora + frosted glass cards) */
+static lv_obj_t *brief_root, *b_hello, *b_date, *b_sum_card, *b_sum_lbl, *b_hint_lbl;
+static lv_obj_t *b_wx_card, *b_wx_icon, *b_wx_city, *b_wx_temp, *b_wx_cond, *b_wx_hi_card, *b_wx_hi, *b_wx_lo_card, *b_wx_lo;
+static lv_obj_t *b_ev_card, *b_ev_eyebrow, *b_ev_time, *b_ev_title, *b_ev_eta, *b_ev_next_card, *b_ev_next_lbl;
+static lv_obj_t *b_rm_card, *b_rm_eyebrow, *b_rm_pct, *b_rm_sub, *b_rm_bar, *b_rm_note_card, *b_rm_note_lbl;
+static nx_icon ic_b_cal, ic_b_bed;
+static lv_obj_t *segs[4], *segf[4];
 static lv_obj_t *boot_word;
 static lv_obj_t *island, *island_circ, *island_txt; static nx_icon ic_island;
 static lv_obj_t *pair_root, *pair_card, *pair_qr, *pair_code_lbl, *pair_title, *pair_cap, *pair_wifi_btn;
@@ -236,29 +242,46 @@ static void go_idle(void);
 static void go_sleep(void);
 static void open_controls(void);
 static void open_cards(void);
-static lv_obj_t *hub_root, *pomo_root, *inv_root, *snk_root;
+static lv_obj_t *hub_root, *pomo_root, *wx_root, *sw_root;
 static void open_hub(void);
 static void open_pomo(void);
-static void open_invaders(void);
-static void open_snake(void);
+static void open_weather(void);
+static void open_stopwatch(void);
 static void open_wifi(mode_t_ from);
 static void sync_sheet_aurora(void);
 static lv_obj_t *attach_aurora(lv_obj_t *parent, int slot);
 static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity);
+static void aurora_step(float dt, uint32_t now);
+static void fx_build(void);
+static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2], bool active_idle);
+static void fx_start_rare(int id, uint32_t now);
+static int fx_wx_override = -1;
+static int fx_rare_id;
+static float fx_shades_y = -110.f;
+static uint32_t fx_sad_t0;
+static bool fx_shades_landed;
+static bool aurora_animating(void);
 static void pomo_tick(uint32_t now);
-static void inv_step(uint32_t now);
-static void snk_step(uint32_t now);
+static void sw_tick(uint32_t now);
+static bool wx_is_cool(void);
 static void build_hub(void);
 static void build_pomo(void);
-static void build_invaders(void);
-static void build_snake(void);
+static void build_weather(void);
+static void build_stopwatch(void);
 static void hub_refresh(void);
 static void pomo_refresh(void);
-static bool pomo_running;
+static void wx_refresh(void);
+static void sw_refresh(void);
+static bool pomo_running, sw_running;
 static uint32_t pomo_rem_ms;
 static int pomo_phase;
 static void pomo_fmt_short(char *out, size_t n, uint32_t ms);
 static lv_color_t pomo_accent(void);
+#ifdef ESP_PLATFORM
+extern bool nx_display_sliding(void);
+#else
+static bool nx_display_sliding(void) { return false; }
+#endif
 
 static const nx_colors *active_palette(void) { return nx_colors_for(S.cfg.theme); }
 static float rnd(float a, float b) { return nx_eyes_rand(&E, a, b); }
@@ -407,23 +430,30 @@ static void build_eyes(void) {
 
 static void build_glance(void) {
   const nx_colors *k = S.col;
-  glance_root = mk(scr); lv_obj_set_size(glance_root, W, 232); lv_obj_set_pos(glance_root, 0, 248);
+  glance_root = mk(scr); lv_obj_set_size(glance_root, W, W); lv_obj_set_pos(glance_root, 0, 0);
 
-  /* Slot 0: Time + tappable live pill */
-  gl_time_box = mk(glance_root); lv_obj_set_size(gl_time_box, W, 184); lv_obj_set_pos(gl_time_box, 0, 0);
-  gl_time_lbl = mklabel(gl_time_box, NX_W_SEMIBOLD, 88, k->fg); place(gl_time_lbl, 0, W, 56);
+  /* Slot 0: Time — eyes morph directly into the center colon dots (`:`) between HH and MM! */
+  gl_time_box = mk(glance_root); lv_obj_set_size(gl_time_box, W, 240); lv_obj_set_pos(gl_time_box, 0, 148);
+  gl_time_lbl = mklabel(gl_time_box, NX_W_SEMIBOLD, 1, k->fg); hidden(gl_time_lbl, true);
+  gl_hh_lbl = mklabel(gl_time_box, NX_W_SEMIBOLD, 108, k->fg);
+  lv_obj_set_style_text_align(gl_hh_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_set_size(gl_hh_lbl, 206, 120); lv_obj_set_pos(gl_hh_lbl, 10, 0);
+  gl_mm_lbl = mklabel(gl_time_box, NX_W_SEMIBOLD, 108, k->fg);
+  lv_obj_set_style_text_align(gl_mm_lbl, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_size(gl_mm_lbl, 206, 120); lv_obj_set_pos(gl_mm_lbl, 264, 0);
   gl_time_pill = lv_obj_create(gl_time_box); lv_obj_remove_style_all(gl_time_pill);
-  lv_obj_set_height(gl_time_pill, 38); lv_obj_set_width(gl_time_pill, LV_SIZE_CONTENT);
-  lv_obj_set_style_radius(gl_time_pill, 19, 0); lv_obj_set_style_bg_color(gl_time_pill, k->tile, 0); lv_obj_set_style_bg_opa(gl_time_pill, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(gl_time_pill, 1, 0); lv_obj_set_style_border_color(gl_time_pill, k->border, 0); lv_obj_set_style_border_opa(gl_time_pill, LV_OPA_80, 0);
-  lv_obj_set_style_pad_left(gl_time_pill, 18, 0); lv_obj_set_style_pad_right(gl_time_pill, 18, 0);
-  lv_obj_set_style_pad_top(gl_time_pill, 9, 0); lv_obj_set_style_pad_bottom(gl_time_pill, 9, 0);
+  lv_obj_set_height(gl_time_pill, 40); lv_obj_set_width(gl_time_pill, LV_SIZE_CONTENT);
+  lv_obj_set_style_radius(gl_time_pill, 20, 0);
+  lv_obj_set_style_bg_color(gl_time_pill, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_bg_opa(gl_time_pill, LV_OPA_10, 0);
+  lv_obj_set_style_border_width(gl_time_pill, 1, 0); lv_obj_set_style_border_color(gl_time_pill, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_border_opa(gl_time_pill, LV_OPA_20, 0);
+  lv_obj_set_style_pad_left(gl_time_pill, 20, 0); lv_obj_set_style_pad_right(gl_time_pill, 20, 0);
+  lv_obj_set_style_pad_top(gl_time_pill, 10, 0); lv_obj_set_style_pad_bottom(gl_time_pill, 10, 0);
   lv_obj_add_flag(gl_time_pill, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(gl_time_pill, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(gl_time_pill, on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)210);
   gl_time_pill_lbl = mklabel(gl_time_pill, NX_W_SEMIBOLD, 15, k->amber); lv_obj_set_width(gl_time_pill_lbl, LV_SIZE_CONTENT);
 
   /* Slot 1: Calendar (StandBy card with colored left accent bar) */
-  gl_cal_box = mk(glance_root); lv_obj_set_size(gl_cal_box, 404, 134); lv_obj_set_pos(gl_cal_box, 38, 18);
+  gl_cal_box = mk(glance_root); lv_obj_set_size(gl_cal_box, 404, 134); lv_obj_set_pos(gl_cal_box, 38, 266);
   lv_obj_set_style_radius(gl_cal_box, 26, 0); lv_obj_set_style_bg_color(gl_cal_box, k->tile, 0); lv_obj_set_style_bg_opa(gl_cal_box, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(gl_cal_box, 1, 0); lv_obj_set_style_border_color(gl_cal_box, k->border, 0); lv_obj_set_style_border_opa(gl_cal_box, LV_OPA_60, 0);
   gl_cal_bar = mk(gl_cal_box); lv_obj_set_size(gl_cal_bar, 6, 94); lv_obj_set_pos(gl_cal_bar, 20, 20); lv_obj_set_style_radius(gl_cal_bar, 3, 0);
@@ -435,14 +465,22 @@ static void build_glance(void) {
   gl_cal_sub = mklabel(gl_cal_box, NX_W_REGULAR, 16, k->fg2); lv_obj_set_style_text_align(gl_cal_sub, LV_TEXT_ALIGN_LEFT, 0);
   lv_label_set_long_mode(gl_cal_sub, LV_LABEL_LONG_DOT); lv_obj_set_size(gl_cal_sub, 344, 24); lv_obj_set_pos(gl_cal_sub, 40, 88);
 
-  /* Slot 2: Weather (StandBy crisp sun orb + giant temp) */
-  gl_wx_box = mk(glance_root); lv_obj_set_size(gl_wx_box, 404, 134); lv_obj_set_pos(gl_wx_box, 38, 18);
-  gl_wx_orb = mk(gl_wx_box); lv_obj_set_size(gl_wx_orb, 64, 64); lv_obj_set_pos(gl_wx_orb, 44, 32);
-  lv_obj_set_style_radius(gl_wx_orb, LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_color(gl_wx_orb, k->amber, 0); lv_obj_set_style_bg_opa(gl_wx_orb, LV_OPA_COVER, 0);
-  gl_wx_temp = mklabel(gl_wx_box, NX_W_SEMIBOLD, 72, k->fg); lv_obj_set_style_text_align(gl_wx_temp, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_size(gl_wx_temp, 240, 78); lv_obj_set_pos(gl_wx_temp, 132, 10);
+  /* Slot 2: Weather (frosted glass card under reacting NOCTIS face!) */
+  extern const lv_image_dsc_t *nx_wx_hero_dsc(void);
+  gl_wx_box = mk(glance_root); lv_obj_set_size(gl_wx_box, 404, 128); lv_obj_set_pos(gl_wx_box, 38, 282);
+  lv_obj_set_style_radius(gl_wx_box, 28, 0);
+  lv_obj_set_style_bg_color(gl_wx_box, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_bg_opa(gl_wx_box, LV_OPA_10, 0);
+  lv_obj_set_style_border_width(gl_wx_box, 1, 0); lv_obj_set_style_border_color(gl_wx_box, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_border_opa(gl_wx_box, LV_OPA_20, 0);
+  gl_wx_orb = lv_image_create(gl_wx_box);
+  lv_obj_remove_flag(gl_wx_orb, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_image_set_src(gl_wx_orb, nx_wx_hero_dsc());
+  lv_obj_set_size(gl_wx_orb, 56, 56);
+  lv_obj_set_style_image_recolor_opa(gl_wx_orb, LV_OPA_COVER, 0);
+  lv_obj_set_pos(gl_wx_orb, 36, 36);
+  gl_wx_temp = mklabel(gl_wx_box, NX_W_SEMIBOLD, 64, k->fg); lv_obj_set_style_text_align(gl_wx_temp, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_size(gl_wx_temp, 240, 72); lv_obj_set_pos(gl_wx_temp, 118, 12);
   gl_wx_meta = mklabel(gl_wx_box, NX_W_MEDIUM, 17, k->fg2); lv_obj_set_style_text_align(gl_wx_meta, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_size(gl_wx_meta, 250, 26); lv_obj_set_pos(gl_wx_meta, 134, 88);
+  lv_obj_set_size(gl_wx_meta, 260, 26); lv_obj_set_pos(gl_wx_meta, 120, 84);
 
   /* 4 ultra-thin 2px progress segments at the bottom */
   for (int i = 0; i < 4; i++) {
@@ -504,17 +542,93 @@ static void build_ui(void) {
   lv_obj_set_pos(btn_stop_lbl, 0, 29 - lv_font_get_line_height(nx_font(NX_W_SEMIBOLD, 17)) / 2);
   hidden(alarm_root, true);
 
-  /* Morning briefing */
+  /* Morning briefing — cinematic sunrise story cards with frosted see-through glass */
   brief_root = mk(scr); lv_obj_set_size(brief_root, W, W);
-  b_hello = mklabel(brief_root, NX_W_SEMIBOLD, 34, k->fg); place(b_hello, 0, W, 322);
-  b_date = mklabel(brief_root, NX_W_MEDIUM, 18, k->fg2); place(b_date, 0, W, 360);
-  card_make(brief_root, &bc[0], 0, true, NX_IC_SUN, 15, W, 104); card_layout(&bc[0], 0, 112, 192, 290, 26, 326);
-  card_make(brief_root, &bc[1], 0, true, NX_IC_CAL, 15, W, 104); card_layout(&bc[1], 0, 112, 192, 290, 26, 326);
-  card_make(brief_root, &bc[2], 0, true, NX_IC_BED, 15, W, 104); card_layout(&bc[2], 0, 112, 192, 290, 26, 326);
+  lv_obj_set_style_bg_opa(brief_root, LV_OPA_TRANSP, 0);
+  attach_aurora(brief_root, 6);
+
+  /* Helper macro for minimalist see-through glass cards */
+  #define BR_GLASS(obj, x, y, w, h, rad) do { \
+    lv_obj_set_size(obj, w, h); lv_obj_set_pos(obj, x, y); \
+    lv_obj_set_style_radius(obj, rad, 0); \
+    lv_obj_set_style_bg_color(obj, lv_color_hex(0xFFFFFF), 0); \
+    lv_obj_set_style_bg_opa(obj, LV_OPA_10, 0); \
+    lv_obj_set_style_border_width(obj, 1, 0); \
+    lv_obj_set_style_border_color(obj, lv_color_hex(0xFFFFFF), 0); \
+    lv_obj_set_style_border_opa(obj, LV_OPA_20, 0); \
+  } while (0)
+
+  /* Card 0: Warm Morning Greeting Hero */
+  b_hello = mklabel(brief_root, NX_W_SEMIBOLD, 38, k->fg); place(b_hello, 16, W - 32, 266);
+  b_date = mklabel(brief_root, NX_W_MEDIUM, 17, k->fg2); place(b_date, 16, W - 32, 308);
+  b_sum_card = mk(brief_root); BR_GLASS(b_sum_card, 32, 348, 416, 74, 24);
+  b_sum_lbl = mklabel(b_sum_card, NX_W_MEDIUM, 16, k->fg); place(b_sum_lbl, 16, 384, 37);
+
+  /* Card 1: Rich Weather Forecast Card */
+  extern const lv_image_dsc_t *nx_wx_hero_dsc(void);
+  b_wx_card = mk(brief_root); BR_GLASS(b_wx_card, 28, 104, 424, 222, 28);
+  b_wx_city = mklabel(b_wx_card, NX_W_SEMIBOLD, 12, k->amber);
+  lv_obj_set_style_text_letter_space(b_wx_city, 2, 0); place(b_wx_city, 0, 424, 34);
+  b_wx_icon = lv_image_create(b_wx_card);
+  lv_obj_remove_flag(b_wx_icon, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_image_set_src(b_wx_icon, nx_wx_hero_dsc());
+  lv_obj_set_size(b_wx_icon, 56, 56);
+  lv_obj_set_style_image_recolor_opa(b_wx_icon, LV_OPA_COVER, 0);
+  lv_obj_set_pos(b_wx_icon, 118, 76);
+  b_wx_temp = mklabel(b_wx_card, NX_W_SEMIBOLD, 68, k->fg);
+  lv_obj_set_style_text_align(b_wx_temp, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_size(b_wx_temp, 160, 76); lv_obj_set_pos(b_wx_temp, 192, 66);
+  b_wx_cond = mklabel(b_wx_card, NX_W_MEDIUM, 20, k->fg2); place(b_wx_cond, 0, 424, 174);
+
+  b_wx_hi_card = mk(brief_root); BR_GLASS(b_wx_hi_card, 28, 342, 204, 84, 24);
+  { lv_obj_t *l = mklabel(b_wx_hi_card, NX_W_SEMIBOLD, 11, k->fg2); lv_obj_set_style_text_letter_space(l, 2, 0); lv_label_set_text(l, "HIGH"); place(l, 0, 204, 22); }
+  b_wx_hi = mklabel(b_wx_hi_card, NX_W_SEMIBOLD, 34, k->amber); place(b_wx_hi, 0, 204, 54);
+  b_wx_lo_card = mk(brief_root); BR_GLASS(b_wx_lo_card, 248, 342, 204, 84, 24);
+  { lv_obj_t *l = mklabel(b_wx_lo_card, NX_W_SEMIBOLD, 11, k->fg2); lv_obj_set_style_text_letter_space(l, 2, 0); lv_label_set_text(l, "LOW"); place(l, 0, 204, 22); }
+  b_wx_lo = mklabel(b_wx_lo_card, NX_W_SEMIBOLD, 34, k->edge_listen); place(b_wx_lo, 0, 204, 54);
+
+  /* Card 2: Editorial Schedule Agenda Card */
+  b_ev_card = mk(brief_root); BR_GLASS(b_ev_card, 28, 104, 424, 236, 28);
+  nx_icon_create(&ic_b_cal, b_ev_card, NX_IC_CAL, 18); lv_obj_set_pos(ic_b_cal.root, 162, 24);
+  b_ev_eyebrow = mklabel(b_ev_card, NX_W_SEMIBOLD, 12, k->indigo);
+  lv_obj_set_style_text_letter_space(b_ev_eyebrow, 2, 0);
+  lv_obj_set_style_text_align(b_ev_eyebrow, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_size(b_ev_eyebrow, 160, 18); lv_obj_set_pos(b_ev_eyebrow, 188, 25);
+  b_ev_time = mklabel(b_ev_card, NX_W_SEMIBOLD, 54, k->fg); place(b_ev_time, 0, 424, 96);
+  b_ev_title = mklabel(b_ev_card, NX_W_MEDIUM, 22, k->fg); place(b_ev_title, 20, 384, 154);
+  b_ev_eta = mklabel(b_ev_card, NX_W_MEDIUM, 15, k->indigo); place(b_ev_eta, 0, 424, 198);
+  b_ev_next_card = mk(brief_root); BR_GLASS(b_ev_next_card, 28, 356, 424, 70, 22);
+  b_ev_next_lbl = mklabel(b_ev_next_card, NX_W_MEDIUM, 15, k->fg2); place(b_ev_next_lbl, 16, 392, 35);
+
+  /* Card 3: Calm Room Sound Summary Card */
+  b_rm_card = mk(brief_root); BR_GLASS(b_rm_card, 28, 104, 424, 236, 28);
+  nx_icon_create(&ic_b_bed, b_rm_card, NX_IC_BED, 18); lv_obj_set_pos(ic_b_bed.root, 146, 24);
+  b_rm_eyebrow = mklabel(b_rm_card, NX_W_SEMIBOLD, 12, k->teal);
+  lv_obj_set_style_text_letter_space(b_rm_eyebrow, 2, 0);
+  lv_obj_set_style_text_align(b_rm_eyebrow, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_size(b_rm_eyebrow, 180, 18); lv_obj_set_pos(b_rm_eyebrow, 172, 25);
+  b_rm_pct = mklabel(b_rm_card, NX_W_SEMIBOLD, 64, k->fg); place(b_rm_pct, 0, 424, 102);
+  b_rm_sub = mklabel(b_rm_card, NX_W_MEDIUM, 18, k->teal); place(b_rm_sub, 0, 424, 158);
+  b_rm_bar = lv_bar_create(b_rm_card); lv_obj_set_size(b_rm_bar, 320, 8); lv_obj_set_pos(b_rm_bar, 52, 194);
+  lv_bar_set_range(b_rm_bar, 0, 100); lv_bar_set_value(b_rm_bar, 0, LV_ANIM_OFF);
+  lv_obj_set_style_radius(b_rm_bar, 4, LV_PART_MAIN); lv_obj_set_style_radius(b_rm_bar, 4, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(b_rm_bar, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_bg_opa(b_rm_bar, LV_OPA_20, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(b_rm_bar, k->teal, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(b_rm_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+  b_rm_note_card = mk(brief_root); BR_GLASS(b_rm_note_card, 28, 356, 424, 70, 22);
+  b_rm_note_lbl = mklabel(b_rm_note_card, NX_W_MEDIUM, 15, k->fg2); place(b_rm_note_lbl, 16, 392, 35);
+  #undef BR_GLASS
+
+  /* Story progress pills along top edge + subtle bottom hint */
   for (int i = 0; i < 4; i++) {
-    segs[i] = mk(brief_root); lv_obj_set_size(segs[i], 40, 3); lv_obj_set_style_radius(segs[i], 2, 0); lv_obj_set_style_bg_opa(segs[i], LV_OPA_COVER, 0);
-    segf[i] = mk(segs[i]); lv_obj_set_size(segf[i], 0, 3); lv_obj_set_style_bg_opa(segf[i], LV_OPA_COVER, 0); lv_obj_set_pos(segf[i], 0, 0);
+    segs[i] = mk(brief_root); lv_obj_set_size(segs[i], 40, 3); lv_obj_set_style_radius(segs[i], 2, 0);
+    lv_obj_set_style_bg_color(segs[i], lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_bg_opa(segs[i], LV_OPA_20, 0);
+    segf[i] = mk(segs[i]); lv_obj_set_size(segf[i], 0, 3); lv_obj_set_style_radius(segf[i], 2, 0);
+    lv_obj_set_style_bg_color(segf[i], k->fg, 0); lv_obj_set_style_bg_opa(segf[i], LV_OPA_COVER, 0);
+    lv_obj_set_pos(segf[i], 0, 0);
   }
+  b_hint_lbl = mklabel(brief_root, NX_W_SEMIBOLD, 11, k->fg);
+  lv_obj_set_style_text_letter_space(b_hint_lbl, 2, 0);
+  lv_label_set_text(b_hint_lbl, "TAP TO CONTINUE"); place(b_hint_lbl, 0, W, 452);
   hidden(brief_root, true);
 
   /* Boot word */
@@ -533,39 +647,43 @@ static void build_controls(void) {
   cc_meta_lbl = mklabel(controls, NX_W_SEMIBOLD, 14, k->fg2);
   place(cc_meta_lbl, 24, W - 48, 22);
 
-  /* Giant vertical Brightness pill slider (5%..100%) — concentric nested pill geometry (zero crescent gaps, zero clip_corner!) */
+  /* Giant vertical Brightness pill slider (5%..100%) — vibrant transparent tinted glass! */
   cc_bri_sl = lv_slider_create(controls); lv_obj_set_size(cc_bri_sl, 198, 242); lv_obj_set_pos(cc_bri_sl, 32, 42); lv_slider_set_range(cc_bri_sl, 5, 100);
   lv_obj_set_style_radius(cc_bri_sl, 32, LV_PART_MAIN); lv_obj_set_style_radius(cc_bri_sl, 26, LV_PART_INDICATOR);
   lv_obj_set_style_pad_all(cc_bri_sl, 6, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_bri_sl, k->tile, LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_COVER, LV_PART_INDICATOR);
-  lv_obj_set_style_border_width(cc_bri_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_bri_sl, k->rim, LV_PART_MAIN); lv_obj_set_style_border_opa(cc_bri_sl, LV_OPA_80, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_10, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_40, LV_PART_INDICATOR);
+  lv_obj_set_style_border_width(cc_bri_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_bri_sl, k->amber, LV_PART_MAIN); lv_obj_set_style_border_opa(cc_bri_sl, LV_OPA_40, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(cc_bri_sl, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(cc_bri_sl, 0, LV_PART_KNOB); lv_obj_set_style_border_width(cc_bri_sl, 0, LV_PART_KNOB);
   lv_obj_add_event_cb(cc_bri_sl, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)3);
   lv_obj_add_event_cb(cc_bri_sl, on_ctl, LV_EVENT_RELEASED, (void *)(intptr_t)4);
-  cc_bri_val = mklabel(controls, NX_W_SEMIBOLD, 17, k->fg2); lv_obj_set_width(cc_bri_val, 198); lv_obj_set_pos(cc_bri_val, 32, 62);
+  cc_bri_val = mklabel(controls, NX_W_SEMIBOLD, 17, k->fg); lv_obj_set_width(cc_bri_val, 198); lv_obj_set_pos(cc_bri_val, 32, 62);
   nx_icon_create(&ic_cc_sun, controls, NX_IC_SUN, 32); lv_obj_set_pos(ic_cc_sun.root, 32 + 99 - 16, 42 + 242 - 26 - 32);
 
-  /* Giant vertical Volume pill slider (0%..100%) — concentric nested pill geometry (zero crescent gaps!) */
+  /* Giant vertical Volume pill slider (0%..100%) — vibrant transparent tinted glass! */
   cc_vol_sl = lv_slider_create(controls); lv_obj_set_size(cc_vol_sl, 198, 242); lv_obj_set_pos(cc_vol_sl, 250, 42); lv_slider_set_range(cc_vol_sl, 0, 100);
   lv_obj_set_style_radius(cc_vol_sl, 32, LV_PART_MAIN); lv_obj_set_style_radius(cc_vol_sl, 26, LV_PART_INDICATOR);
   lv_obj_set_style_pad_all(cc_vol_sl, 6, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->tile, LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_COVER, LV_PART_INDICATOR);
-  lv_obj_set_style_border_width(cc_vol_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_vol_sl, k->rim, LV_PART_MAIN); lv_obj_set_style_border_opa(cc_vol_sl, LV_OPA_80, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_10, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_40, LV_PART_INDICATOR);
+  lv_obj_set_style_border_width(cc_vol_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN); lv_obj_set_style_border_opa(cc_vol_sl, LV_OPA_40, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(cc_vol_sl, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(cc_vol_sl, 0, LV_PART_KNOB); lv_obj_set_style_border_width(cc_vol_sl, 0, LV_PART_KNOB);
   lv_obj_add_event_cb(cc_vol_sl, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)12);
   lv_obj_add_event_cb(cc_vol_sl, on_ctl, LV_EVENT_RELEASED, (void *)(intptr_t)13);
-  cc_vol_val = mklabel(controls, NX_W_SEMIBOLD, 17, k->fg2); lv_obj_set_width(cc_vol_val, 198); lv_obj_set_pos(cc_vol_val, 250, 62);
+  cc_vol_val = mklabel(controls, NX_W_SEMIBOLD, 17, k->fg); lv_obj_set_width(cc_vol_val, 198); lv_obj_set_pos(cc_vol_val, 250, 62);
   nx_icon_create(&ic_cc_vol, controls, NX_IC_SPEAKER, 30); lv_obj_set_pos(ic_cc_vol.root, 250 + 99 - 15, 42 + 242 - 26 - 30);
 
-  /* 4 High-Utility Tiles: Sleep · Focus (Pomodoro) · Alarm (Toggle / Hold->List) · Wi-Fi (Tap->Wi-Fi / Hold->Settings) */
+  /* 4 Minimalist See-Through Glass Tiles: Sleep · Focus · Alarm · Wi-Fi */
   static const char *const TN[4] = {"Sleep", "Focus", "Alarm", "Wi-Fi"};
   for (int i = 0; i < 4; i++) {
     lv_obj_t *t = cc_tile[i] = lv_obj_create(controls); lv_obj_remove_style_all(t);
     lv_obj_set_size(t, 94, 96); lv_obj_set_pos(t, 32 + i * 107, 312);
     tile_style(t, 28);
-    lv_obj_set_style_border_color(t, k->rim, 0);
+    lv_obj_set_style_bg_color(t, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(t, 1, 0);
+    lv_obj_set_style_border_color(t, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_opa(t, LV_OPA_20, 0);
     lv_obj_add_flag(t, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_add_event_cb(t, on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)(30 + i));
     if (i == 2) lv_obj_add_event_cb(t, on_ctl, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)35);
@@ -852,7 +970,7 @@ static void eyes_to(nx_preset p, float k, float c, int stagger, float closed, fl
 }
 static void stop_alarm_sound(void) { if (S.hal.alarm_sound) S.hal.alarm_sound(false, false); }
 static bool on_opaque_sheet(void) {
-  return S.m == M_CONTROLS || S.m == M_CARDS || S.m == M_HUB || S.m == M_POMO || S.m == M_INVADERS || S.m == M_SNAKE || S.m == M_WIFI || S.m == M_PAIR;
+  return S.m == M_CONTROLS || S.m == M_CARDS || S.m == M_HUB || S.m == M_POMO || S.m == M_WEATHER || S.m == M_STOPWATCH || S.m == M_WIFI || S.m == M_PAIR;
 }
 
 static void set_mode(mode_t_ m) {
@@ -877,7 +995,7 @@ static bool sheet_slide_dir(lv_obj_t *obj, int dir) {
   if (obj) { lv_obj_set_y(obj, 0); hidden(obj, false); }
   else {
     hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true);
-    hidden(inv_root, true); hidden(snk_root, true); hidden(wf_root, true); hidden(pair_root, true);
+    hidden(wx_root, true); hidden(sw_root, true); hidden(wf_root, true); hidden(pair_root, true);
     for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 1);
     render(0, lv_tick_get());
   }
@@ -915,20 +1033,37 @@ static void mark_awake(void) {
   if (S.hal.night_end) S.hal.night_end();
 }
 
-/* ---- 3-Second Glance Cycle: Time -> Calendar -> Weather (if valid) -> Time -> Pure Eyes ---- */
+/* ---- 3-Second Glance Cycle: Time (eyes morph into colon `:`) -> Weather (reacting NOCTIS!) -> Calendar -> Pure Eyes ---- */
+static void glance_eyes_for(int kind) {
+  nx_sp_snap(&E.lidT, 0); nx_sp_snap(&E.lidB, 0); nx_sp_snap(&E.sq, 0); nx_sp_snap(&E.tilt, 0);
+  if (kind == 0) {
+    /* Morph NOCTIS's two eyes right into the crisp center colon dots between HH and MM! */
+    E.face = false;
+    eyes_to(NX_PRE_COLON, 210, 24, 40, 0, 140, 20);
+    eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
+  } else {
+    E.face = true;
+    eyes_to(NX_PRE_GLANCE, 185, 22, 30, 0, 140, 20);
+    if (kind == 2 && S.wx.valid) {
+      bool cool = wx_is_cool();
+      eye_color(cool ? NX_EYE_THINK : NX_EYE_HAPPY);
+    } else {
+      eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
+    }
+  }
+}
+
 static void start_glance(void) {
   if (S.hal.brief_hint) S.hal.brief_hint();
   cancel_flows(); S.follow = false;
   set_mode(M_CLOCK);
   S.glance_n = 0;
-  S.glance_seq[S.glance_n++] = 0;                 /* 0: Time */
+  S.glance_seq[S.glance_n++] = 0;                 /* 0: Time (eyes morph to colon dots!) */
+  S.glance_seq[S.glance_n++] = 2;                 /* 2: Weather (tap again -> reacting NOCTIS!) */
   S.glance_seq[S.glance_n++] = 1;                 /* 1: Calendar */
-  if (S.wx.valid) S.glance_seq[S.glance_n++] = 2; /* 2: Weather (auto-skipped cleanly if offline) */
-  S.glance_seq[S.glance_n++] = 0;                 /* Return to Time for 3s, then Pure Eyes */
   S.glance_i = 0;
   S.glance_t0 = lv_tick_get();
-  eyes_to(NX_PRE_GLANCE, 175, 22, 30, 0, 140, 20);
-  eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
+  glance_eyes_for(S.glance_seq[0]);
   nx_sp_snap(&glance_a, 0); nx_sp_set(&glance_a, 1, 210, 24);
   glance_fill();
 }
@@ -936,17 +1071,9 @@ static void start_glance(void) {
 static void advance_glance(void) {
   if (S.m != M_CLOCK) return;
   S.glance_i++;
-  if (S.glance_i >= S.glance_n) { go_rest(); return; }
+  if (S.glance_i >= S.glance_n) { E.face = true; go_rest(); return; }
   S.glance_t0 = lv_tick_get();
-  /* Subtle living reaction + mood tint to match Glance card */
-  int kind = S.glance_seq[S.glance_i];
-  nx_sp_set(&E.gy, 6.f, 160, 18);
-  if (kind == 2 && S.wx.valid) {
-    bool rain = strstr(S.wx.cond, "Rain") || strstr(S.wx.cond, "rain") || strstr(S.wx.cond, "Drizzle") || strstr(S.wx.cond, "Cloud");
-    eye_color(rain ? NX_EYE_THINK : NX_EYE_HAPPY);
-  } else {
-    eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
-  }
+  glance_eyes_for(S.glance_seq[S.glance_i]);
   glance_fill();
 }
 
@@ -955,7 +1082,7 @@ static void open_controls(void) {
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
   set_mode(M_CONTROLS); ctl_refresh(); swiped = false; sync_sheet_aurora();
   hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true);
-  hidden(inv_root, true); hidden(snk_root, true); hidden(wf_root, true); hidden(pair_root, true);
+  hidden(wx_root, true); hidden(sw_root, true); hidden(wf_root, true); hidden(pair_root, true);
   if (slide) sheet_slide_dir(controls, 2); else hidden(controls, false);
 }
 
@@ -966,7 +1093,7 @@ static void open_cards(void) {
   set_mode(M_CARDS);
   cards_refresh(); swiped = false; sync_sheet_aurora();
   hidden(controls, true); hidden(hub_root, true); hidden(pomo_root, true);
-  hidden(inv_root, true); hidden(snk_root, true); hidden(wf_root, true); hidden(pair_root, true);
+  hidden(wx_root, true); hidden(sw_root, true); hidden(wf_root, true); hidden(pair_root, true);
   if (prev == M_HUB && S.hal.page_slide) {
     hidden(cards_root, false);
     lv_obj_update_layout(lv_screen_active());
@@ -1042,50 +1169,113 @@ static void event_texts(const nx_event *ev, int days, int left, char *lab, size_
 
 static char brief_say[260]; static uint32_t brief_t0; static bool brief_armed; static const uint32_t BRIEF_MIN = 4400;
 static void card_fill_brief(int kind, char *say, size_t sn) {
-  struct tm t; now_tm(&t); char a[48], b[48]; card_t *c = &bc[kind - 1];
+  struct tm t; now_tm(&t); char a[64], b[64]; const nx_colors *k = S.col;
   if (kind == 1) {
-    fmt_int_deg(a, sizeof a, S.wx.t); set_text(c->big, a); card_lab(c, 0, S.cfg.city);
-    const char *cond = S.over.weather[0] ? S.over.weather : S.wx.cond;
-    set_text(c->t1, cond); snprintf(b, sizeof b, "H:%d°  L:%d°", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo)); set_text(c->t2, b);
-    snprintf(say, sn, "%s. %d degrees now, up to %d.", cond[0] ? cond : "Weather", (int)lroundf(S.wx.t), (int)lroundf(S.wx.hi));
-    nx_icon_color(&c->ic, S.col->amber, S.col->scr); apply_text_color(c->lab, S.col->amber);
+    bool cool = wx_is_cool();
+    lv_color_t acc = cool ? k->edge_listen : k->amber;
+    set_text(b_wx_city, S.cfg.city[0] ? S.cfg.city : "LOCAL WEATHER");
+    apply_text_color(b_wx_city, acc);
+    lv_obj_set_style_image_recolor(b_wx_icon, acc, 0);
+    fmt_int_deg(a, sizeof a, S.wx.t); set_text(b_wx_temp, a);
+    const char *cond = S.over.weather[0] ? S.over.weather : (S.wx.cond[0] ? S.wx.cond : "Clear");
+    set_text(b_wx_cond, cond);
+    snprintf(a, sizeof a, "%d°", (int)lroundf(S.wx.hi)); set_text(b_wx_hi, a);
+    snprintf(b, sizeof b, "%d°", (int)lroundf(S.wx.lo)); set_text(b_wx_lo, b);
+    snprintf(say, sn, "%s. %d degrees now, up to %d.", cond, (int)lroundf(S.wx.t), (int)lroundf(S.wx.hi));
   } else if (kind == 2) {
     nx_event ev; int days, left;
+    nx_icon_color(&ic_b_cal, k->indigo, k->scr);
     if (next_event(&t, &ev, &days, &left)) {
       char lab[24]; event_texts(&ev, days, left, lab, sizeof lab, a, sizeof a, b, sizeof b);
-      set_text(c->big, a); set_text(c->t1, ev.title); card_lab(c, 0, lab); set_text(c->t2, b);
+      set_text(b_ev_eyebrow, lab);
+      set_text(b_ev_time, a);
+      set_text(b_ev_title, ev.title);
+      set_text(b_ev_eta, b);
       snprintf(say, sn, "%s, %s.", lab, ev.title);
-    } else { set_text(c->big, "Free"); set_text(c->t1, "Clear today"); set_text(c->t2, ""); card_lab(c, 0, "Today"); snprintf(say, sn, "Nothing planned today."); }
-    nx_icon_color(&c->ic, S.col->indigo, S.col->scr); apply_text_color(c->lab, S.col->indigo);
+    } else {
+      set_text(b_ev_eyebrow, "TODAY");
+      set_text(b_ev_time, "Free");
+      set_text(b_ev_title, "Clear schedule ahead");
+      set_text(b_ev_eta, "No events on calendar");
+      snprintf(say, sn, "Nothing planned today.");
+    }
+    if (S.nev > 1) {
+      struct tm e2; localtime_r(&S.ev[1].start, &e2);
+      char hm[16]; nx_fmt_min(hm, sizeof hm, e2.tm_hour * 60 + e2.tm_min, S.cfg.clock24);
+      snprintf(b, sizeof b, "Later  ·  %s  %.26s", hm, S.ev[1].title);
+      set_text(b_ev_next_lbl, b);
+    } else {
+      set_text(b_ev_next_lbl, "Nothing else scheduled today");
+    }
   } else {
     int obs = 0, tot = 0, q = 0; bool valid = S.hal.room_summary && S.hal.room_summary(&obs, &tot, &q);
-    card_lab(c, 0, "Last night · room sound");
+    nx_icon_color(&ic_b_bed, k->teal, k->scr);
+    set_text(b_rm_eyebrow, "LAST NIGHT");
     if (valid && obs >= 120) {
-      snprintf(a, sizeof a, "%d%% quiet", (100 * q + obs / 2) / obs); set_text(c->big, a);
-      nx_fmt_dur(b, sizeof b, obs / 60); snprintf(a, sizeof a, "Of %.30s observed", b); set_text(c->t1, a); set_text(c->t2, "Room sound estimate");
-      snprintf(say, sn, "The room was quiet for %d percent of the night.", (100 * q + obs / 2) / obs);
-    } else { set_text(c->big, "No reading"); set_text(c->t1, "Not enough readings"); set_text(c->t2, ""); snprintf(say, sn, "No room readings."); }
-    nx_icon_color(&c->ic, S.col->teal, S.col->scr); apply_text_color(c->lab, S.col->teal);
+      int pct = (100 * q + obs / 2) / obs;
+      snprintf(a, sizeof a, "%d%%", pct); set_text(b_rm_pct, a);
+      set_text(b_rm_sub, "quiet room");
+      lv_bar_set_value(b_rm_bar, pct > 100 ? 100 : (pct < 0 ? 0 : pct), LV_ANIM_OFF);
+      nx_fmt_dur(b, sizeof b, obs / 60);
+      snprintf(a, sizeof a, "Of %.26s observed  ·  Room sound estimate", b);
+      set_text(b_rm_note_lbl, a);
+      snprintf(say, sn, "The room was quiet for %d percent of the night.", pct);
+    } else {
+      set_text(b_rm_pct, "--");
+      set_text(b_rm_sub, "not enough readings");
+      lv_bar_set_value(b_rm_bar, 0, LV_ANIM_OFF);
+      set_text(b_rm_note_lbl, "Keep NOCTIS bedside overnight for room sound summary");
+      snprintf(say, sn, "No room readings.");
+    }
   }
+}
+static void brief_hide_all(void) {
+  hidden(b_hello, true); hidden(b_date, true); hidden(b_sum_card, true);
+  hidden(b_wx_card, true); hidden(b_wx_hi_card, true); hidden(b_wx_lo_card, true);
+  hidden(b_ev_card, true); hidden(b_ev_next_card, true);
+  hidden(b_rm_card, true); hidden(b_rm_note_card, true);
 }
 static void show_brief_card(void) {
   int kind = S.brief_kind[S.brief_i]; struct tm t; now_tm(&t);
-  set_text(b_hello, ""); set_text(b_date, "");
-  for (int i = 0; i < 3; i++) { hidden(bc[i].lab, true); hidden(bc[i].big, true); hidden(bc[i].t1, true); hidden(bc[i].t2, true); hidden(bc[i].ic.root, true); }
+  brief_hide_all();
   if (kind == 0) {
-    char d[40]; nx_long_date(d, sizeof d, &t);
+    char d[40], sum[96] = ""; nx_long_date(d, sizeof d, &t);
     const char *g = S.over.greeting[0] ? S.over.greeting : (t.tm_hour < 12 ? "Good morning." : t.tm_hour < 18 ? "Good afternoon." : "Good evening.");
     set_text(b_hello, g); set_text(b_date, S.over.date[0] ? S.over.date : d);
+    if (S.wx.valid) {
+      snprintf(sum, sizeof sum, "%d° %.16s", (int)lroundf(S.wx.t), S.wx.cond[0] ? S.wx.cond : "Clear");
+    }
+    nx_event ev; int dd = 0, l = 0;
+    if (next_event(&t, &ev, &dd, &l) && dd <= 1) {
+      struct tm e1; localtime_r(&ev.start, &e1);
+      char hm[16]; nx_fmt_min(hm, sizeof hm, e1.tm_hour * 60 + e1.tm_min, S.cfg.clock24);
+      size_t sl = strlen(sum);
+      snprintf(sum + sl, sizeof sum - sl, "%sNext %s", sl ? "  ·  " : "", hm);
+    }
+    set_text(b_sum_lbl, sum[0] ? sum : "Ready for a great day");
+    hidden(b_hello, false); hidden(b_date, false); hidden(b_sum_card, false);
     snprintf(brief_say, sizeof brief_say, "%s", S.over.speech[0] ? S.over.speech : g);
     eyes_to(NX_PRE_HELLO, 150, 20, 40, 0, 120, 20);
     after(500, EV_LID_B, 1); after(1600, EV_LID_B, 0);
+  } else if (kind == 1) {
+    card_fill_brief(1, brief_say, sizeof brief_say);
+    hidden(b_wx_card, false); hidden(b_wx_hi_card, false); hidden(b_wx_lo_card, false);
+    nx_sp_snap(&E.lidB, 0); nx_sp_snap(&E.lidT, 0); nx_sp_set(&E.lift, 0, 0, 0); eyes_to(NX_PRE_HEADER, 170, 24, 40, 0, 120, 20);
+  } else if (kind == 2) {
+    card_fill_brief(2, brief_say, sizeof brief_say);
+    hidden(b_ev_card, false); hidden(b_ev_next_card, false);
+    nx_sp_snap(&E.lidB, 0); nx_sp_snap(&E.lidT, 0); nx_sp_set(&E.lift, 0, 0, 0); eyes_to(NX_PRE_HEADER, 170, 24, 40, 0, 120, 20);
   } else {
-    card_t *c = &bc[kind - 1]; card_fill_brief(kind, brief_say, sizeof brief_say);
-    hidden(c->lab, false); hidden(c->big, false); hidden(c->t1, false); hidden(c->t2, false); hidden(c->ic.root, false);
-    nx_sp_set(&E.lidB, 0, 0, 0); nx_sp_set(&E.lift, 0, 0, 0); eyes_to(NX_PRE_HEADER, 170, 24, 40, 0, 120, 20);
+    card_fill_brief(3, brief_say, sizeof brief_say);
+    hidden(b_rm_card, false); hidden(b_rm_note_card, false);
+    nx_sp_snap(&E.lidB, 0); nx_sp_snap(&E.lidT, 0); nx_sp_set(&E.lift, 0, 0, 0); eyes_to(NX_PRE_HEADER, 170, 24, 40, 0, 120, 20);
   }
-  int n = S.brief_n, tw = n * 40 + (n - 1) * 6, x0 = (W - tw) / 2;
-  for (int i = 0; i < 4; i++) { hidden(segs[i], i >= n); pos_if(segs[i], x0 + i * 46, 447); apply_bg_color(segs[i], S.col->dot_off); apply_bg_color(segf[i], S.col->amber); size_if(segf[i], i < S.brief_i ? 40 : 0, 3); }
+  int n = S.brief_n, tw = n * 40 + (n - 1) * 8, x0 = (W - tw) / 2;
+  for (int i = 0; i < 4; i++) {
+    hidden(segs[i], i >= n); pos_if(segs[i], x0 + i * 48, 22);
+    size_if(segf[i], i < S.brief_i ? 40 : 0, 3);
+  }
+  sync_sheet_aurora();
   nx_sp_snap(&brief_a, 0); nx_sp_set(&brief_a, 1, 200, 24);
   S.last_touch = lv_tick_get();
 }
@@ -1233,19 +1423,22 @@ static void glance_fill(void) {
 
   struct tm t; now_tm(&t); char b[64];
   if (kind == 0) {
-    nx_fmt_min(b, sizeof b, nx_minutes(&t), S.cfg.clock24); set_text(gl_time_lbl, b);
-    apply_text_color(gl_time_lbl, k->fg);
+    int mins = nx_minutes(&t);
+    int h = mins / 60, m = mins % 60;
+    if (!S.cfg.clock24) { h = h % 12; if (!h) h = 12; }
+    snprintf(b, sizeof b, S.cfg.clock24 ? "%02d" : "%d", h);
+    set_text(gl_hh_lbl, b); apply_text_color(gl_hh_lbl, k->fg);
+    snprintf(b, sizeof b, "%02d", m);
+    set_text(gl_mm_lbl, b); apply_text_color(gl_mm_lbl, k->fg);
     if (S.cfg.alarm_on) {
       char hm[16]; nx_fmt_min(hm, sizeof hm, nx_alarm_min(&S.cfg), S.cfg.clock24);
       snprintf(b, sizeof b, "Alarm · %s", hm);
       set_text(gl_time_pill_lbl, b); apply_text_color(gl_time_pill_lbl, k->amber);
-      apply_border_color(gl_time_pill, k->border);
     } else {
       set_text(gl_time_pill_lbl, "No alarm set"); apply_text_color(gl_time_pill_lbl, k->fg2);
-      apply_border_color(gl_time_pill, k->border);
     }
     lv_obj_update_layout(gl_time_pill);
-    pos_if(gl_time_pill, (W - lv_obj_get_width(gl_time_pill)) / 2, 118);
+    pos_if(gl_time_pill, (W - lv_obj_get_width(gl_time_pill)) / 2, 162);
   } else if (kind == 1) {
     nx_event ev; int days, left;
     if (next_event(&t, &ev, &days, &left)) {
@@ -1271,11 +1464,17 @@ static void glance_fill(void) {
     apply_bg_color(gl_cal_box, k->tile); apply_bg_color(gl_cal_bar, k->amber);
     apply_text_color(gl_cal_kicker, k->amber); apply_text_color(gl_cal_title, k->fg); apply_text_color(gl_cal_sub, k->fg2);
   } else {
-    fmt_int_deg(b, sizeof b, S.wx.t); set_text(gl_wx_temp, b);
-    snprintf(b, sizeof b, "%.14s · H:%d° L:%d°", S.wx.cond[0] ? S.wx.cond : "Clear", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo));
-    set_text(gl_wx_meta, b);
-    bool cool = strstr(S.wx.cond, "Rain") || strstr(S.wx.cond, "rain") || strstr(S.wx.cond, "Cloud");
-    apply_bg_color(gl_wx_orb, cool ? k->teal : k->amber);
+    bool cool = wx_is_cool();
+    lv_color_t acc = !S.wx.valid ? k->fg2 : (cool ? k->edge_listen : k->amber);
+    if (S.wx.valid) {
+      fmt_int_deg(b, sizeof b, S.wx.t); set_text(gl_wx_temp, b);
+      snprintf(b, sizeof b, "%.14s · H:%d° L:%d°", S.wx.cond[0] ? S.wx.cond : "Clear", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo));
+      set_text(gl_wx_meta, b);
+    } else {
+      set_text(gl_wx_temp, "--");
+      set_text(gl_wx_meta, S.wifi ? "Fetching weather…" : "Connect Wi-Fi for weather");
+    }
+    lv_obj_set_style_image_recolor(gl_wx_orb, acc, 0);
     apply_text_color(gl_wx_temp, k->fg); apply_text_color(gl_wx_meta, k->fg2);
   }
 
@@ -1283,7 +1482,7 @@ static void glance_fill(void) {
   int n = S.glance_n, tw = n * 32 + (n - 1) * 8, x0 = (W - tw) / 2;
   for (int i = 0; i < 4; i++) {
     hidden(gl_seg[i], i >= n);
-    pos_if(gl_seg[i], x0 + i * 40, 198);
+    pos_if(gl_seg[i], x0 + i * 40, 446);
     apply_bg_color(gl_seg[i], k->dot_off); apply_bg_color(gl_segf[i], k->fg);
     size_if(gl_segf[i], i < S.glance_i ? 32 : 0, 3);
   }
@@ -1292,14 +1491,21 @@ static void glance_fill(void) {
 static void ctl_bri_visual(int bri) {
   const nx_colors *k = S.col; char b[16];
   snprintf(b, sizeof b, "%d%%", bri); set_text(cc_bri_val, b);
-  apply_text_color(cc_bri_val, bri >= 91 ? k->acc_ink : k->fg2);
-  nx_icon_color(&ic_cc_sun, bri >= 22 ? k->acc_ink : k->fg, bri >= 22 ? k->amber : k->tile);
+  apply_text_color(cc_bri_val, k->fg);
+  nx_icon_color(&ic_cc_sun, k->fg, k->scr);
 }
 static void ctl_vol_visual(int vol) {
   const nx_colors *k = S.col; char b[16];
   snprintf(b, sizeof b, vol == 0 ? "Muted" : "%d%%", vol); set_text(cc_vol_val, b);
-  apply_text_color(cc_vol_val, vol >= 91 ? k->acc_ink : k->fg2);
-  nx_icon_color(&ic_cc_vol, vol >= 22 ? k->acc_ink : (vol == 0 ? k->fg3 : k->fg), vol >= 22 ? k->edge_listen : k->tile);
+  apply_text_color(cc_vol_val, vol == 0 ? k->fg2 : k->fg);
+  nx_icon_color(&ic_cc_vol, vol == 0 ? k->fg2 : k->fg, k->scr);
+}
+
+static void ctl_tile_glass(int i, bool active, lv_color_t tint) {
+  apply_bg_color(cc_tile[i], tint);
+  apply_bg_opa(cc_tile[i], active ? LV_OPA_30 : LV_OPA_10);
+  lv_obj_set_style_border_color(cc_tile[i], tint, 0);
+  lv_obj_set_style_border_opa(cc_tile[i], active ? LV_OPA_80 : LV_OPA_30, 0);
 }
 
 static void ctl_refresh(void) {
@@ -1318,55 +1524,45 @@ static void ctl_refresh(void) {
   }
   set_text(cc_meta_lbl, meta);
 
-  /* Brightness slider (amber aurora fill) */
   int bri = S.cfg.bright;
   if (lv_slider_get_value(cc_bri_sl) != bri) lv_slider_set_value(cc_bri_sl, bri, LV_ANIM_OFF);
   ctl_bri_visual(bri);
 
-  /* Volume slider (electric cyan-blue aurora fill) */
   int vol = S.hal.volume_get ? S.hal.volume_get() : 60;
   if (lv_slider_get_value(cc_vol_sl) != vol) lv_slider_set_value(cc_vol_sl, vol, LV_ANIM_OFF);
   ctl_vol_visual(vol);
 
-  /* 4 High-Utility Icon Tiles: Sleep · Focus (Pomodoro) · Alarm (Toggle) · Wi-Fi / Pair */
-  /* 0: Sleep */
-  lv_color_t nbg = S.manual_sleep ? k->indigo : k->tile;
-  apply_bg_color(cc_tile[0], nbg);
+  /* 4 Faded See-Through Glass Tiles (matches Hub minimalism!) */
+  ctl_tile_glass(0, S.manual_sleep, k->indigo);
   set_text(cc_tile_lbl[0], "Sleep");
-  apply_text_color(cc_tile_lbl[0], S.manual_sleep ? k->acc_ink : k->fg2);
-  nx_icon_color(&ic_cc_night, S.manual_sleep ? k->acc_ink : k->indigo, nbg);
+  apply_text_color(cc_tile_lbl[0], S.manual_sleep ? k->fg : k->fg2);
+  nx_icon_color(&ic_cc_night, S.manual_sleep ? k->fg : k->fg2, k->scr);
 
-  /* 1: Focus (Pomodoro live countdown when running!) */
   lv_color_t pacc = pomo_accent();
-  lv_color_t pbg = pomo_running ? pacc : k->tile;
-  apply_bg_color(cc_tile[1], pbg);
+  ctl_tile_glass(1, pomo_running, pacc);
   if (pomo_running) {
     char pt[16]; pomo_fmt_short(pt, sizeof pt, pomo_rem_ms);
     set_text(cc_tile_lbl[1], pt);
   } else {
     set_text(cc_tile_lbl[1], "Focus");
   }
-  apply_text_color(cc_tile_lbl[1], pomo_running ? k->acc_ink : k->fg2);
-  nx_icon_color(&ic_cc_pomo, pomo_running ? k->acc_ink : k->coral, pbg);
+  apply_text_color(cc_tile_lbl[1], pomo_running ? k->fg : k->fg2);
+  nx_icon_color(&ic_cc_pomo, pomo_running ? k->fg : k->fg2, k->scr);
 
-  /* 2: Alarm (shows next alarm time when armed; tap toggles On/Off, hold opens list) */
-  lv_color_t abg = S.cfg.alarm_on ? k->amber : k->tile;
-  apply_bg_color(cc_tile[2], abg);
+  ctl_tile_glass(2, S.cfg.alarm_on, k->amber);
   if (S.cfg.alarm_on) {
     char ah[16]; nx_fmt_min(ah, sizeof ah, nx_alarm_min(&S.cfg), S.cfg.clock24);
     set_text(cc_tile_lbl[2], ah);
   } else {
     set_text(cc_tile_lbl[2], "Alarm");
   }
-  apply_text_color(cc_tile_lbl[2], S.cfg.alarm_on ? k->acc_ink : k->fg2);
-  nx_icon_color(&ic_cc_alarm, S.cfg.alarm_on ? k->acc_ink : k->fg2, abg);
+  apply_text_color(cc_tile_lbl[2], S.cfg.alarm_on ? k->fg : k->fg2);
+  nx_icon_color(&ic_cc_alarm, S.cfg.alarm_on ? k->fg : k->fg2, k->scr);
 
-  /* 3: Wi-Fi / Pair (consistent solid active state matching Sleep / Focus / Alarm!) */
-  lv_color_t lbg = S.wifi ? k->green : k->amber;
-  apply_bg_color(cc_tile[3], lbg);
+  ctl_tile_glass(3, S.wifi, k->teal);
   set_text(cc_tile_lbl[3], S.wifi ? "Wi-Fi" : "Pair");
-  apply_text_color(cc_tile_lbl[3], k->acc_ink);
-  nx_icon_color(&ic_cc_wifi, k->acc_ink, lbg);
+  apply_text_color(cc_tile_lbl[3], S.wifi ? k->fg : k->fg2);
+  nx_icon_color(&ic_cc_wifi, S.wifi ? k->fg : k->fg2, k->scr);
 }
 
 static int al_list_count;
@@ -1495,6 +1691,8 @@ static void on_gesture(nx_gesture g) {
       else if (g == NX_G_DOWN) go_rest();
       break;
     case M_POMO:
+    case M_WEATHER:
+    case M_STOPWATCH:
       if (g == NX_G_RIGHT || g == NX_G_DOWN) open_hub();
       break;
     case M_VOICE:
@@ -1558,7 +1756,7 @@ static void on_touch(lv_event_t *e) {
       else if (ay > 34 && ay > ax && dy > 0) on_gesture(NX_G_DOWN);
       return;
     }
-    if (S.m == M_POMO) {
+    if (S.m == M_POMO || S.m == M_WEATHER || S.m == M_STOPWATCH) {
       if (ax > 36 && ax > ay && dx > 0) on_gesture(NX_G_RIGHT);
       else if (ay > 34 && ay > ax && dy > 0) on_gesture(NX_G_DOWN);
       return;
@@ -1811,6 +2009,8 @@ static void housekeeping(void) {
   if (S.m == M_CARDS && idle > 22000u) go_rest();
   if (S.m == M_HUB && idle > 28000u) go_rest();
   if (S.m == M_POMO && !pomo_running && idle > 60000u) go_rest();
+  if (S.m == M_WEATHER && idle > 45000u) go_rest();
+  if (S.m == M_STOPWATCH && !sw_running && idle > 60000u) go_rest();
   if (S.m == M_WIFI) {
     if (lv_display_get_inactive_time(NULL) < 3000) S.last_touch = lv_tick_get();
     else if (idle > 180000u) { wf_clear(); go_rest(); if (S.hal.wifi_closed) S.hal.wifi_closed(); }
@@ -1829,7 +2029,7 @@ static void backlight_update(float dt) {
     return;
   }
   if (S.m == M_ALARM || S.m == M_BRIEF || S.m == M_BOOT || S.m == M_PAIR || S.m == M_WIFI || S.m == M_HELLO ||
-      S.m == M_HUB || S.m == M_POMO || S.m == M_INVADERS || S.m == M_SNAKE || S.m == M_CARDS) f = 1.f;
+      S.m == M_HUB || S.m == M_POMO || S.m == M_WEATHER || S.m == M_STOPWATCH || S.m == M_CARDS) f = 1.f;
   else if (S.night_red) f = .32f; /* StandBy Red Night Mode dims gently for 3 AM */
   else if (ph == NX_PH_NIGHT) f = (S.m == M_SLEEP) ? .36f : .5f;
   else if (ph == NX_PH_EVENING) f = .78f;
@@ -1884,12 +2084,16 @@ static void render(float dt, uint32_t now) {
       if (lt) { int top = (int)(e->y - e->h / 2 - e->w * .6f), lw = (int)e->lid_w, lh = (int)(e->lid_t_edge - top); if (lh < 0) lh = 0; pos_if(o->lt, (int)(e->x - lw / 2.f), top); size_if(o->lt, lw, lh); apply_bg_color(o->lt, k->scr); }
       if (lb) { int bot = (int)(e->y + e->h / 2 + e->w * .6f), lw = (int)e->lid_w, y0 = (int)e->lid_b_edge, lh = bot - y0; if (lh < 0) lh = 0; pos_if(o->lb, (int)(e->x - lw / 2.f), y0); size_if(o->lb, lw, lh); apply_bg_color(o->lb, k->scr); }
     }
+    bool glance_wx = (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 2);
+    fx_step_and_render(dt, now, d, (S.m == M_IDLE || glance_wx) && !S.listening && !S.speaking && !S.thinking);
   } else {
     for (int i = 0; i < 2; i++) {
       hidden(EO[i].body, true); hidden(EO[i].halo, true);
       hidden(EO[i].arc, true); hidden(EO[i].lt, true); hidden(EO[i].lb, true);
     }
+    fx_step_and_render(dt, now, NULL, false);
   }
+  aurora_step(dt, now);
   PROF_ADD(4, pe0); pe0 = PROF_NOW();
 
   /* 2. Talking to AI: Dual-tone Bayer-dithered aurora glow (0 ms/frame once drawn!) + gentle pure-white eye motion */
@@ -1968,13 +2172,6 @@ static void render(float dt, uint32_t now) {
   /* 7. Morning Briefing, Boot, Hello, Sheets, Island Toast */
   hidden(brief_root, S.m != M_BRIEF);
   if (S.m == M_BRIEF) {
-    float ba = clampf(brief_a.v, 0, 1); int kind = (S.brief_i >= 0 && S.brief_i < S.brief_n) ? S.brief_kind[S.brief_i] : -1;
-    txt_opa(b_hello, kind == 0 ? ba : 0); txt_opa(b_date, kind == 0 ? ba : 0);
-    for (int i = 0; i < 3; i++) {
-      bool me = (kind == i + 1);
-      txt_opa(bc[i].lab, me ? ba : 0); txt_opa(bc[i].big, me ? ba : 0); txt_opa(bc[i].t1, me ? ba : 0); txt_opa(bc[i].t2, me ? ba : 0);
-      apply_opa(bc[i].ic.root, (lv_opa_t)(me ? ba * 255 : 0));
-    }
     if (brief_armed && S.brief_i >= 0 && S.brief_i < 4) {
       int pw = (int)(40 * clampf((now - brief_t0) / (float)BRIEF_MIN, 0, 1));
       size_if(segf[S.brief_i], pw, 3);
@@ -1997,8 +2194,8 @@ static void render(float dt, uint32_t now) {
   hidden(cards_root, S.m != M_CARDS);
   hidden(hub_root, S.m != M_HUB);
   hidden(pomo_root, S.m != M_POMO);
-  hidden(inv_root, S.m != M_INVADERS);
-  hidden(snk_root, S.m != M_SNAKE);
+  hidden(wx_root, S.m != M_WEATHER);
+  hidden(sw_root, S.m != M_STOPWATCH);
   hidden(pair_root, S.m != M_PAIR);
   hidden(wf_root, S.m != M_WIFI);
 
@@ -2027,8 +2224,8 @@ static void frame_cb(lv_timer_t *tm) {
   if (away) { away = false; S.last_touch = now; }
   if (!S.ready) return;
   pomo_tick(now);
-  inv_step(now);
-  snk_step(now);
+  sw_tick(now);
+  if (nx_display_sliding()) return;   /* never mutate LVGL tree mid-scan-out slide */
   if (now - S.last_sec >= 1000) { S.last_sec = now; housekeeping(); }
   step_springs(now, dt);
   /* Hold on Pure Eyes or Glance -> Voice */
@@ -2060,9 +2257,14 @@ static void on_refr_start(lv_event_t *e) {
   FRAME_CB(NULL);
 }
 static void idle_tick(lv_timer_t *t) {
-  bool anim = (S.m == M_CLOCK || S.m == M_INVADERS || S.m == M_SNAKE || S.m == M_VOICE || S.m == M_POMO ||
-               S.m == M_HELLO || (S.m == M_ALARM && stop_holding) || E.beh_on || E.blink_t >= 0);
-  uint32_t gap = anim ? 16u : 28u;
+  if (nx_display_sliding()) return;
+  bool fast_anim = (S.m == M_CLOCK || S.m == M_STOPWATCH || S.m == M_VOICE || S.m == M_POMO ||
+                    S.m == M_BRIEF || aurora_animating() ||
+                    (S.m == M_IDLE && fx_rare_id > 0) ||
+                    S.m == M_HELLO || (S.m == M_ALARM && stop_holding) || E.beh_on || E.blink_t >= 0);
+  /* Pace ambient idle weather gently at ~30 fps (33 ms) to keep ESP32-S3 cool with zero PSRAM starvation! */
+  bool amb_wx = (S.m == M_IDLE && (S.wx.valid || fx_wx_override > 0));
+  uint32_t gap = fast_anim ? 20u : (amb_wx ? 33u : 45u);
   if (lv_tick_elaps(S.last_tick_ms) >= gap) FRAME_CB(t);
 }
 
@@ -2075,31 +2277,31 @@ static void spring_init(void) {
 static void build_all(void) {
   lv_obj_clean(lv_screen_active());
   S.col = active_palette(); S.theme = S.cfg.theme; S.col_red = S.night_red;
-  build_ui(); build_controls(); build_cards(); build_hub(); build_pomo(); build_invaders(); build_snake();
+  build_ui(); fx_build(); build_controls(); build_cards(); build_hub(); build_pomo(); build_weather(); build_stopwatch();
   build_wifi(); build_island_pair(); build_hello();
   lv_obj_set_style_bg_color(lv_screen_active(), S.col->scr, 0);
   aurora_render(S.col->aurora_a, S.col->aurora_b, 0.58f);
-  update_texts(); ctl_refresh(); cards_refresh(); hub_refresh(); pomo_refresh();
+  update_texts(); ctl_refresh(); cards_refresh(); hub_refresh(); pomo_refresh(); wx_refresh(); sw_refresh();
 }
 /* Crash-free in-place palette update (NEVER calls lv_obj_clean inside an LVGL button callback!) */
 static void apply_palette_live(void) {
   S.col = active_palette(); S.theme = S.cfg.theme; S.col_red = S.night_red;
   S.eye_col = S.col->eye[S.eye_key];
   const nx_colors *k = S.col;
-  lv_obj_set_style_bg_color(cc_bri_sl, k->tile, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_MAIN);
   lv_obj_set_style_bg_color(cc_bri_sl, k->amber, LV_PART_INDICATOR);
-  lv_obj_set_style_border_color(cc_bri_sl, k->rim, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, k->tile, LV_PART_MAIN);
+  lv_obj_set_style_border_color(cc_bri_sl, k->amber, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN);
   lv_obj_set_style_bg_color(cc_vol_sl, k->edge_listen, LV_PART_INDICATOR);
-  lv_obj_set_style_border_color(cc_vol_sl, k->rim, LV_PART_MAIN);
+  lv_obj_set_style_border_color(cc_vol_sl, k->edge_listen, LV_PART_MAIN);
   apply_bg_color(island, k->surface2); apply_border_color(island, k->border); apply_text_color(island_txt, k->fg);
   sync_sheet_aurora();
-  ctl_refresh(); cards_refresh(); hub_refresh(); pomo_refresh(); glance_fill();
+  ctl_refresh(); cards_refresh(); hub_refresh(); pomo_refresh(); wx_refresh(); sw_refresh(); glance_fill();
   lv_obj_invalidate(scr);
 }
 
 void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code) {
-  if (!S_p) { S_p = nx_big(sizeof *S_p); E_p = nx_big(sizeof *E_p); jobs = nx_big(32 * sizeof *jobs); bc = nx_big(3 * sizeof *bc); }
+  if (!S_p) { S_p = nx_big(sizeof *S_p); E_p = nx_big(sizeof *E_p); jobs = nx_big(32 * sizeof *jobs); }
   memset(&S, 0, sizeof S); memset(jobs, 0, 32 * sizeof *jobs);
   S.cfg = *s; S.cfg.sound = true; S.hal = *hal; S.fired_min = -1; S.last_min = -1; S.eye_key = NX_EYE_DAY; S.bl_cur = 60; S.bl_set = -1;
   S.night_red = false;
@@ -2121,7 +2323,7 @@ void nx_os_settings_changed(bool alarm_changed) {
   if (S.cfg.theme != S.theme || S.night_red != S.col_red) apply_palette_live();
   ctl_refresh(); cards_refresh(); update_texts();
 }
-void nx_os_set_weather(bool v, float t, const char *c, float hi, float lo) { S.wx.valid = v; S.wx.t = t; S.wx.hi = hi; S.wx.lo = lo; snprintf(S.wx.cond, sizeof S.wx.cond, "%s", c ? c : ""); if (S.ready) update_texts(); }
+void nx_os_set_weather(bool v, float t, const char *c, float hi, float lo) { S.wx.valid = v; S.wx.t = t; S.wx.hi = hi; S.wx.lo = lo; snprintf(S.wx.cond, sizeof S.wx.cond, "%s", c ? c : ""); if (S.ready) { update_texts(); wx_refresh(); if (S.m == M_HUB) hub_refresh(); } }
 void nx_os_set_events(const nx_event *ev, int n) { S.nev = n > 8 ? 8 : n; memcpy(S.ev, ev, sizeof(nx_event) * (size_t)S.nev); if (S.ready) update_texts(); }
 void nx_os_set_room(bool v, float t, float h) { if (!S_p) return; S.room.valid = v; S.room.t = t; S.room.h = h; }
 void nx_os_set_snore(int m) { (void)m; }
@@ -2233,8 +2435,19 @@ void nx_os_force(const char *w) {
   else if (!strcmp(w, "cards") || !strcmp(w, "picker") || !strcmp(w, "alarms")) open_cards();
   else if (!strcmp(w, "hub")) open_hub();
   else if (!strcmp(w, "pomo")) open_pomo();
-  else if (!strcmp(w, "invaders")) open_invaders();
-  else if (!strcmp(w, "snake")) open_snake();
+  else if (!strcmp(w, "weather")) open_weather();
+  else if (!strcmp(w, "stopwatch")) open_stopwatch();
+  else if (!strcmp(w, "wx_clear")) { fx_wx_override = -1; fx_rare_id = 0; go_idle(); }
+  else if (!strcmp(w, "wx_sun"))   { fx_wx_override = 1; fx_rare_id = 0; fx_shades_y = -110.f; fx_shades_landed = false; go_idle(); }
+  else if (!strcmp(w, "wx_cloud")) { fx_wx_override = 2; fx_rare_id = 0; fx_sad_t0 = lv_tick_get(); go_idle(); }
+  else if (!strcmp(w, "wx_rain"))  { fx_wx_override = 3; fx_rare_id = 0; go_idle(); }
+  else if (!strcmp(w, "wx_storm")) { fx_wx_override = 4; fx_rare_id = 0; go_idle(); }
+  else if (!strcmp(w, "wx_snow"))  { fx_wx_override = 5; fx_rare_id = 0; go_idle(); }
+  else if (!strcmp(w, "rare_heart"))  { go_idle(); fx_start_rare(1, lv_tick_get()); }
+  else if (!strcmp(w, "rare_star"))   { go_idle(); fx_start_rare(2, lv_tick_get()); }
+  else if (!strcmp(w, "rare_dizzy"))  { go_idle(); fx_start_rare(3, lv_tick_get()); }
+  else if (!strcmp(w, "rare_meteor")) { go_idle(); fx_start_rare(4, lv_tick_get()); }
+  else if (!strcmp(w, "rare_blush"))  { go_idle(); fx_start_rare(5, lv_tick_get()); }
   else if (!strcmp(w, "alarm")) fire_alarm();
   else if (!strcmp(w, "end_night")) { mark_awake(); go_idle(); }
   else if (!strcmp(w, "brief")) briefing();
@@ -2302,3 +2515,4 @@ void nx_os_pause(bool p) {
 void nx_os_tick_now(void) { frame_cb(NULL); }
 
 #include "nx_hub.inc"
+#include "nx_face_fx.inc"

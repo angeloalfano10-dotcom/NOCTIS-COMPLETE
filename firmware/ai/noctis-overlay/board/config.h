@@ -53,6 +53,7 @@
 
 #define DISPLAY_WIDTH   480
 #define DISPLAY_HEIGHT  480
+#define DISPLAY_PCLK_HZ 12000000   /* 45.2 Hz; 867 us wire budget (+150 us headroom, cool CPU & zero glitches) */
 
 #define DISPLAY_SWAP_XY false
 #define DISPLAY_MIRROR_X false

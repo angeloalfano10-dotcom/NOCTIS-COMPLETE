@@ -401,7 +401,7 @@ private:
         esp_lcd_rgb_panel_config_t rgb_config = {
             .clk_src = LCD_CLK_SRC_DEFAULT,
             .timings = {
-                .pclk_hz = 14500000,           // 54.7 Hz constant high framerate; 717 us per 20-row bounce buffer
+                .pclk_hz = DISPLAY_PCLK_HZ,    // see config.h (14.5 MHz = 54.7 Hz, 717 us per 20-row bounce buffer)
                 .h_res = DISPLAY_WIDTH,
                 .v_res = DISPLAY_HEIGHT,
                 .hsync_pulse_width = 10,

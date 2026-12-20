@@ -237,38 +237,43 @@ def ic_timer():
     return img
 
 
-def ic_game():
+def ic_cloud():
     img, d = new_canvas()
-    # Minimal geometric Space Invader glyph (sharp pixel-inspired symmetry!)
-    cell = 1.65
-    ox, oy = 12 - 5.5 * cell, 12 - 4.0 * cell
-    bitmap = [
-        "..#.....#..",
-        "...#...#...",
-        "..#######..",
-        ".##.###.##.",
-        "###########",
-        "#.#######.#",
-        "#.#.....#.#",
-        "...##.##...",
-    ]
-    for ry, row in enumerate(bitmap):
-        for rx, ch in enumerate(row):
-            if ch == "#":
-                fill_rrect(d, ox + rx * cell, oy + ry * cell, ox + (rx + 0.94) * cell, oy + (ry + 0.94) * cell, 0.25)
+    # Sleek Lucide CloudSun: delicate sun arc tucked behind a crisp smooth cloud outline
+    stroke_arc(d, 15.8, 8.2, 3.0, -145, 72, 0.85)
+    stroke_line(d, [(15.8, 2.8), (15.8, 3.7)], 0.85)
+    stroke_line(d, [(20.0, 4.4), (19.3, 5.1)], 0.85)
+    stroke_line(d, [(21.2, 8.2), (20.3, 8.2)], 0.85)
+    # Build cloud mask with clean knockout so sun never bleeds inside the cloud
+    cloud_fill = Image.new("L", (W, W), 0)
+    dcf = ImageDraw.Draw(cloud_fill)
+    fill_circle(dcf, 10.6, 11.4, 4.8)
+    fill_circle(dcf, 7.0, 15.1, 3.6)
+    fill_circle(dcf, 15.0, 15.1, 3.6)
+    fill_rrect(dcf, 7.0, 11.5, 15.0, 18.7, 0.4)
+    ipx, fpx = img.load(), cloud_fill.load()
+    for y in range(W):
+        for x in range(W):
+            if fpx[x, y] > 90:
+                ipx[x, y] = 0
+    # Crisp uniform cloud stroke
+    stroke_arc(d, 10.6, 11.4, 4.4, 178, 338, 0.92)
+    stroke_arc(d, 7.0, 15.1, 3.3, 90, 265, 0.92)
+    stroke_arc(d, 15.0, 15.1, 3.3, -95, 90, 0.92)
+    stroke_line(d, [(7.0, 18.4), (15.0, 18.4)], 0.92)
     return img
 
 
-def ic_snake():
+def ic_stopwatch():
     img, d = new_canvas()
-    # Smooth, sleek flowing S-curve snake + apple dot (never rigid boxy zigzags!)
-    pts = [
-        (5.2, 17.5), (10.5, 17.5), (12.6, 17.2), (13.8, 16.0), (14.0, 14.5),
-        (13.5, 13.0), (12.0, 12.2), (9.5, 12.0), (7.6, 11.4), (6.8, 10.0),
-        (6.8, 8.4), (7.8, 7.1), (9.6, 6.6), (14.6, 6.6),
-    ]
-    stroke_line(d, pts, 1.15)
-    fill_circle(d, 19.2, 6.6, 1.85)
+    # Sleek Lucide Stopwatch: crisp ring, top crown button, side lap pusher, precise dial hand + center dot
+    stroke_circle(d, 12.0, 13.4, 7.0, 0.92)
+    stroke_line(d, [(9.5, 3.2), (14.5, 3.2)], 0.92)
+    stroke_line(d, [(12.0, 3.2), (12.0, 6.2)], 0.9)
+    stroke_line(d, [(17.6, 7.2), (19.6, 5.2)], 0.9)
+    stroke_line(d, [(12.0, 13.4), (12.0, 9.2)], 0.9)
+    stroke_line(d, [(12.0, 13.4), (15.4, 13.4)], 0.9)
+    fill_circle(d, 12.0, 13.4, 1.35)
     return img
 
 
@@ -309,8 +314,8 @@ ICONS = [
     ("NX_IC_ARROW_R", ic_arrow_r),
     ("NX_IC_ARROW_L", ic_arrow_l),
     ("NX_IC_TIMER", ic_timer),
-    ("NX_IC_GAME", ic_game),
-    ("NX_IC_SNAKE", ic_snake),
+    ("NX_IC_CLOUD", ic_cloud),
+    ("NX_IC_STOPWATCH", ic_stopwatch),
     ("NX_IC_PLUS", ic_plus),
     ("NX_IC_SLIDERS", ic_sliders),
 ]
@@ -326,7 +331,7 @@ def main():
     for name, fn in ICONS:
         hi = fn()
         lo = hi.resize((SZ, SZ), Image.Resampling.LANCZOS)
-        data = bytes(lo.getdata())
+        data = lo.tobytes()
         sym = "nx_ic_map_" + name.lower()
         out.append(f"static const uint8_t {sym}[{len(data)}] = {{")
         for i in range(0, len(data), 16):
@@ -345,8 +350,21 @@ def main():
     out.extend(descs)
     out.append("};")
     dest = Path(__file__).resolve().parent.parent / "nx" / "nx_icons.inc"
+    # Also emit a native 56x56 A8 hero cloud-sun icon so Weather never upscales a 28x28 bitmap!
+    hi_cloud = ic_cloud().resize((56, 56), Image.Resampling.LANCZOS)
+    cdata = hi_cloud.tobytes()
+    out.append(f"\nstatic const uint8_t nx_ic_map_wx_hero[{len(cdata)}] = {{")
+    for i in range(0, len(cdata), 16):
+        out.append("  " + ",".join(f"{b:3d}" for b in cdata[i : i + 16]) + ",")
+    out.append("};")
+    out.append(
+        "static const lv_image_dsc_t nx_ic_dsc_wx_hero = {\n"
+        "  .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = 56, .h = 56, .stride = 56 },\n"
+        f"  .data_size = {len(cdata)}, .data = nx_ic_map_wx_hero,\n"
+        "};"
+    )
     dest.write_text("\n".join(out) + "\n", encoding="utf-8")
-    print(f"Wrote {dest} ({len(ICONS)} icons, {SZ}x{SZ} A8)")
+    print(f"Wrote {dest} ({len(ICONS)} icons, {SZ}x{SZ} A8 + 56x56 wx_hero)")
 
 
 if __name__ == "__main__":

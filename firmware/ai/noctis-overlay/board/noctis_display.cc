@@ -62,9 +62,12 @@ static volatile int s_sl_dur_us, s_sl_frames;
 static volatile int64_t s_sl_t0;
 static volatile bool s_sl_end, s_sl_stop;
 static volatile uint32_t s_fill_max_cyc;  // the longest row fill (CPU cycles) since the last PERF line
-static volatile uint32_t s_fill_late, s_fill_late_slide, s_fill_n;   // fills over 600 us (normal / in a slide), all fills
+static volatile uint32_t s_fill_late, s_fill_late_slide, s_fill_over, s_fill_n;
 static volatile uint64_t s_fill_cyc;      // all fills' CPU cycles since the last PERF line
 static volatile int s_fill_core = -1;     // the core the panel interrupt runs on
+/* Exact bounce-buffer wire window in microseconds: 20 rows * (480 + 10 + 10 + 20) clocks / PCLK */
+static constexpr uint32_t BOUNCE_BUDGET_US = (20u * 520u * 1000000u) / DISPLAY_PCLK_HZ;
+static constexpr uint32_t BOUNCE_WARN_US   = (BOUNCE_BUDGET_US * 9u) / 10u;
 // devcon "cap N": keep one whole frame exactly as sent to the panel, the first one of a slide at progress >= N/1000
 static uint16_t* s_cap;
 static volatile int s_cap_at = -1;         // armed: the progress to start at
@@ -102,34 +105,25 @@ static IRAM_ATTR bool frame_start(esp_lcd_panel_handle_t, const esp_lcd_rgb_pane
     return woken == pdTRUE;
 }
 
-// where the rows for chunk starting at row y come from (the larger part, for the cache preload)
-static IRAM_ATTR const uint16_t* chunk_src(int sl, int y, int p) {
-    const uint16_t* o = s_sl_old;
-    const uint16_t* n = s_sl_new;
-    int show = H * p / 1000;
-    switch (sl) {
-        case SL_NONE: return s_fb[s_scan] + y * W;
-        case SL_PUSH_L: case SL_PUSH_R: return (p < 500 ? o : n) + y * W;
-        case SL_LIFT: return y < H - show ? o + (y + show) * W : n + y * W;
-        case SL_DROP: return y < show ? n + y * W : o + (y - show) * W;
-        case SL_TOP_IN: return y < show ? n + (H - show + y) * W : o + y * W;
-        default: return y < H - show ? o + y * W : n + (y - (H - show)) * W;
-    }
-}
+// (cache_ll_preload removed: preloading PSRAM inside the bounce-buffer ISR contended with Core 1 swdraw writes)
 
-// start pulling the next chunk's rows into the cache while the panel sends this one (as the driver does): a plain
-// copy from PSRAM took up to ~590 us of the 650 us a chunk lasts on the wire
-static IRAM_ATTR void preload_next(int sl, int pos_px, int len) {
-    int next = pos_px + len / 2;
-    int y1 = next >= W * H ? 0 : next / W;
-    const uint16_t* src = chunk_src(sl, y1, s_sl_p);
-    const bool in0 = src >= s_fb[0] && src < s_fb[0] + W * H;
-    const bool in1 = src >= s_fb[1] && src < s_fb[1] + W * H;
-    if (!in0 && !in1) return;
-    const uint16_t* end = in0 ? s_fb[0] + W * H : s_fb[1] + W * H;
-    int n = static_cast<int>(end - src) < len / 2 ? static_cast<int>(end - src) : len / 2;
-    if (n > 0) cache_ll_preload(1, CACHE_TYPE_DATA, CACHE_LL_ID_ALL, reinterpret_cast<uint32_t>(src), n * 2,
-                                CACHE_PRELOAD_ORDER_ASCENDING);
+// Fast IRAM-resident 32-bit copy for bounce-buffer ISR: avoids flash/libc overhead and keeps bus bursts steady.
+static IRAM_ATTR inline void iram_copy_px(uint16_t* d, const uint16_t* s, size_t bytes) {
+    if (((reinterpret_cast<uintptr_t>(d) | reinterpret_cast<uintptr_t>(s) | bytes) & 3u) == 0u) {
+        uint32_t* d32 = reinterpret_cast<uint32_t*>(d);
+        const uint32_t* s32 = reinterpret_cast<const uint32_t*>(s);
+        size_t n = bytes >> 2;
+        while (n >= 8) {
+            uint32_t a0 = s32[0], a1 = s32[1], a2 = s32[2], a3 = s32[3];
+            uint32_t a4 = s32[4], a5 = s32[5], a6 = s32[6], a7 = s32[7];
+            d32[0] = a0; d32[1] = a1; d32[2] = a2; d32[3] = a3;
+            d32[4] = a4; d32[5] = a5; d32[6] = a6; d32[7] = a7;
+            d32 += 8; s32 += 8; n -= 8;
+        }
+        while (n--) *d32++ = *s32++;
+    } else {
+        memcpy(d, s, bytes);
+    }
 }
 
 static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, int len, void*) {
@@ -138,7 +132,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     int sl = s_sl;
     s_fill_n = s_fill_n + 1;
     if (sl == SL_NONE) {
-        memcpy(d, s_fb[s_scan] + pos_px, len);
+        iram_copy_px(d, s_fb[s_scan] + pos_px, static_cast<size_t>(len));
     } else {
         const uint16_t* o = s_sl_old;
         const uint16_t* n = s_sl_new;
@@ -151,48 +145,50 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
                 const uint16_t* orow = o + y * W;
                 const uint16_t* nrow = n + y * W;
                 if (sl == SL_PUSH_L) {                  // the new page comes in from the right
-                    if (off < W) memcpy(d, orow + off, (W - off) * 2);
-                    if (off) memcpy(d + (W - off), nrow, off * 2);
+                    if (off < W) iram_copy_px(d, orow + off, static_cast<size_t>((W - off) * 2));
+                    if (off) iram_copy_px(d + (W - off), nrow, static_cast<size_t>(off * 2));
                 } else {                                // ...from the left
-                    if (off) memcpy(d, nrow + (W - off), off * 2);
-                    if (off < W) memcpy(d + off, orow, (W - off) * 2);
+                    if (off) iram_copy_px(d, nrow + (W - off), static_cast<size_t>(off * 2));
+                    if (off < W) iram_copy_px(d + off, orow, static_cast<size_t>((W - off) * 2));
                 }
             }
         } else {
             int show = H * p / 1000;
             if (show < 0) show = 0;
             if (show > H) show = H;
-            // Fast single contiguous memcpy whenever the whole 20-row chunk lies on one side of the split
+            // Fast single contiguous copy whenever the whole 20-row chunk lies on one side of the split
             if (sl == SL_LIFT) {
                 int sp = H - show;
-                if (y + rows <= sp) memcpy(d, o + (y + show) * W, len);
-                else if (y >= sp) memcpy(d, n + y * W, len);
-                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < sp ? o + (y + show) * W : n + y * W), W * 2);
+                if (y + rows <= sp) iram_copy_px(d, o + (y + show) * W, static_cast<size_t>(len));
+                else if (y >= sp) iram_copy_px(d, n + y * W, static_cast<size_t>(len));
+                else for (int r = 0; r < rows; r++, y++, d += W) iram_copy_px(d, (y < sp ? o + (y + show) * W : n + y * W), W * 2);
             } else if (sl == SL_DROP) {
-                if (y + rows <= show) memcpy(d, n + y * W, len);
-                else if (y >= show) memcpy(d, o + (y - show) * W, len);
-                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < show ? n + y * W : o + (y - show) * W), W * 2);
+                if (y + rows <= show) iram_copy_px(d, n + y * W, static_cast<size_t>(len));
+                else if (y >= show) iram_copy_px(d, o + (y - show) * W, static_cast<size_t>(len));
+                else for (int r = 0; r < rows; r++, y++, d += W) iram_copy_px(d, (y < show ? n + y * W : o + (y - show) * W), W * 2);
             } else if (sl == SL_TOP_IN) {
-                if (y + rows <= show) memcpy(d, n + (H - show + y) * W, len);
-                else if (y >= show) memcpy(d, o + y * W, len);
-                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < show ? n + (H - show + y) * W : o + y * W), W * 2);
+                if (y + rows <= show) iram_copy_px(d, n + (H - show + y) * W, static_cast<size_t>(len));
+                else if (y >= show) iram_copy_px(d, o + y * W, static_cast<size_t>(len));
+                else for (int r = 0; r < rows; r++, y++, d += W) iram_copy_px(d, (y < show ? n + (H - show + y) * W : o + y * W), W * 2);
             } else {
                 int sp = H - show;
-                if (y + rows <= sp) memcpy(d, o + y * W, len);
-                else if (y >= sp) memcpy(d, n + (y - sp) * W, len);
-                else for (int r = 0; r < rows; r++, y++, d += W) memcpy(d, (y < sp ? o + y * W : n + (y - sp) * W), W * 2);
+                if (y + rows <= sp) iram_copy_px(d, o + y * W, static_cast<size_t>(len));
+                else if (y >= sp) iram_copy_px(d, n + (y - sp) * W, static_cast<size_t>(len));
+                else for (int r = 0; r < rows; r++, y++, d += W) iram_copy_px(d, (y < sp ? o + y * W : n + (y - sp) * W), W * 2);
             }
         }
     }
-    /* Only preload during steady scan-out: during slides, preloading across two PSRAM buffers stalled the
-     * cache controller and pushed fill_rows past 1000 us (horizontal glitches). */
-    if (sl == SL_NONE) preload_next(sl, pos_px, len);
-    if (s_cap_on && s_cap) memcpy(s_cap + pos_px, buf, len);
+    /* No cache_ll_preload inside the bounce-buffer ISR: it stalled the shared 64 KB data cache against Core 1
+     * swdraw writes, pushing SL_NONE fills to 786-875 us (past the 717 us wire budget) and slides to 1017 us. */
+    if (s_cap_on && s_cap) iram_copy_px(s_cap + pos_px, d, static_cast<size_t>(len));
     uint32_t c = esp_cpu_get_cycle_count() - c0;
     if (c > s_fill_max_cyc) s_fill_max_cyc = c;
     s_fill_cyc = s_fill_cyc + c;
     s_fill_core = esp_cpu_get_core_id();
-    if (c > 650u * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {      // close to or past the 717 us budget at 14.5 MHz PCLK
+    if (c > BOUNCE_BUDGET_US * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {
+        s_fill_over = s_fill_over + 1;
+    }
+    if (c > BOUNCE_WARN_US * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {
         if (sl != SL_NONE) s_fill_late_slide = s_fill_late_slide + 1;
         else s_fill_late = s_fill_late + 1;
     }
@@ -230,13 +226,21 @@ static void write_back(int i) {
 
 // show buffer i from the next frame on, and wait until the panel has switched to it
 static void present(int i) {
-    // Union current frame + previous 2 frames so DIRECT-mode sync_areas across both buffers
-    // are always flushed to PSRAM before scan-out reads them (zero ghosting/banding).
+    // Union current frame + previous 2 frames + every pending LVGL DIRECT-mode sync_area so zero
+    // dirty CPU cache lines can ever stay un-flushed in PSRAM during rapid drags/scrolls/taps.
     int y1 = s_dirty_y1 < s_prev_y1 ? s_dirty_y1 : s_prev_y1;
     if (s_prev2_y1 < y1) y1 = s_prev2_y1;
     int y2 = s_dirty_y2 > s_prev_y2 ? s_dirty_y2 : s_prev_y2;
     if (s_prev2_y2 > y2) y2 = s_prev2_y2;
-    if (y1 <= y2) write_back_rows(i, y1, y2);
+    lv_display_t* d = lv_display_get_default();
+    if (d) {
+        for (void* p = lv_ll_get_head(&d->sync_areas); p != nullptr; p = lv_ll_get_next(&d->sync_areas, p)) {
+            const lv_area_t* sa = static_cast<const lv_area_t*>(p);
+            if (sa->y1 < y1) y1 = sa->y1;
+            if (sa->y2 > y2) y2 = sa->y2;
+        }
+    }
+    if (y1 <= y2 && (y2 - y1) < 340) write_back_rows(i, y1, y2);
     else write_back(i);
     s_prev2_y1 = s_prev_y1; s_prev2_y2 = s_prev_y2;
     s_prev_y1 = s_dirty_y1; s_prev_y2 = s_dirty_y2;
@@ -287,21 +291,25 @@ static void perf_log(lv_timer_t*) {
                      nx_os_prof_us[8] / n, nx_os_prof_us[9] / n);
         }
     }
-    // a row fill must finish within one bounce buffer's time on the wire (20 rows x 520 clocks / 16 MHz = 650 us)
-    ESP_LOGI(TAG, "MEM internal %u KB free (min %u, largest %u KB), DMA-capable %u KB; scan-out fill max %u us, "
-             "%u of %u fills over 650 us (%u in slides), fills use %u%% of core %d",
+    // a row fill must finish within BOUNCE_BUDGET_US on the wire (20 rows x 520 clocks / DISPLAY_PCLK_HZ)
+    ESP_LOGI(TAG, "MEM internal %u KB free (min %u, largest %u KB), DMA-capable %u KB; scan-out fill max %u us "
+             "(budget %u us), %u over budget, %u of %u over %u us (%u in slides), fills use %u%% of core %d",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA) / 1024),
              static_cast<unsigned>(s_fill_max_cyc / CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ),
+             static_cast<unsigned>(BOUNCE_BUDGET_US),
+             static_cast<unsigned>(s_fill_over),
              static_cast<unsigned>(s_fill_late + s_fill_late_slide), static_cast<unsigned>(s_fill_n),
+             static_cast<unsigned>(BOUNCE_WARN_US),
              static_cast<unsigned>(s_fill_late_slide),
              static_cast<unsigned>(s_fill_cyc / (5ULL * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 10000ULL)), s_fill_core);
     s_fill_cyc = 0;
     s_fill_max_cyc = 0;
     s_fill_late = 0;
     s_fill_late_slide = 0;
+    s_fill_over = 0;
     s_fill_n = 0;
     s_refr_n = s_refr_us = s_refr_max = s_render_us = s_flush_us = s_draw_n = 0;
     nx_os_frame_us = 0;
@@ -427,6 +435,10 @@ extern "C" bool nx_display_sheet_dir(lv_obj_t* obj, int dir) {
 // the NOCTIS UI's pages (face <-> clock, the clock's pages): the screen as it is now slides in sideways
 extern "C" bool nx_display_page(int dir) {
     return slide_run(lv_screen_active(), dir > 0 ? SL_PUSH_L : SL_PUSH_R, 190);
+}
+
+extern "C" bool nx_display_sliding(void) {
+    return s_sl_busy;
 }
 
 /* ---------------------------------------------------------------- assistant state -> face */
@@ -734,6 +746,25 @@ static void con_start() {
     if (!uart_is_driver_installed(CON_PORT) && uart_driver_install(CON_PORT, 512, 0, 0, nullptr, 0) != ESP_OK) return;
     s_con_done = xSemaphoreCreateBinary();
     xTaskCreatePinnedToCoreWithCaps(con_task, "devcon", 3072, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);   // internal RAM is scarce
+}
+
+// Pin LVGL's software draw threads strictly to Core 1 so they NEVER contend with Core 0's RGB LCD bounce-buffer ISR.
+static void nx_lv_thread_trampoline(void* arg) {
+    lv_thread_t* th = static_cast<lv_thread_t*>(arg);
+    if (th && th->pvStartRoutine) th->pvStartRoutine(th->pTaskArg);
+    vTaskDelete(nullptr);
+}
+extern "C" lv_result_t __wrap_lv_thread_init(lv_thread_t* pxThread, const char* const name,
+                                              lv_thread_prio_t xSchedPriority,
+                                              void (*pvStartRoutine)(void*), size_t usStackSize,
+                                              void* xAttr) {
+    pxThread->pTaskArg = xAttr;
+    pxThread->pvStartRoutine = pvStartRoutine;
+    BaseType_t ok = xTaskCreatePinnedToCore(
+        nx_lv_thread_trampoline, name,
+        static_cast<configSTACK_DEPTH_TYPE>(usStackSize / sizeof(StackType_t)),
+        pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1);
+    return ok == pdPASS ? LV_RESULT_OK : LV_RESULT_INVALID;
 }
 
 /* ---------------------------------------------------------------- Display */

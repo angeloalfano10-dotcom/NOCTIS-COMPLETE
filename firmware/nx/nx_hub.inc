@@ -2,20 +2,32 @@
  * Included directly by nx_os.c (zero CMake/overlay changes required for both sim and ESP32-S3 builds).
  * Uses Bayer-dithered RGB565 PSRAM caches for the signature AI-gradient aesthetic at 0 ms/frame. */
 
-#define AURORA_H 136
+#define AURORA_H 220
 #define AURORA_Y (W - AURORA_H)
 static uint16_t *aurora_buf;
 static lv_image_dsc_t aurora_dsc;
 static uint32_t aurora_key = 0xFFFFFFFFu;
-static lv_obj_t *aurora_img[6]; /* controls, cards, hub, pomo, invaders, snake */
+static lv_obj_t *aurora_img[7]; /* controls, cards, hub, pomo, weather, stopwatch, brief */
+static lv_color_t aurora_cur_c1, aurora_cur_c2, aurora_tgt_c1, aurora_tgt_c2;
+static float aurora_cur_int, aurora_tgt_int;
+static bool aurora_init, aurora_ctl_wait;
+static uint32_t aurora_ctl_t0;
 
 /* Dual-tone Bayer-dithered bottom aurora glow (inspired by the Talking to AI animation) */
 static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity) {
   int q = (int)(clampf(intensity, 0.f, 1.5f) * 32.f);
+  if (q <= 0) {
+    for (int i = 0; i < 7; i++) if (aurora_img[i]) hidden(aurora_img[i], true);
+    aurora_key = 0;
+    return;
+  }
   uint32_t key = (((uint32_t)c1.red >> 3) << 25) ^ (((uint32_t)c1.green >> 3) << 20) ^ (((uint32_t)c1.blue >> 3) << 15)
                ^ (((uint32_t)c2.red >> 3) << 10) ^ (((uint32_t)c2.green >> 3) << 5) ^ ((uint32_t)c2.blue >> 3)
                ^ ((uint32_t)q * 2654435761u);
-  if (key == aurora_key && aurora_buf) return;
+  if (key == aurora_key && aurora_buf) {
+    for (int i = 0; i < 7; i++) if (aurora_img[i]) hidden(aurora_img[i], false);
+    return;
+  }
   if (!aurora_buf) {
     aurora_buf = nx_big((size_t)W * AURORA_H * 2);
     if (!aurora_buf) return;
@@ -31,21 +43,22 @@ static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity) {
   for (int y = 0; y < AURORA_H; y++) {
     float ny = (float)y / (float)(AURORA_H - 1);          /* 0 top -> 1 bottom */
     float dy = 1.f - ny;
-    float vert = ny * ny * ny;                           /* silky smoothstep cubic falloff into pure #000000 */
+    /* Lush tall aurora curve: rises smoothly almost halfway up the OLED while staying pure #000000 at top */
+    float vert = ny * ny * (1.85f - 0.85f * ny);
     const uint8_t *bay = BAYER8[y & 7];
     uint16_t *row = aurora_buf + y * W;
     for (int x = 0; x < W; x++) {
-      float dx1 = ((float)x - 154.f) / 280.f;
-      float dx2 = ((float)x - 326.f) / 280.f;
-      float d1 = dx1 * dx1 + dy * dy * 1.15f;
-      float d2 = dx2 * dx2 + dy * dy * 1.15f;
+      float dx1 = ((float)x - 148.f) / 310.f;
+      float dx2 = ((float)x - 332.f) / 310.f;
+      float d1 = dx1 * dx1 + dy * dy * 0.92f;
+      float d2 = dx2 * dx2 + dy * dy * 0.92f;
       float f1 = d1 < 1.f ? (1.f - d1) : 0.f;
       float f2 = d2 < 1.f ? (1.f - d2) : 0.f;
       f1 = f1 * f1 * vert * intensity;
       f2 = f2 * f2 * vert * intensity;
       float lum = f1 + f2;
-      if (lum < 0.03f) { row[x] = 0; continue; }         /* zero speckle noise in pure OLED black zone! */
-      float dith_amp = lum < 0.14f ? (lum - 0.03f) / 0.11f : 1.f;
+      if (lum < 0.025f) { row[x] = 0; continue; }        /* zero speckle noise in pure OLED black zone! */
+      float dith_amp = lum < 0.14f ? (lum - 0.025f) / 0.115f : 1.f;
       int32_t r = (int32_t)((c1.red * f1 + c2.red * f2) * 256.f);
       int32_t g = (int32_t)((c1.green * f1 + c2.green * f2) * 256.f);
       int32_t b = (int32_t)((c1.blue * f1 + c2.blue * f2) * 256.f);
@@ -61,12 +74,55 @@ static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity) {
     }
   }
   lv_image_cache_drop(&aurora_dsc);
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 7; i++) {
     if (aurora_img[i]) {
+      hidden(aurora_img[i], false);
       lv_image_set_src(aurora_img[i], &aurora_dsc);
-      if (!lv_obj_has_flag(aurora_img[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_invalidate(aurora_img[i]);
+      if (!lv_obj_has_flag(lv_obj_get_parent(aurora_img[i]), LV_OBJ_FLAG_HIDDEN)) lv_obj_invalidate(aurora_img[i]);
     }
   }
+}
+
+static void aurora_set_target(lv_color_t c1, lv_color_t c2, float intensity, bool fade_from_zero) {
+  aurora_tgt_c1 = c1;
+  aurora_tgt_c2 = c2;
+  aurora_tgt_int = intensity;
+  if (!aurora_init) {
+    aurora_init = true;
+    aurora_cur_c1 = c1; aurora_cur_c2 = c2;
+    aurora_cur_int = fade_from_zero ? 0.f : intensity;
+  } else if (fade_from_zero) {
+    /* Control Center: aurora stays hidden during top-down slide, then blooms cleanly in from the bottom! */
+    aurora_cur_c1 = c1; aurora_cur_c2 = c2;
+    aurora_cur_int = 0.f;
+  }
+  aurora_render(aurora_cur_c1, aurora_cur_c2, aurora_cur_int);
+}
+
+static bool aurora_animating(void) {
+  if (!aurora_init || (!on_opaque_sheet() && S.m != M_BRIEF) || S.m == M_WIFI || S.m == M_PAIR) return false;
+  if (aurora_ctl_wait) return true;
+  return fabsf(aurora_tgt_int - aurora_cur_int) > 0.015f ||
+         abs((int)aurora_cur_c1.red - (int)aurora_tgt_c1.red) > 4 ||
+         abs((int)aurora_cur_c1.green - (int)aurora_tgt_c1.green) > 4 ||
+         abs((int)aurora_cur_c1.blue - (int)aurora_tgt_c1.blue) > 4 ||
+         abs((int)aurora_cur_c2.red - (int)aurora_tgt_c2.red) > 4 ||
+         abs((int)aurora_cur_c2.green - (int)aurora_tgt_c2.green) > 4 ||
+         abs((int)aurora_cur_c2.blue - (int)aurora_tgt_c2.blue) > 4;
+}
+
+static void aurora_step(float dt, uint32_t now) {
+  if (!aurora_init || (!on_opaque_sheet() && S.m != M_BRIEF) || S.m == M_WIFI || S.m == M_PAIR) return;
+  if (aurora_ctl_wait) {
+    if (nx_display_sliding() || (int32_t)(now - aurora_ctl_t0) < 0) return;
+    aurora_ctl_wait = false;
+  }
+  float k = 1.f - expf(-dt / 0.14f);
+  aurora_cur_c1 = nx_mix(aurora_cur_c1, aurora_tgt_c1, k);
+  aurora_cur_c2 = nx_mix(aurora_cur_c2, aurora_tgt_c2, k);
+  aurora_cur_int += (aurora_tgt_int - aurora_cur_int) * (1.f - expf(-dt / 0.17f));
+  if (fabsf(aurora_tgt_int - aurora_cur_int) < 0.015f) aurora_cur_int = aurora_tgt_int;
+  aurora_render(aurora_cur_c1, aurora_cur_c2, aurora_cur_int);
 }
 
 static lv_obj_t *attach_aurora(lv_obj_t *parent, int slot) {
@@ -81,18 +137,45 @@ static lv_obj_t *attach_aurora(lv_obj_t *parent, int slot) {
 
 static void sync_sheet_aurora(void) {
   const nx_colors *k = S.col;
-  if (S.night_red) { aurora_render(k->aurora_a, k->aurora_b, 0.55f); return; }
+  if (S.night_red) { aurora_set_target(k->aurora_a, k->aurora_b, 0.55f, false); return; }
   switch (S.m) {
-    case M_CONTROLS: aurora_render(k->aurora_a, k->aurora_b, 0.58f); break;
-    case M_CARDS:    aurora_render(k->amber, k->aurora_b, 0.48f); break;
-    case M_HUB:      aurora_render(k->aurora_b, k->aurora_a, 0.62f); break;
-    case M_POMO:
-      if (pomo_phase == 0) aurora_render(k->coral, k->aurora_b, 0.68f);
-      else if (pomo_phase == 1) aurora_render(k->edge_listen, k->teal, 0.66f);
-      else aurora_render(k->indigo, k->aurora_b, 0.68f);
+    case M_CONTROLS:
+      /* Fade aurora in at the bottom AFTER Control Center lands instead of sliding down with the top sheet! */
+      aurora_ctl_wait = true;
+      aurora_ctl_t0 = lv_tick_get() + 195u;
+      aurora_set_target(k->aurora_a, k->aurora_b, 0.72f, true);
       break;
-    case M_INVADERS: aurora_render(lv_color_hex(0x1D5CE0), lv_color_hex(0x7A3EE8), 0.52f); break;
-    case M_SNAKE:    aurora_render(lv_color_hex(0x149E7A), lv_color_hex(0x1D6CE0), 0.50f); break;
+    case M_CARDS:    aurora_ctl_wait = false; aurora_set_target(k->amber, k->aurora_b, 0.58f, false); break;
+    case M_HUB:      aurora_ctl_wait = false; aurora_set_target(k->aurora_b, k->aurora_a, 0.78f, false); break;
+    case M_BRIEF: {
+      aurora_ctl_wait = false;
+      int bk = (S.brief_i >= 0 && S.brief_i < S.brief_n) ? S.brief_kind[S.brief_i] : 0;
+      if (bk == 0)      aurora_set_target(lv_color_hex(0xFF9A3C), lv_color_hex(0x8C42C8), 0.78f, false);
+      else if (bk == 1) aurora_set_target(wx_is_cool() ? lv_color_hex(0x2878F0) : lv_color_hex(0xFFB347),
+                                          wx_is_cool() ? lv_color_hex(0x5E44D6) : lv_color_hex(0xF26A5B), 0.72f, false);
+      else if (bk == 2) aurora_set_target(lv_color_hex(0x5A58E8), lv_color_hex(0x2A94F0), 0.68f, false);
+      else              aurora_set_target(lv_color_hex(0x28B8A2), lv_color_hex(0x3B68D8), 0.66f, false);
+      break;
+    }
+    case M_POMO:
+      aurora_ctl_wait = false;
+      if (pomo_phase == 0) aurora_set_target(k->coral, k->aurora_b, 0.68f, false);
+      else if (pomo_phase == 1) aurora_set_target(k->edge_listen, k->teal, 0.66f, false);
+      else aurora_set_target(k->indigo, k->aurora_b, 0.68f, false);
+      break;
+    case M_WEATHER: {
+      aurora_ctl_wait = false;
+      bool cool = !S.wx.valid || strstr(S.wx.cond, "Rain") || strstr(S.wx.cond, "rain") ||
+                  strstr(S.wx.cond, "Drizzle") || strstr(S.wx.cond, "Cloud") || strstr(S.wx.cond, "cloud") ||
+                  strstr(S.wx.cond, "Storm") || strstr(S.wx.cond, "Snow") || strstr(S.wx.cond, "Fog");
+      if (cool) aurora_set_target(lv_color_hex(0x1B62E8), lv_color_hex(0x5240C8), 0.62f, false);
+      else      aurora_set_target(k->amber, k->coral, 0.58f, false);
+      break;
+    }
+    case M_STOPWATCH:
+      aurora_ctl_wait = false;
+      aurora_set_target(k->teal, lv_color_hex(0x1B62E8), sw_running ? 0.64f : 0.46f, false);
+      break;
     default: break;
   }
 }
@@ -307,483 +390,355 @@ static void build_pomo(void) {
   hidden(pomo_root, true);
 }
 
-/* ============================================================ Space Invaders (cheeky aurora arcade!) */
-#define INV_ROWS 3
-#define INV_COLS 6
-#define INV_MAX_BUL 5
-#define INV_MAX_EBUL 3
-#define INV_SHIP_Y 378
-#define INV_SHIP_W 42
-#define INV_SHIP_H 14
-#define INV_AW 36
-#define INV_AH 22
+/* ============================================================ Weather Forecast View (uses live S.wx & S.room) */
+static lv_obj_t *wx_city_lbl, *wx_temp_lbl, *wx_cond_lbl;
+static lv_obj_t *wx_hi_lbl, *wx_lo_lbl, *wx_room_val, *wx_room_sub, *wx_note_lbl;
+static nx_icon ic_wx_back, ic_wx_hero;
 
-static lv_obj_t *inv_score_lbl, *inv_best_lbl, *inv_wave_lbl, *inv_life[3];
-static lv_obj_t *inv_alien_obj[INV_ROWS * INV_COLS], *inv_ship, *inv_ship_nose;
-static lv_obj_t *inv_bul_obj[INV_MAX_BUL], *inv_ebul_obj[INV_MAX_EBUL];
-static lv_obj_t *inv_over, *inv_over_score, *inv_over_btn;
-static nx_icon ic_inv_back;
+static bool wx_is_cool(void) {
+  if (!S.wx.valid) return true;
+  const char *c = S.wx.cond;
+  return strstr(c, "Rain") || strstr(c, "rain") || strstr(c, "Drizzle") || strstr(c, "drizzle") ||
+         strstr(c, "Cloud") || strstr(c, "cloud") || strstr(c, "Storm") || strstr(c, "Snow") || strstr(c, "Fog");
+}
 
-static bool inv_alive[INV_ROWS * INV_COLS];
-static float inv_ax, inv_ay;
-static int inv_dir = 1;
-static int inv_score, inv_best, inv_wave = 1, inv_lives = 3;
-static bool inv_over_flag;
-static float inv_ship_x = 240.f;
-static struct { bool on; float x, y; } inv_bul[INV_MAX_BUL], inv_ebul[INV_MAX_EBUL];
-static uint32_t inv_next_step, inv_last_step_ms, inv_next_fire, inv_next_efire;
-static int inv_move_dir; /* -1 left pad, 1 right pad, 0 idle */
-
-static void inv_reset_wave(bool full) {
-  if (full) { inv_score = 0; inv_wave = 1; inv_lives = 3; inv_over_flag = false; inv_ship_x = 240.f; }
-  for (int i = 0; i < INV_ROWS * INV_COLS; i++) inv_alive[i] = true;
-  for (int i = 0; i < INV_MAX_BUL; i++) inv_bul[i].on = false;
-  for (int i = 0; i < INV_MAX_EBUL; i++) inv_ebul[i].on = false;
-  inv_ax = 67.f; inv_ay = 84.f + (inv_wave - 1) * 10.f; if (inv_ay > 130.f) inv_ay = 130.f; /* exact center */
-  inv_dir = 1;
-  uint32_t now = lv_tick_get();
-  inv_next_step = now + 33;
-  inv_last_step_ms = now;
-  inv_next_fire = now + 260;
-  inv_next_efire = now + 1100;
-  hidden(inv_over, true);
-}
-static void inv_sync_hud(void) {
-  char b[24];
-  snprintf(b, sizeof b, "%d", inv_score); set_text(inv_score_lbl, b);
-  snprintf(b, sizeof b, "BEST %d", inv_best); set_text(inv_best_lbl, b);
-  snprintf(b, sizeof b, "W%d", inv_wave); set_text(inv_wave_lbl, b);
-  for (int i = 0; i < 3; i++) apply_bg_color(inv_life[i], i < inv_lives ? S.col->teal : S.col->dot_off);
-}
-static void inv_draw_objs(void) {
-  for (int r = 0; r < INV_ROWS; r++) {
-    for (int c = 0; c < INV_COLS; c++) {
-      int idx = r * INV_COLS + c;
-      hidden(inv_alien_obj[idx], !inv_alive[idx]);
-      if (inv_alive[idx]) pos_if(inv_alien_obj[idx], (int)(inv_ax + c * 62), (int)(inv_ay + r * 44));
-    }
-  }
-  pos_if(inv_ship, (int)(inv_ship_x - INV_SHIP_W / 2), INV_SHIP_Y);
-  pos_if(inv_ship_nose, (int)(inv_ship_x - 4), INV_SHIP_Y - 8);
-  for (int i = 0; i < INV_MAX_BUL; i++) {
-    hidden(inv_bul_obj[i], !inv_bul[i].on);
-    if (inv_bul[i].on) pos_if(inv_bul_obj[i], (int)(inv_bul[i].x - 2), (int)inv_bul[i].y);
-  }
-  for (int i = 0; i < INV_MAX_EBUL; i++) {
-    hidden(inv_ebul_obj[i], !inv_ebul[i].on);
-    if (inv_ebul[i].on) pos_if(inv_ebul_obj[i], (int)(inv_ebul[i].x - 3), (int)inv_ebul[i].y);
-  }
-  inv_sync_hud();
-}
-static void inv_step(uint32_t now) {
-  if (S.m != M_INVADERS || inv_over_flag || (int32_t)(now - inv_next_step) < 0) return;
-  float dt_s = clampf((float)(now - inv_last_step_ms) / 1000.f, 0.016f, 0.06f);
-  inv_last_step_ms = now;
-  float kdt = dt_s * 30.f;   /* dt-scaled for zero hitching across variable refresh rates */
-  inv_next_step = now + 16u; /* silky 55+ fps! */
-  S.last_touch = now;
-
-  if (inv_move_dir != 0) {
-    inv_ship_x = clampf(inv_ship_x + inv_move_dir * 8.5f * kdt, 36.f, W - 36.f);
-  }
-  /* Auto-fire plasma bolt */
-  if ((int32_t)(now - inv_next_fire) >= 0) {
-    for (int i = 0; i < INV_MAX_BUL; i++) {
-      if (!inv_bul[i].on) {
-        inv_bul[i].on = true; inv_bul[i].x = inv_ship_x; inv_bul[i].y = INV_SHIP_Y - 12;
-        inv_next_fire = now + 310u;
-        break;
-      }
-    }
-  }
-  /* Count alive aliens & move formation */
-  int alive_n = 0; float min_x = 999, max_x = -1, max_y = 0;
-  for (int r = 0; r < INV_ROWS; r++) for (int c = 0; c < INV_COLS; c++) {
-    int idx = r * INV_COLS + c;
-    if (!inv_alive[idx]) continue;
-    alive_n++;
-    float ax = inv_ax + c * 62, ay = inv_ay + r * 44;
-    if (ax < min_x) min_x = ax;
-    if (ax + INV_AW > max_x) max_x = ax + INV_AW;
-    if (ay + INV_AH > max_y) max_y = ay + INV_AH;
-  }
-  if (alive_n == 0) {
-    inv_wave++;
-    inv_score += 50;
-    if (inv_score > inv_best) inv_best = inv_score;
-    inv_reset_wave(false);
-    char wb[24]; snprintf(wb, sizeof wb, "Wave %d!", inv_wave);
-    toast(wb, NX_IC_GAME);
-    inv_draw_objs();
-    return;
-  }
-  float spd = (0.95f + (18 - alive_n) * 0.14f + (inv_wave - 1) * 0.3f) * kdt * (float)inv_dir;
-  inv_ax += spd;
-  if (max_x + spd >= W - 20 || min_x + spd <= 20) {
-    inv_dir = -inv_dir;
-    inv_ay += 14.f;
-  }
-  if (max_y >= INV_SHIP_Y - 10) {
-    inv_over_flag = true;
-    char sb[40]; snprintf(sb, sizeof sb, "Score %d  ·  Best %d", inv_score, inv_best);
-    set_text(inv_over_score, sb);
-    hidden(inv_over, false); lv_obj_move_foreground(inv_over);
-    inv_draw_objs();
-    return;
-  }
-  /* Enemy fire */
-  if ((int32_t)(now - inv_next_efire) >= 0) {
-    for (int i = 0; i < INV_MAX_EBUL; i++) {
-      if (!inv_ebul[i].on) {
-        int pick = (int)rnd(0, INV_ROWS * INV_COLS - 0.01f);
-        for (int tries = 0; tries < 18; tries++) {
-          int idx = (pick + tries) % (INV_ROWS * INV_COLS);
-          if (inv_alive[idx]) {
-            int r = idx / INV_COLS, c = idx % INV_COLS;
-            inv_ebul[i].on = true;
-            inv_ebul[i].x = inv_ax + c * 62 + INV_AW * 0.5f;
-            inv_ebul[i].y = inv_ay + r * 44 + INV_AH;
-            break;
-          }
-        }
-        inv_next_efire = now + (uint32_t)(950 - (inv_wave > 4 ? 320 : inv_wave * 70));
-        break;
-      }
-    }
-  }
-  /* Move player bullets & collisions */
-  for (int i = 0; i < INV_MAX_BUL; i++) {
-    if (!inv_bul[i].on) continue;
-    inv_bul[i].y -= 13.f * kdt;
-    if (inv_bul[i].y < 52.f) { inv_bul[i].on = false; continue; }
-    for (int r = 0; r < INV_ROWS; r++) for (int c = 0; c < INV_COLS; c++) {
-      int idx = r * INV_COLS + c;
-      if (!inv_alive[idx]) continue;
-      float ax = inv_ax + c * 62, ay = inv_ay + r * 44;
-      if (inv_bul[i].x >= ax - 3 && inv_bul[i].x <= ax + INV_AW + 3 &&
-          inv_bul[i].y >= ay && inv_bul[i].y <= ay + INV_AH) {
-        inv_alive[idx] = false;
-        inv_bul[i].on = false;
-        inv_score += (INV_ROWS - r) * 10;
-        if (inv_score > inv_best) inv_best = inv_score;
-        haptic(8);
-        goto next_b;
-      }
-    }
-    next_b:;
-  }
-  /* Move enemy bullets & player hit */
-  for (int i = 0; i < INV_MAX_EBUL; i++) {
-    if (!inv_ebul[i].on) continue;
-    inv_ebul[i].y += (6.2f + inv_wave * 0.5f) * kdt;
-    if (inv_ebul[i].y > 410.f) { inv_ebul[i].on = false; continue; }
-    if (fabsf(inv_ebul[i].x - inv_ship_x) <= INV_SHIP_W * 0.5f + 2 &&
-        inv_ebul[i].y >= INV_SHIP_Y - 6 && inv_ebul[i].y <= INV_SHIP_Y + INV_SHIP_H) {
-      inv_ebul[i].on = false;
-      inv_lives--;
-      haptic(40);
-      if (inv_lives <= 0) {
-        inv_over_flag = true;
-        char sb[40]; snprintf(sb, sizeof sb, "Score %d  ·  Best %d", inv_score, inv_best);
-        set_text(inv_over_score, sb);
-        hidden(inv_over, false); lv_obj_move_foreground(inv_over);
-      }
-    }
-  }
-  inv_draw_objs();
-}
-static void on_inv_touch(lv_event_t *e) {
-  lv_event_code_t c = lv_event_get_code(e);
-  lv_indev_t *in = lv_indev_active(); if (!in) return;
-  lv_point_t p; lv_indev_get_point(in, &p);
-  S.last_touch = lv_tick_get();
-  if ((c == LV_EVENT_PRESSED || c == LV_EVENT_PRESSING) && p.y >= 54 && p.y <= 410) {
-    inv_ship_x = clampf((float)p.x, 36.f, W - 36.f);
-  }
-}
-static void on_inv_btn(lv_event_t *e) {
-  int id = (int)(intptr_t)lv_event_get_user_data(e);
-  lv_event_code_t c = lv_event_get_code(e);
-  S.last_touch = lv_tick_get();
-  if (id == 0 && c == LV_EVENT_CLICKED) { tick_snd(); open_hub(); }
-  else if (id == 1 && c == LV_EVENT_CLICKED) { tick_snd(); inv_reset_wave(true); inv_draw_objs(); }
-  else if (id == 2 || id == 3) {
-    if (c == LV_EVENT_PRESSED || c == LV_EVENT_PRESSING) inv_move_dir = (id == 2) ? -1 : 1;
-    else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) inv_move_dir = 0;
-  }
-}
-static void build_invaders(void) {
+static void wx_refresh(void) {
+  if (!wx_root) return;
   const nx_colors *k = S.col;
-  inv_root = mk(scr); lv_obj_set_size(inv_root, W, W);
-  lv_obj_set_style_bg_color(inv_root, k->scr, 0); lv_obj_set_style_bg_opa(inv_root, LV_OPA_COVER, 0);
-  lv_obj_add_flag(inv_root, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(inv_root, on_inv_touch, LV_EVENT_ALL, NULL);
-  attach_aurora(inv_root, 4);
+  bool cool = wx_is_cool();
+  lv_color_t acc = !S.wx.valid ? k->fg2 : (cool ? k->edge_listen : k->amber);
+  nx_icon_color(&ic_wx_hero, acc, k->scr);
 
-  lv_obj_t *back = lv_obj_create(inv_root); lv_obj_remove_style_all(back);
-  lv_obj_set_size(back, 56, 52); lv_obj_set_pos(back, 8, 4);
-  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(back, on_inv_btn, LV_EVENT_CLICKED, (void *)(intptr_t)0);
-  nx_icon_create(&ic_inv_back, back, NX_IC_ARROW_L, 24); lv_obj_set_pos(ic_inv_back.root, 14, 14);
-  nx_icon_color(&ic_inv_back, k->fg2, k->scr);
-
-  inv_score_lbl = mklabel(inv_root, NX_W_SEMIBOLD, 22, k->fg);
-  lv_obj_set_style_text_align(inv_score_lbl, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_size(inv_score_lbl, 90, 28); lv_obj_set_pos(inv_score_lbl, 66, 17);
-  inv_wave_lbl = mklabel(inv_root, NX_W_SEMIBOLD, 14, k->indigo); place(inv_wave_lbl, 162, 70, 30);
-  for (int i = 0; i < 3; i++) {
-    inv_life[i] = mk(inv_root); lv_obj_set_size(inv_life[i], 10, 10); lv_obj_set_pos(inv_life[i], 246 + i * 16, 25);
-    lv_obj_set_style_radius(inv_life[i], LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_opa(inv_life[i], LV_OPA_COVER, 0);
-  }
-  inv_best_lbl = mklabel(inv_root, NX_W_SEMIBOLD, 13, k->fg2);
-  lv_obj_set_style_text_align(inv_best_lbl, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_set_size(inv_best_lbl, 100, 20); lv_obj_set_pos(inv_best_lbl, 360, 21);
-
-  static const uint32_t RCOL[3] = {0xFF7A70, 0x9C7CFF, 0x45C8FF};
-  for (int r = 0; r < INV_ROWS; r++) for (int c = 0; c < INV_COLS; c++) {
-    lv_obj_t *a = inv_alien_obj[r * INV_COLS + c] = mk(inv_root);
-    lv_obj_set_size(a, INV_AW, INV_AH); lv_obj_set_style_radius(a, 7, 0);
-    lv_obj_set_style_bg_color(a, lv_color_hex(RCOL[r]), 0); lv_obj_set_style_bg_opa(a, LV_OPA_COVER, 0);
-    for (int e = 0; e < 2; e++) {
-      lv_obj_t *eye = mk(a); lv_obj_set_size(eye, 5, 5); lv_obj_set_pos(eye, 9 + e * 13, 6);
-      lv_obj_set_style_radius(eye, 2, 0); lv_obj_set_style_bg_color(eye, lv_color_hex(0x090910), 0);
-      lv_obj_set_style_bg_opa(eye, LV_OPA_COVER, 0);
-    }
-  }
-  inv_ship_nose = mk(inv_root); lv_obj_set_size(inv_ship_nose, 8, 12); lv_obj_set_style_radius(inv_ship_nose, 4, 0);
-  lv_obj_set_style_bg_color(inv_ship_nose, lv_color_hex(0x6CE5FF), 0); lv_obj_set_style_bg_opa(inv_ship_nose, LV_OPA_COVER, 0);
-  inv_ship = mk(inv_root); lv_obj_set_size(inv_ship, INV_SHIP_W, INV_SHIP_H); lv_obj_set_style_radius(inv_ship, 7, 0);
-  lv_obj_set_style_bg_color(inv_ship, k->fg, 0); lv_obj_set_style_bg_opa(inv_ship, LV_OPA_COVER, 0);
-
-  for (int i = 0; i < INV_MAX_BUL; i++) {
-    inv_bul_obj[i] = mk(inv_root); lv_obj_set_size(inv_bul_obj[i], 4, 14); lv_obj_set_style_radius(inv_bul_obj[i], 2, 0);
-    lv_obj_set_style_bg_color(inv_bul_obj[i], lv_color_hex(0x6CE5FF), 0); lv_obj_set_style_bg_opa(inv_bul_obj[i], LV_OPA_COVER, 0);
-    hidden(inv_bul_obj[i], true);
-  }
-  for (int i = 0; i < INV_MAX_EBUL; i++) {
-    inv_ebul_obj[i] = mk(inv_root); lv_obj_set_size(inv_ebul_obj[i], 6, 12); lv_obj_set_style_radius(inv_ebul_obj[i], 3, 0);
-    lv_obj_set_style_bg_color(inv_ebul_obj[i], k->amber, 0); lv_obj_set_style_bg_opa(inv_ebul_obj[i], LV_OPA_COVER, 0);
-    hidden(inv_ebul_obj[i], true);
-  }
-
-  /* Bottom crisp L / R touch pads + hint */
-  for (int i = 0; i < 2; i++) {
-    lv_obj_t *pad = lv_obj_create(inv_root); lv_obj_remove_style_all(pad);
-    lv_obj_set_size(pad, 132, 48); lv_obj_set_pos(pad, i ? 324 : 24, 418);
-    tile_style(pad, 24);
-    lv_obj_add_event_cb(pad, on_inv_btn, LV_EVENT_ALL, (void *)(intptr_t)(2 + i));
-    lv_obj_t *pl = mklabel(pad, NX_W_SEMIBOLD, 18, k->fg2); lv_label_set_text(pl, i ? ">" : "<"); place(pl, 0, 132, 24);
-  }
-  lv_obj_t *hint = mklabel(inv_root, NX_W_MEDIUM, 13, k->fg2);
-  lv_label_set_text(hint, "Drag to fly"); place(hint, 160, 160, 442);
-
-  inv_over = mk(inv_root); lv_obj_set_size(inv_over, 320, 194); lv_obj_set_pos(inv_over, 80, 142);
-  lv_obj_set_style_radius(inv_over, 28, 0); lv_obj_set_style_bg_color(inv_over, k->surface2, 0);
-  lv_obj_set_style_bg_opa(inv_over, LV_OPA_COVER, 0); lv_obj_set_style_border_width(inv_over, 1, 0);
-  lv_obj_set_style_border_color(inv_over, k->indigo, 0);
-  lv_obj_t *ot = mklabel(inv_over, NX_W_SEMIBOLD, 28, k->fg); lv_label_set_text(ot, "Game Over"); place(ot, 0, 320, 48);
-  inv_over_score = mklabel(inv_over, NX_W_MEDIUM, 16, k->fg2); place(inv_over_score, 0, 320, 88);
-  inv_over_btn = lv_obj_create(inv_over); lv_obj_remove_style_all(inv_over_btn);
-  lv_obj_set_size(inv_over_btn, 220, 50); lv_obj_set_pos(inv_over_btn, 50, 120);
-  lv_obj_set_style_radius(inv_over_btn, 25, 0); lv_obj_set_style_bg_color(inv_over_btn, k->edge_listen, 0);
-  lv_obj_set_style_bg_opa(inv_over_btn, LV_OPA_COVER, 0); lv_obj_add_flag(inv_over_btn, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(inv_over_btn, on_inv_btn, LV_EVENT_CLICKED, (void *)(intptr_t)1);
-  lv_obj_t *obl = mklabel(inv_over_btn, NX_W_SEMIBOLD, 16, k->acc_ink); lv_label_set_text(obl, "Play again"); place(obl, 0, 220, 25);
-  hidden(inv_over, true);
-  hidden(inv_root, true);
-}
-
-/* ============================================================ Snake (cheeky neon emerald/teal NOCTIS snake!) */
-#define SNK_COLS 18
-#define SNK_ROWS 15
-#define SNK_CELL 24
-#define SNK_OX 24
-#define SNK_OY 66
-#define SNK_MAX 64
-
-static lv_obj_t *snk_board, *snk_score_lbl, *snk_best_lbl;
-static lv_obj_t *snk_seg_obj[SNK_MAX], *snk_head_eye[2], *snk_food_obj;
-static lv_obj_t *snk_over, *snk_over_score;
-static nx_icon ic_snk_back;
-
-static struct { int x, y; } snk_body[SNK_MAX], snk_food;
-static int snk_len = 4, snk_dx = 1, snk_dy = 0, snk_ndx = 1, snk_ndy = 0;
-static int snk_score, snk_best;
-static bool snk_over_flag;
-static uint32_t snk_next_step;
-static struct { bool on; int x, y; } snk_pd;
-
-static void snk_spawn_food(void) {
-  for (int tries = 0; tries < 100; tries++) {
-    int fx = (int)rnd(0, SNK_COLS - 0.01f), fy = (int)rnd(0, SNK_ROWS - 0.01f);
-    bool hit = false;
-    for (int i = 0; i < snk_len; i++) if (snk_body[i].x == fx && snk_body[i].y == fy) { hit = true; break; }
-    if (!hit) { snk_food.x = fx; snk_food.y = fy; return; }
-  }
-  snk_food.x = 2; snk_food.y = 2;
-}
-static void snk_reset(void) {
-  snk_len = 4; snk_dx = snk_ndx = 1; snk_dy = snk_ndy = 0;
-  snk_score = 0; snk_over_flag = false;
-  for (int i = 0; i < snk_len; i++) { snk_body[i].x = 8 - i; snk_body[i].y = 7; }
-  snk_spawn_food();
-  snk_next_step = lv_tick_get() + 200u;
-  hidden(snk_over, true);
-}
-static void snk_draw(void) {
-  char b[24];
-  snprintf(b, sizeof b, "%d", snk_score); set_text(snk_score_lbl, b);
-  snprintf(b, sizeof b, "BEST %d", snk_best); set_text(snk_best_lbl, b);
-  pos_if(snk_food_obj, snk_food.x * SNK_CELL + 3, snk_food.y * SNK_CELL + 3);
-  lv_color_t head_c = lv_color_hex(0x64F5C8);
-  lv_color_t tail_c = lv_color_hex(0x1E6FFF);
-  for (int i = 0; i < SNK_MAX; i++) {
-    bool vis = i < snk_len;
-    hidden(snk_seg_obj[i], !vis);
-    if (!vis) continue;
-    pos_if(snk_seg_obj[i], snk_body[i].x * SNK_CELL + 2, snk_body[i].y * SNK_CELL + 2);
-    float t = snk_len > 1 ? (float)i / (float)(snk_len - 1) : 0.f;
-    apply_bg_color(snk_seg_obj[i], nx_mix(head_c, tail_c, t));
-  }
-  int hx = snk_body[0].x * SNK_CELL + 2, hy = snk_body[0].y * SNK_CELL + 2;
-  if (snk_dx != 0) {
-    pos_if(snk_head_eye[0], hx + (snk_dx > 0 ? 12 : 4), hy + 4);
-    pos_if(snk_head_eye[1], hx + (snk_dx > 0 ? 12 : 4), hy + 12);
+  char buf[64];
+  set_text(wx_city_lbl, S.cfg.city[0] ? S.cfg.city : "LOCAL WEATHER");
+  if (S.wx.valid) {
+    snprintf(buf, sizeof buf, "%d°", (int)lroundf(S.wx.t));
+    set_text(wx_temp_lbl, buf);
+    const char *cond = S.over.weather[0] ? S.over.weather : (S.wx.cond[0] ? S.wx.cond : "Clear");
+    set_text(wx_cond_lbl, cond);
+    apply_text_color(wx_cond_lbl, acc);
+    snprintf(buf, sizeof buf, "%d°", (int)lroundf(S.wx.hi));
+    set_text(wx_hi_lbl, buf);
+    snprintf(buf, sizeof buf, "%d°", (int)lroundf(S.wx.lo));
+    set_text(wx_lo_lbl, buf);
+    int spread = (int)lroundf(S.wx.hi - S.wx.lo);
+    if (spread < 0) spread = 0;
+    snprintf(buf, sizeof buf, "Daily swing %d°  ·  Updated over Wi-Fi", spread);
+    set_text(wx_note_lbl, buf);
   } else {
-    pos_if(snk_head_eye[0], hx + 4, hy + (snk_dy > 0 ? 12 : 4));
-    pos_if(snk_head_eye[1], hx + 12, hy + (snk_dy > 0 ? 12 : 4));
+    set_text(wx_temp_lbl, "--");
+    set_text(wx_cond_lbl, S.wifi ? "Fetching forecast…" : "Wi-Fi offline");
+    apply_text_color(wx_cond_lbl, k->fg2);
+    set_text(wx_hi_lbl, "--");
+    set_text(wx_lo_lbl, "--");
+    set_text(wx_note_lbl, S.wifi ? "Tap Refresh to request the latest weather" : "Connect Wi-Fi in Control Center for live weather");
   }
+  if (S.room.valid) {
+    snprintf(buf, sizeof buf, "%d°", (int)lroundf(S.room.t));
+    set_text(wx_room_val, buf);
+    snprintf(buf, sizeof buf, "%d%% RH", (int)lroundf(S.room.h));
+    set_text(wx_room_sub, buf);
+  } else {
+    set_text(wx_room_val, S.wifi ? "Live" : "Off");
+    set_text(wx_room_sub, S.wifi ? "Wi-Fi on" : "No link");
+  }
+  if (S.m == M_WEATHER) sync_sheet_aurora();
 }
-static void snk_step(uint32_t now) {
-  if (S.m != M_SNAKE || snk_over_flag || (int32_t)(now - snk_next_step) < 0) return;
-  uint32_t gap = (uint32_t)(165 - (snk_score > 16 ? 80 : snk_score * 5));
-  snk_next_step = now + gap;
-  S.last_touch = now;
-  snk_dx = snk_ndx; snk_dy = snk_ndy;
-  int nx = (snk_body[0].x + snk_dx + SNK_COLS) % SNK_COLS;
-  int ny = (snk_body[0].y + snk_dy + SNK_ROWS) % SNK_ROWS;
-  for (int i = 0; i < snk_len - 1; i++) {
-    if (snk_body[i].x == nx && snk_body[i].y == ny) {
-      snk_over_flag = true;
-      haptic(45);
-      char sb[40]; snprintf(sb, sizeof sb, "Score %d  ·  Best %d", snk_score, snk_best);
-      set_text(snk_over_score, sb);
-      hidden(snk_over, false); lv_obj_move_foreground(snk_over);
-      return;
-    }
-  }
-  bool ate = (nx == snk_food.x && ny == snk_food.y);
-  int new_len = (ate && snk_len < SNK_MAX) ? snk_len + 1 : snk_len;
-  for (int i = new_len - 1; i > 0; i--) snk_body[i] = snk_body[i - 1];
-  snk_body[0].x = nx; snk_body[0].y = ny;
-  snk_len = new_len;
-  if (ate) {
-    snk_score++;
-    if (snk_score > snk_best) snk_best = snk_score;
-    haptic(14);
-    snk_spawn_food();
-  }
-  snk_draw();
-}
-static void on_snk_touch(lv_event_t *e) {
-  lv_event_code_t c = lv_event_get_code(e);
-  lv_indev_t *in = lv_indev_active(); if (!in) return;
-  lv_point_t p; lv_indev_get_point(in, &p);
-  S.last_touch = lv_tick_get();
-  if (c == LV_EVENT_PRESSED) { snk_pd.on = true; snk_pd.x = p.x; snk_pd.y = p.y; }
-  else if ((c == LV_EVENT_PRESSING || c == LV_EVENT_RELEASED) && snk_pd.on) {
-    int dx = p.x - snk_pd.x, dy = p.y - snk_pd.y;
-    if (abs(dx) >= 20 || abs(dy) >= 20) {
-      if (abs(dx) > abs(dy)) {
-        if (dx > 0 && snk_dx != -1) { snk_ndx = 1; snk_ndy = 0; }
-        else if (dx < 0 && snk_dx != 1) { snk_ndx = -1; snk_ndy = 0; }
-      } else {
-        if (dy > 0 && snk_dy != -1) { snk_ndx = 0; snk_ndy = 1; }
-        else if (dy < 0 && snk_dy != 1) { snk_ndx = 0; snk_ndy = -1; }
-      }
-      snk_pd.x = p.x; snk_pd.y = p.y;
-    }
-    if (c == LV_EVENT_RELEASED) snk_pd.on = false;
-  }
-}
-static void on_snk_btn(lv_event_t *e) {
+
+static void on_wx(lv_event_t *e) {
   int id = (int)(intptr_t)lv_event_get_user_data(e);
-  S.last_touch = lv_tick_get(); tick_snd();
-  if (id == 0) open_hub();
-  else if (id == 1) { snk_reset(); snk_draw(); }
+  S.last_touch = lv_tick_get();
+  if (swiped && id != 0) return;
+  tick_snd(); haptic(14);
+  if (id == 0) { open_hub(); return; }
+  if (id == 1) {
+    if (S.hal.brief_hint) S.hal.brief_hint();
+    toast(S.wifi ? "Refreshing weather…" : "Connect Wi-Fi first", NX_IC_CLOUD);
+  }
 }
-static void build_snake(void) {
+
+static void build_weather(void) {
   const nx_colors *k = S.col;
-  snk_root = mk(scr); lv_obj_set_size(snk_root, W, W);
-  lv_obj_set_style_bg_color(snk_root, k->scr, 0); lv_obj_set_style_bg_opa(snk_root, LV_OPA_COVER, 0);
-  lv_obj_add_flag(snk_root, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(snk_root, on_snk_touch, LV_EVENT_ALL, NULL);
-  attach_aurora(snk_root, 5);
+  wx_root = mk(scr); lv_obj_set_size(wx_root, W, W);
+  lv_obj_set_style_bg_color(wx_root, k->scr, 0); lv_obj_set_style_bg_opa(wx_root, LV_OPA_COVER, 0);
+  lv_obj_add_flag(wx_root, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(wx_root, on_touch, LV_EVENT_ALL, NULL);
+  attach_aurora(wx_root, 4);
 
-  lv_obj_t *back = lv_obj_create(snk_root); lv_obj_remove_style_all(back);
-  lv_obj_set_size(back, 56, 52); lv_obj_set_pos(back, 8, 6);
-  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(back, on_snk_btn, LV_EVENT_CLICKED, (void *)(intptr_t)0);
-  nx_icon_create(&ic_snk_back, back, NX_IC_ARROW_L, 24); lv_obj_set_pos(ic_snk_back.root, 14, 14);
-  nx_icon_color(&ic_snk_back, k->fg2, k->scr);
+  lv_obj_t *back = lv_obj_create(wx_root); lv_obj_remove_style_all(back);
+  lv_obj_set_size(back, 56, 56); lv_obj_set_pos(back, 10, 8);
+  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(back, on_wx, LV_EVENT_CLICKED, (void *)(intptr_t)0);
+  nx_icon_create(&ic_wx_back, back, NX_IC_ARROW_L, 26); lv_obj_set_pos(ic_wx_back.root, 15, 15);
+  nx_icon_color(&ic_wx_back, k->fg2, k->scr);
 
-  snk_score_lbl = mklabel(snk_root, NX_W_SEMIBOLD, 22, k->fg);
-  lv_obj_set_style_text_align(snk_score_lbl, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_size(snk_score_lbl, 80, 28); lv_obj_set_pos(snk_score_lbl, 68, 17);
-  lv_obj_t *title = mklabel(snk_root, NX_W_SEMIBOLD, 18, k->fg); lv_label_set_text(title, "Snake"); place(title, 160, 160, 32);
-  snk_best_lbl = mklabel(snk_root, NX_W_SEMIBOLD, 13, k->fg2);
-  lv_obj_set_style_text_align(snk_best_lbl, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_set_size(snk_best_lbl, 110, 20); lv_obj_set_pos(snk_best_lbl, 346, 22);
+  lv_obj_t *title = mklabel(wx_root, NX_W_SEMIBOLD, 20, k->fg);
+  lv_label_set_text(title, "Weather"); place(title, 0, W, 36);
 
-  snk_board = mk(snk_root);
-  lv_obj_set_size(snk_board, SNK_COLS * SNK_CELL, SNK_ROWS * SNK_CELL);
-  lv_obj_set_pos(snk_board, SNK_OX, SNK_OY);
-  lv_obj_set_style_radius(snk_board, 20, 0);
-  lv_obj_set_style_bg_color(snk_board, lv_color_hex(0x0B1016), 0);
-  lv_obj_set_style_bg_opa(snk_board, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(snk_board, 1, 0);
-  lv_obj_set_style_border_color(snk_board, lv_color_hex(0x2E5C6B), 0);
+  lv_obj_t *ref = lv_obj_create(wx_root); lv_obj_remove_style_all(ref);
+  lv_obj_set_size(ref, 82, 34); lv_obj_set_pos(ref, 374, 19);
+  tile_style(ref, 17); lv_obj_add_flag(ref, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(ref, on_wx, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+  lv_obj_t *rl = mklabel(ref, NX_W_SEMIBOLD, 13, k->fg2); lv_label_set_text(rl, "Refresh"); place(rl, 0, 82, 17);
 
-  snk_food_obj = mk(snk_board); lv_obj_set_size(snk_food_obj, SNK_CELL - 6, SNK_CELL - 6);
-  lv_obj_set_style_radius(snk_food_obj, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(snk_food_obj, k->coral, 0); lv_obj_set_style_bg_opa(snk_food_obj, LV_OPA_COVER, 0);
-  lv_obj_t *fsheen = mk(snk_food_obj); lv_obj_set_size(fsheen, 5, 5); lv_obj_set_pos(fsheen, 4, 4);
-  lv_obj_set_style_radius(fsheen, LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_color(fsheen, lv_color_hex(0xFFE0D6), 0);
-  lv_obj_set_style_bg_opa(fsheen, LV_OPA_80, 0);
+  wx_city_lbl = mklabel(wx_root, NX_W_SEMIBOLD, 13, k->fg2);
+  lv_obj_set_style_text_letter_space(wx_city_lbl, 2, 0);
+  place(wx_city_lbl, 0, W, 86);
 
-  for (int i = SNK_MAX - 1; i >= 0; i--) {
-    snk_seg_obj[i] = mk(snk_board); lv_obj_set_size(snk_seg_obj[i], SNK_CELL - 4, SNK_CELL - 4);
-    lv_obj_set_style_radius(snk_seg_obj[i], i == 0 ? 8 : 6, 0);
-    lv_obj_set_style_bg_opa(snk_seg_obj[i], LV_OPA_COVER, 0);
-    hidden(snk_seg_obj[i], true);
+  extern const lv_image_dsc_t *nx_wx_hero_dsc(void);
+  ic_wx_hero.root = lv_image_create(wx_root);
+  lv_obj_remove_flag(ic_wx_hero.root, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_image_set_src(ic_wx_hero.root, nx_wx_hero_dsc());
+  lv_obj_set_size(ic_wx_hero.root, 56, 56);
+  lv_obj_set_style_image_recolor_opa(ic_wx_hero.root, LV_OPA_COVER, 0);
+  lv_obj_set_pos(ic_wx_hero.root, 146, 128);
+  ic_wx_hero.has_col = false;
+  nx_icon_color(&ic_wx_hero, k->edge_listen, k->scr);
+
+  wx_temp_lbl = mklabel(wx_root, NX_W_SEMIBOLD, 64, k->fg);
+  lv_obj_set_style_text_align(wx_temp_lbl, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_size(wx_temp_lbl, 160, 72);
+  lv_obj_set_pos(wx_temp_lbl, 214, 120);
+
+  wx_cond_lbl = mklabel(wx_root, NX_W_MEDIUM, 20, k->edge_listen);
+  place(wx_cond_lbl, 0, W, 214);
+
+  /* 3 crisp stat pills aligned with the Bento bottom row */
+  static const char *const ST_LAB[3] = {"HIGH", "LOW", "ROOM"};
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t *p = mk(wx_root); lv_obj_set_size(p, 136, 108); lv_obj_set_pos(p, 24 + i * 148, 254);
+    lv_obj_set_style_radius(p, 24, 0);
+    lv_obj_set_style_bg_color(p, i == 0 ? lv_color_hex(0x1A1510) : (i == 1 ? lv_color_hex(0x0E1628) : lv_color_hex(0x101822)), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_border_color(p, i == 0 ? lv_color_hex(0x4E3A24) : (i == 1 ? lv_color_hex(0x2D4B7E) : lv_color_hex(0x2A475C)), 0);
+    lv_obj_t *kl = mklabel(p, NX_W_SEMIBOLD, 11, k->fg2);
+    lv_obj_set_style_text_letter_space(kl, 2, 0);
+    lv_label_set_text(kl, ST_LAB[i]); place(kl, 0, 136, 26);
+    if (i == 0) {
+      wx_hi_lbl = mklabel(p, NX_W_SEMIBOLD, 34, k->amber); place(wx_hi_lbl, 0, 136, 66);
+    } else if (i == 1) {
+      wx_lo_lbl = mklabel(p, NX_W_SEMIBOLD, 34, k->edge_listen); place(wx_lo_lbl, 0, 136, 66);
+    } else {
+      wx_room_val = mklabel(p, NX_W_SEMIBOLD, 28, k->teal); place(wx_room_val, 0, 136, 58);
+      wx_room_sub = mklabel(p, NX_W_MEDIUM, 12, k->fg2); place(wx_room_sub, 0, 136, 86);
+    }
   }
-  for (int e = 0; e < 2; e++) {
-    snk_head_eye[e] = mk(snk_board); lv_obj_set_size(snk_head_eye[e], 4, 4);
-    lv_obj_set_style_radius(snk_head_eye[e], LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(snk_head_eye[e], lv_color_hex(0x081412), 0);
-    lv_obj_set_style_bg_opa(snk_head_eye[e], LV_OPA_COVER, 0);
-  }
-  lv_obj_t *hint = mklabel(snk_root, NX_W_MEDIUM, 13, k->fg2);
-  lv_label_set_text(hint, "Swipe anywhere to steer  ·  Wrap-around walls"); place(hint, 0, W, 449);
 
-  snk_over = mk(snk_root); lv_obj_set_size(snk_over, 320, 194); lv_obj_set_pos(snk_over, 80, 142);
-  lv_obj_set_style_radius(snk_over, 28, 0); lv_obj_set_style_bg_color(snk_over, k->surface2, 0);
-  lv_obj_set_style_bg_opa(snk_over, LV_OPA_COVER, 0); lv_obj_set_style_border_width(snk_over, 1, 0);
-  lv_obj_set_style_border_color(snk_over, k->teal, 0);
-  lv_obj_t *ot = mklabel(snk_over, NX_W_SEMIBOLD, 28, k->fg); lv_label_set_text(ot, "Bonk!"); place(ot, 0, 320, 48);
-  snk_over_score = mklabel(snk_over, NX_W_MEDIUM, 16, k->fg2); place(snk_over_score, 0, 320, 88);
-  lv_obj_t *ob = lv_obj_create(snk_over); lv_obj_remove_style_all(ob);
-  lv_obj_set_size(ob, 220, 50); lv_obj_set_pos(ob, 50, 120);
-  lv_obj_set_style_radius(ob, 25, 0); lv_obj_set_style_bg_color(ob, k->teal, 0);
-  lv_obj_set_style_bg_opa(ob, LV_OPA_COVER, 0); lv_obj_add_flag(ob, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(ob, on_snk_btn, LV_EVENT_CLICKED, (void *)(intptr_t)1);
-  lv_obj_t *obl = mklabel(ob, NX_W_SEMIBOLD, 16, k->acc_ink); lv_label_set_text(obl, "Play again"); place(obl, 0, 220, 25);
-  hidden(snk_over, true);
-  hidden(snk_root, true);
+  lv_obj_t *note = mk(wx_root); lv_obj_set_size(note, 432, 54); lv_obj_set_pos(note, 24, 386);
+  lv_obj_set_style_radius(note, 27, 0); lv_obj_set_style_bg_color(note, lv_color_hex(0x11121A), 0);
+  lv_obj_set_style_bg_opa(note, LV_OPA_90, 0); lv_obj_set_style_border_width(note, 1, 0);
+  lv_obj_set_style_border_color(note, k->rim, 0);
+  wx_note_lbl = mklabel(note, NX_W_MEDIUM, 13, k->fg2);
+  place(wx_note_lbl, 16, 400, 27);
+
+  hidden(wx_root, true);
+}
+
+/* ============================================================ Precision Stopwatch (runs in background across whole OS) */
+#define SW_MAX_LAPS 32
+static uint32_t sw_elapsed_ms, sw_last_ms, sw_last_draw_d = 0xFFFFFFFFu, sw_last_hub_s = 0xFFFFFFFFu;
+static uint32_t sw_lap_total[SW_MAX_LAPS], sw_lap_split[SW_MAX_LAPS];
+static int sw_lap_n;
+
+static lv_obj_t *sw_dot, *sw_status_lbl, *sw_time_lbl, *sw_bar;
+static lv_obj_t *sw_lap_row[3], *sw_lap_id[3], *sw_lap_split_lbl[3], *sw_lap_tot_lbl[3], *sw_empty_lbl;
+static lv_obj_t *sw_btn_left, *sw_btn_left_lbl, *sw_btn_main, *sw_btn_main_lbl, *sw_btn_right;
+static nx_icon ic_sw_back;
+
+static void sw_fmt_tenth(char *out, size_t n, uint32_t ms) {
+  uint32_t t = ms / 100u;
+  uint32_t d = t % 10u;
+  uint32_t s = (t / 10u) % 60u;
+  uint32_t m = t / 600u;
+  if (m >= 100u) m = 99u;
+  snprintf(out, n, "%02u:%02u.%u", (unsigned)m, (unsigned)s, (unsigned)d);
+}
+static void sw_fmt_sec(char *out, size_t n, uint32_t ms) {
+  uint32_t s = ms / 1000u;
+  snprintf(out, n, "%02u:%02u", (unsigned)(s / 60u), (unsigned)(s % 60u));
+}
+
+static void sw_refresh(void) {
+  if (!sw_root) return;
+  const nx_colors *k = S.col;
+  char b[32];
+  sw_fmt_tenth(b, sizeof b, sw_elapsed_ms);
+  set_text(sw_time_lbl, b);
+  set_text(sw_status_lbl, sw_running ? "RUNNING" : (sw_elapsed_ms > 0 ? "PAUSED" : "READY"));
+  apply_text_color(sw_status_lbl, sw_running ? k->teal : k->fg2);
+  apply_bg_color(sw_dot, sw_running ? k->teal : k->dot_off);
+  lv_bar_set_value(sw_bar, (int)((sw_elapsed_ms % 60000u) * 1000u / 60000u), LV_ANIM_OFF);
+
+  /* Find fastest split across recorded laps when >= 2 laps exist */
+  uint32_t best_split = 0xFFFFFFFFu;
+  if (sw_lap_n >= 2) {
+    for (int i = 0; i < sw_lap_n; i++) if (sw_lap_split[i] < best_split) best_split = sw_lap_split[i];
+  }
+  hidden(sw_empty_lbl, sw_lap_n > 0);
+  for (int r = 0; r < 3; r++) {
+    int idx = sw_lap_n - 1 - r;
+    hidden(sw_lap_row[r], idx < 0);
+    if (idx < 0) continue;
+    bool best = (sw_lap_n >= 2 && sw_lap_split[idx] == best_split);
+    snprintf(b, sizeof b, best ? "Lap %d  ·  Best" : "Lap %d", idx + 1);
+    set_text(sw_lap_id[r], b);
+    apply_text_color(sw_lap_id[r], best ? k->teal : k->fg);
+    char spb[20], ttb[20];
+    sw_fmt_tenth(spb, sizeof spb, sw_lap_split[idx]);
+    sw_fmt_tenth(ttb, sizeof ttb, sw_lap_total[idx]);
+    snprintf(b, sizeof b, "+%s", spb);
+    set_text(sw_lap_split_lbl[r], b);
+    set_text(sw_lap_tot_lbl[r], ttb);
+    apply_border_color(sw_lap_row[r], best ? k->teal : k->border);
+  }
+  set_text(sw_btn_main_lbl, sw_running ? "Pause" : (sw_elapsed_ms > 0 ? "Resume" : "Start"));
+  apply_bg_color(sw_btn_main, sw_running ? lv_color_hex(0x0E1B1E) : k->teal);
+  apply_border_color(sw_btn_main, k->teal);
+  apply_text_color(sw_btn_main_lbl, sw_running ? k->fg : k->acc_ink);
+  set_text(sw_btn_left_lbl, "Lap");
+  apply_text_color(sw_btn_left_lbl, sw_running ? k->fg : k->fg3);
+  if (S.m == M_STOPWATCH) sync_sheet_aurora();
+}
+
+static void sw_tick(uint32_t now) {
+  if (!sw_running) { sw_last_ms = now; return; }
+  uint32_t el = now - sw_last_ms;
+  sw_last_ms = now;
+  if (el > 5000u) el = 5000u;
+  sw_elapsed_ms += el;
+  uint32_t d = sw_elapsed_ms / 100u;
+  if (d != sw_last_draw_d) {
+    sw_last_draw_d = d;
+    if (S.m == M_STOPWATCH && !nx_display_sliding()) sw_refresh();
+  }
+  uint32_t s = sw_elapsed_ms / 1000u;
+  if (s != sw_last_hub_s) {
+    sw_last_hub_s = s;
+    if (S.m == M_HUB && !nx_display_sliding()) hub_refresh();
+  }
+}
+
+static void on_sw(lv_event_t *e) {
+  int id = (int)(intptr_t)lv_event_get_user_data(e);
+  S.last_touch = lv_tick_get();
+  if (swiped && id != 0) return;
+  tick_snd(); haptic(14);
+  if (id == 0) { open_hub(); return; }
+  if (id == 1) { /* Start / Pause */
+    sw_running = !sw_running;
+    sw_last_ms = lv_tick_get();
+    sw_last_draw_d = 0xFFFFFFFFu;
+    sw_refresh();
+  } else if (id == 2) { /* Lap — snap to exact displayed tenth so prev_total + split == total */
+    if (!sw_running) return;
+    uint32_t cur_t = (sw_elapsed_ms / 100u) * 100u;
+    uint32_t prev_t = sw_lap_n > 0 ? sw_lap_total[sw_lap_n - 1] : 0;
+    if (sw_lap_n < SW_MAX_LAPS) {
+      sw_lap_total[sw_lap_n] = cur_t;
+      sw_lap_split[sw_lap_n] = cur_t - prev_t;
+      sw_lap_n++;
+    } else {
+      memmove(sw_lap_total, sw_lap_total + 1, sizeof(uint32_t) * (SW_MAX_LAPS - 1));
+      memmove(sw_lap_split, sw_lap_split + 1, sizeof(uint32_t) * (SW_MAX_LAPS - 1));
+      sw_lap_total[SW_MAX_LAPS - 1] = cur_t;
+      sw_lap_split[SW_MAX_LAPS - 1] = cur_t - prev_t;
+    }
+    sw_refresh();
+  } else if (id == 3) { /* Reset */
+    sw_running = false;
+    sw_elapsed_ms = 0;
+    sw_lap_n = 0;
+    sw_last_draw_d = 0xFFFFFFFFu;
+    sw_last_hub_s = 0xFFFFFFFFu;
+    sw_refresh();
+  }
+}
+
+static void build_stopwatch(void) {
+  const nx_colors *k = S.col;
+  sw_root = mk(scr); lv_obj_set_size(sw_root, W, W);
+  lv_obj_set_style_bg_color(sw_root, k->scr, 0); lv_obj_set_style_bg_opa(sw_root, LV_OPA_COVER, 0);
+  lv_obj_add_flag(sw_root, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(sw_root, on_touch, LV_EVENT_ALL, NULL);
+  attach_aurora(sw_root, 5);
+
+  lv_obj_t *back = lv_obj_create(sw_root); lv_obj_remove_style_all(back);
+  lv_obj_set_size(back, 56, 56); lv_obj_set_pos(back, 10, 8);
+  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(back, on_sw, LV_EVENT_CLICKED, (void *)(intptr_t)0);
+  nx_icon_create(&ic_sw_back, back, NX_IC_ARROW_L, 26); lv_obj_set_pos(ic_sw_back.root, 15, 15);
+  nx_icon_color(&ic_sw_back, k->fg2, k->scr);
+
+  lv_obj_t *title = mklabel(sw_root, NX_W_SEMIBOLD, 20, k->fg);
+  lv_label_set_text(title, "Stopwatch"); place(title, 0, W, 36);
+  sw_dot = mk(sw_root); lv_obj_set_size(sw_dot, 8, 8); lv_obj_set_pos(sw_dot, 440, 32);
+  lv_obj_set_style_radius(sw_dot, LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_opa(sw_dot, LV_OPA_COVER, 0);
+
+  lv_obj_t *card = mk(sw_root); lv_obj_set_size(card, 432, 138); lv_obj_set_pos(card, 24, 72);
+  lv_obj_set_style_radius(card, 28, 0); lv_obj_set_style_bg_color(card, lv_color_hex(0x0B181A), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0); lv_obj_set_style_border_width(card, 1, 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(0x245658), 0);
+
+  sw_status_lbl = mklabel(card, NX_W_SEMIBOLD, 11, k->fg2);
+  lv_obj_set_style_text_letter_space(sw_status_lbl, 2, 0);
+  place(sw_status_lbl, 0, 432, 24);
+  sw_time_lbl = mklabel(card, NX_W_SEMIBOLD, 58, k->fg);
+  place(sw_time_lbl, 0, 432, 68);
+
+  sw_bar = lv_bar_create(card); lv_obj_set_size(sw_bar, 364, 5); lv_obj_set_pos(sw_bar, 34, 114);
+  lv_bar_set_range(sw_bar, 0, 1000); lv_bar_set_value(sw_bar, 0, LV_ANIM_OFF);
+  lv_obj_set_style_radius(sw_bar, 3, LV_PART_MAIN); lv_obj_set_style_radius(sw_bar, 3, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(sw_bar, lv_color_hex(0x163136), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(sw_bar, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(sw_bar, k->teal, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(sw_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+
+  sw_empty_lbl = mklabel(sw_root, NX_W_MEDIUM, 14, k->fg2);
+  lv_label_set_text(sw_empty_lbl, "Tap Lap while running to record splits");
+  place(sw_empty_lbl, 0, W, 298);
+
+  for (int r = 0; r < 3; r++) {
+    lv_obj_t *row = sw_lap_row[r] = mk(sw_root);
+    lv_obj_set_size(row, 432, 42); lv_obj_set_pos(row, 24, 228 + r * 49);
+    lv_obj_set_style_radius(row, 14, 0); lv_obj_set_style_bg_color(row, lv_color_hex(0x10161C), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0); lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, k->border, 0);
+    sw_lap_id[r] = mklabel(row, NX_W_SEMIBOLD, 14, k->fg);
+    lv_obj_set_style_text_align(sw_lap_id[r], LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_size(sw_lap_id[r], 160, 20); lv_obj_set_pos(sw_lap_id[r], 18, 12);
+    sw_lap_split_lbl[r] = mklabel(row, NX_W_MEDIUM, 14, k->fg2);
+    lv_obj_set_size(sw_lap_split_lbl[r], 110, 20); lv_obj_set_pos(sw_lap_split_lbl[r], 180, 12);
+    sw_lap_tot_lbl[r] = mklabel(row, NX_W_SEMIBOLD, 15, k->fg);
+    lv_obj_set_style_text_align(sw_lap_tot_lbl[r], LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_size(sw_lap_tot_lbl[r], 116, 20); lv_obj_set_pos(sw_lap_tot_lbl[r], 298, 11);
+    hidden(row, true);
+  }
+
+  sw_btn_left = lv_obj_create(sw_root); lv_obj_remove_style_all(sw_btn_left);
+  lv_obj_set_size(sw_btn_left, 108, 56); lv_obj_set_pos(sw_btn_left, 32, 392);
+  tile_style(sw_btn_left, 28); lv_obj_add_flag(sw_btn_left, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(sw_btn_left, on_sw, LV_EVENT_CLICKED, (void *)(intptr_t)2);
+  sw_btn_left_lbl = mklabel(sw_btn_left, NX_W_SEMIBOLD, 16, k->fg3);
+  lv_label_set_text(sw_btn_left_lbl, "Lap"); place(sw_btn_left_lbl, 0, 108, 28);
+
+  sw_btn_main = lv_obj_create(sw_root); lv_obj_remove_style_all(sw_btn_main);
+  lv_obj_set_size(sw_btn_main, 176, 56); lv_obj_set_pos(sw_btn_main, 152, 392);
+  lv_obj_set_style_radius(sw_btn_main, 28, 0); lv_obj_set_style_bg_opa(sw_btn_main, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(sw_btn_main, 2, 0);
+  lv_obj_add_flag(sw_btn_main, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(sw_btn_main, on_sw, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+  sw_btn_main_lbl = mklabel(sw_btn_main, NX_W_SEMIBOLD, 18, k->acc_ink); place(sw_btn_main_lbl, 0, 176, 28);
+
+  sw_btn_right = lv_obj_create(sw_root); lv_obj_remove_style_all(sw_btn_right);
+  lv_obj_set_size(sw_btn_right, 108, 56); lv_obj_set_pos(sw_btn_right, 340, 392);
+  tile_style(sw_btn_right, 28); lv_obj_add_flag(sw_btn_right, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(sw_btn_right, on_sw, LV_EVENT_CLICKED, (void *)(intptr_t)3);
+  lv_obj_t *rl = mklabel(sw_btn_right, NX_W_SEMIBOLD, 16, k->fg2); lv_label_set_text(rl, "Reset"); place(rl, 0, 108, 28);
+
+  hidden(sw_root, true);
 }
 
 /* ============================================================ Bento Box Hub (Swipe right from Alarms!) */
-static lv_obj_t *hub_tile[7], *hub_sub[7], *hub_badge[7], *hub_pomo_dot;
+static lv_obj_t *hub_tile[7], *hub_sub[7], *hub_badge[7], *hub_pomo_dot, *hub_sw_dot;
 static nx_icon ic_hub[7], ic_hub_back;
 
 static void hub_refresh(void) {
@@ -800,14 +755,33 @@ static void hub_refresh(void) {
     snprintf(b, sizeof b, "%d min focus · %dm break", pomo_focus_min, pomo_break_min);
     set_text(hub_sub[0], b);
     apply_text_color(hub_sub[0], k->fg2);
-    apply_bg_color(hub_pomo_dot, k->coral);
+    apply_bg_color(hub_pomo_dot, k->dot_off);
   }
-  if (inv_best > 0) snprintf(b, sizeof b, "Best %d", inv_best);
-  else strcpy(b, "Tap to play");
-  set_text(hub_sub[2], b);
-  if (snk_best > 0) snprintf(b, sizeof b, "Best %d", snk_best);
-  else strcpy(b, "Swipe to steer");
-  set_text(hub_sub[3], b);
+  if (S.wx.valid) {
+    snprintf(b, sizeof b, "%d° · %.14s", (int)lroundf(S.wx.t), S.wx.cond[0] ? S.wx.cond : "Clear");
+    set_text(hub_sub[2], b);
+    apply_text_color(hub_sub[2], wx_is_cool() ? k->edge_listen : k->amber);
+  } else {
+    set_text(hub_sub[2], S.wifi ? "Loading forecast" : "Tap to view");
+    apply_text_color(hub_sub[2], k->fg2);
+  }
+  if (sw_running) {
+    char tb[16]; sw_fmt_sec(tb, sizeof tb, sw_elapsed_ms);
+    snprintf(b, sizeof b, "%s · Running", tb);
+    set_text(hub_sub[3], b);
+    apply_text_color(hub_sub[3], k->teal);
+    apply_bg_color(hub_sw_dot, k->teal);
+  } else if (sw_elapsed_ms > 0) {
+    char tb[16]; sw_fmt_sec(tb, sizeof tb, sw_elapsed_ms);
+    snprintf(b, sizeof b, "%s · Paused", tb);
+    set_text(hub_sub[3], b);
+    apply_text_color(hub_sub[3], k->fg2);
+    apply_bg_color(hub_sw_dot, k->dot_off);
+  } else {
+    set_text(hub_sub[3], "Laps · Splits");
+    apply_text_color(hub_sub[3], k->fg2);
+    apply_bg_color(hub_sw_dot, k->dot_off);
+  }
 }
 
 static void on_hub(lv_event_t *e) {
@@ -819,8 +793,8 @@ static void on_hub(lv_event_t *e) {
     case 99: open_cards(); break;
     case 0:  open_pomo(); break;
     case 1:  if (S.hal.open_nap) S.hal.open_nap(); else toast("Quick nap unavailable", NX_IC_MOON); break;
-    case 2:  open_invaders(); break;
-    case 3:  open_snake(); break;
+    case 2:  open_weather(); break;
+    case 3:  open_stopwatch(); break;
     case 4:  if (S.hal.open_wake_settings) S.hal.open_wake_settings(); else if (S.hal.open_alarms) S.hal.open_alarms(); break;
     case 5:  if (S.hal.open_display_settings) S.hal.open_display_settings(); else if (S.hal.open_more) S.hal.open_more(); break;
     case 6:  if (S.hal.open_device_settings) S.hal.open_device_settings(); else if (S.hal.open_more) S.hal.open_more(); break;
@@ -829,25 +803,34 @@ static void on_hub(lv_event_t *e) {
 
 static lv_obj_t *make_bento(int idx, int x, int y, int w, int h, lv_color_t bg, lv_color_t rim, lv_color_t acc,
                             nx_icon_kind ik, const char *title, const char *sub) {
+  (void)bg; (void)rim; (void)acc;
   const nx_colors *k = S.col;
   lv_obj_t *t = hub_tile[idx] = lv_obj_create(hub_root); lv_obj_remove_style_all(t);
   lv_obj_set_size(t, w, h); lv_obj_set_pos(t, x, y);
   lv_obj_set_style_radius(t, 26, 0);
-  lv_obj_set_style_bg_color(t, bg, 0); lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(t, nx_mix(bg, acc, 0.22f), LV_STATE_PRESSED);
-  lv_obj_set_style_border_width(t, 1, 0); lv_obj_set_style_border_color(t, rim, 0); lv_obj_set_style_border_opa(t, LV_OPA_80, 0);
+  /* Minimalist see-through glass: NO solid color fill — the aurora gradient shines cleanly right through! */
+  lv_obj_set_style_bg_color(t, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_color(t, lv_color_hex(0xFFFFFF), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(t, LV_OPA_10, LV_STATE_PRESSED);
+  lv_obj_set_style_border_width(t, 1, 0);
+  lv_obj_set_style_border_color(t, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_border_opa(t, LV_OPA_20, 0);
   lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
   lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(t, on_hub, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
 
-  int bsz = h < 112 ? 34 : 40;
-  lv_obj_t *bd = hub_badge[idx] = mk(t); lv_obj_set_size(bd, bsz, bsz); lv_obj_set_pos(bd, 16, 14);
+  int bsz = h < 112 ? 32 : 36;
+  lv_obj_t *bd = hub_badge[idx] = mk(t); lv_obj_set_size(bd, bsz, bsz); lv_obj_set_pos(bd, 16, 15);
   lv_obj_set_style_radius(bd, bsz / 2, 0);
-  lv_obj_set_style_bg_color(bd, nx_mix(bg, acc, 0.24f), 0); lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, 0);
-  int isz = h < 112 ? 18 : 21;
+  lv_obj_set_style_bg_opa(bd, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(bd, 1, 0);
+  lv_obj_set_style_border_color(bd, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_border_opa(bd, LV_OPA_20, 0);
+  int isz = h < 112 ? 17 : 20;
   nx_icon_create(&ic_hub[idx], bd, ik, isz);
   lv_obj_set_pos(ic_hub[idx].root, (bsz - isz) / 2, (bsz - isz) / 2);
-  nx_icon_color(&ic_hub[idx], acc, nx_mix(bg, acc, 0.24f));
+  nx_icon_color(&ic_hub[idx], k->fg, k->scr);
 
   lv_obj_t *tl = mklabel(t, NX_W_SEMIBOLD, h < 112 ? 15 : 19, k->fg);
   lv_obj_set_style_text_align(tl, LV_TEXT_ALIGN_LEFT, 0);
@@ -898,9 +881,12 @@ static void build_hub(void) {
              NX_IC_MOON, "Quick Nap", "15–90 min");
 
   make_bento(2, 24,  206, 210, 118, lv_color_hex(0x0E1628), lv_color_hex(0x2D4B7E), k->edge_listen,
-             NX_IC_GAME, "Invaders", "Tap to play");
+             NX_IC_CLOUD, "Weather", "Tap to view");
   make_bento(3, 246, 206, 210, 118, lv_color_hex(0x0D1B1C), lv_color_hex(0x245658), k->teal,
-             NX_IC_SNAKE, "Snake", "Swipe to steer");
+             NX_IC_STOPWATCH, "Stopwatch", "Laps · Splits");
+  hub_sw_dot = mk(hub_tile[3]); lv_obj_set_size(hub_sw_dot, 9, 9); lv_obj_set_pos(hub_sw_dot, 184, 20);
+  lv_obj_set_style_radius(hub_sw_dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(hub_sw_dot, k->dot_off, 0); lv_obj_set_style_bg_opa(hub_sw_dot, LV_OPA_COVER, 0);
 
   /* Settings not on Control Center */
   make_bento(4, 24,  336, 136, 108, lv_color_hex(0x1A1510), lv_color_hex(0x4E3A24), k->amber,
@@ -919,7 +905,7 @@ static void open_hub(void) {
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
   set_mode(M_HUB); hub_refresh(); swiped = false; sync_sheet_aurora();
   hidden(controls, true); hidden(cards_root, true); hidden(wf_root, true); hidden(pair_root, true);
-  hidden(pomo_root, true); hidden(inv_root, true); hidden(snk_root, true);
+  hidden(pomo_root, true); hidden(wx_root, true); hidden(sw_root, true);
   if (prev == M_CARDS && S.hal.page_slide) {
     hidden(hub_root, false);
     lv_obj_update_layout(lv_screen_active());
@@ -931,18 +917,18 @@ static void open_hub(void) {
 static void open_pomo(void) {
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
   set_mode(M_POMO); pomo_last_ms = lv_tick_get(); pomo_refresh(); swiped = false;
-  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(inv_root, true); hidden(snk_root, true);
+  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(wx_root, true); hidden(sw_root, true);
   hidden(pomo_root, false);
 }
-static void open_invaders(void) {
+static void open_weather(void) {
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
-  set_mode(M_INVADERS); inv_move_dir = 0; inv_reset_wave(inv_over_flag || inv_score == 0); inv_draw_objs(); sync_sheet_aurora();
-  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true); hidden(snk_root, true);
-  hidden(inv_root, false);
+  set_mode(M_WEATHER); wx_refresh(); swiped = false; sync_sheet_aurora();
+  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true); hidden(sw_root, true);
+  hidden(wx_root, false);
 }
-static void open_snake(void) {
+static void open_stopwatch(void) {
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
-  set_mode(M_SNAKE); snk_pd.on = false; snk_reset(); snk_draw(); sync_sheet_aurora();
-  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true); hidden(inv_root, true);
-  hidden(snk_root, false);
+  set_mode(M_STOPWATCH); sw_last_ms = lv_tick_get(); sw_refresh(); swiped = false; sync_sheet_aurora();
+  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true); hidden(wx_root, true);
+  hidden(sw_root, false);
 }

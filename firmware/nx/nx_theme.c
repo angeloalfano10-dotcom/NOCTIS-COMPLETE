@@ -103,3 +103,5 @@ void nx_icon_color(nx_icon *ic, lv_color_t c, lv_color_t cutout) {
   ic->has_col = true;
   lv_obj_set_style_image_recolor(ic->root, c, 0);
 }
+
+const lv_image_dsc_t *nx_wx_hero_dsc(void) { return &nx_ic_dsc_wx_hero; }

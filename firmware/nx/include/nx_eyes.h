@@ -28,6 +28,8 @@ typedef struct { float k, c, ck, cc; float closed; float op; int stagger_ms; } n
 typedef enum { NX_B_GLANCE, NX_B_LOOK, NX_B_PEEK, NX_B_FLY, NX_B_HOP, NX_B_UP, NX_B_SQUINT, NX_B_SHAKE,
                NX_B_DROWSY, NX_B_NOTICE, NX_B_STARTLE,
                NX_B_WINK, NX_B_CURIOUS, NX_B_HAPPY, NX_B_YAWN, NX_B_LOVE, NX_B_THINK, NX_B_SAD,
+               NX_B_SUSPICIOUS, NX_B_DOUBLETAKE, NX_B_SHY, NX_B_EXCITED, NX_B_GIGGLE,
+               NX_B_DOZE_NOD, NX_B_CONFUSED, NX_B_BOP, NX_B_PROUD, NX_B_SIGH,
                NX_B_NONE } nx_beh_id;
 
 #define NX_MAX_STEPS 8
@@ -47,13 +49,14 @@ typedef struct { /* what the renderer needs, per eye */
 
 typedef struct nx_eyes {
   nx_sp x[2], y[2], w[2], h[2], cl[2], op[2];
-  nx_sp gx, gy, amp, lidT, lidB, sq, lift, wide, wink, tilt;
+  nx_sp gx, gy, amp, lidT, lidB, sq, lift, wide, wink, tilt, asym;
   /* inputs set by the OS */
   bool face;            /* true: the eyes are a face. false: they are the colon (follows pages) */
   float page_off;       /* page scroll offset in px, applied when !face */
   int blink_mode;       /* 0 off, 1 resting, 2 clock */
   bool allow_beh, breathe, bob, speaking, pressing, hover;
   bool evening;
+  int rare_req;         /* set to 1..5 on a 1/40 special idle roll; consumed by nx_os.c */
   float colon_cy, colon_gap, colon_size;
   /* internal */
   uint32_t rng;
