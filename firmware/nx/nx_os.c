@@ -647,12 +647,12 @@ static void build_controls(void) {
   cc_meta_lbl = mklabel(controls, NX_W_SEMIBOLD, 14, k->fg2);
   place(cc_meta_lbl, 24, W - 48, 22);
 
-  /* Giant vertical Brightness pill slider (5%..100%) — pure see-through frosted white glass matching Hub! */
+  /* Giant vertical Brightness pill slider (5%..100%) — see-through track, crisp solid white fill! */
   cc_bri_sl = lv_slider_create(controls); lv_obj_set_size(cc_bri_sl, 198, 242); lv_obj_set_pos(cc_bri_sl, 32, 42); lv_slider_set_range(cc_bri_sl, 5, 100);
   lv_obj_set_style_radius(cc_bri_sl, 32, LV_PART_MAIN); lv_obj_set_style_radius(cc_bri_sl, 26, LV_PART_INDICATOR);
   lv_obj_set_style_pad_all(cc_bri_sl, 6, LV_PART_MAIN);
   lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_20, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_bri_sl, LV_OPA_COVER, LV_PART_INDICATOR);
   lv_obj_set_style_border_width(cc_bri_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_bri_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_border_opa(cc_bri_sl, LV_OPA_20, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(cc_bri_sl, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(cc_bri_sl, 0, LV_PART_KNOB); lv_obj_set_style_border_width(cc_bri_sl, 0, LV_PART_KNOB);
   lv_obj_add_event_cb(cc_bri_sl, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)3);
@@ -660,12 +660,12 @@ static void build_controls(void) {
   cc_bri_val = mklabel(controls, NX_W_SEMIBOLD, 17, k->fg); lv_obj_set_width(cc_bri_val, 198); lv_obj_set_pos(cc_bri_val, 32, 62);
   nx_icon_create(&ic_cc_sun, controls, NX_IC_SUN, 32); lv_obj_set_pos(ic_cc_sun.root, 32 + 99 - 16, 42 + 242 - 26 - 32);
 
-  /* Giant vertical Volume pill slider (0%..100%) — pure see-through frosted white glass matching Hub! */
+  /* Giant vertical Volume pill slider (0%..100%) — see-through track, crisp solid white fill! */
   cc_vol_sl = lv_slider_create(controls); lv_obj_set_size(cc_vol_sl, 198, 242); lv_obj_set_pos(cc_vol_sl, 250, 42); lv_slider_set_range(cc_vol_sl, 0, 100);
   lv_obj_set_style_radius(cc_vol_sl, 32, LV_PART_MAIN); lv_obj_set_style_radius(cc_vol_sl, 26, LV_PART_INDICATOR);
   lv_obj_set_style_pad_all(cc_vol_sl, 6, LV_PART_MAIN);
   lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_20, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR); lv_obj_set_style_bg_opa(cc_vol_sl, LV_OPA_COVER, LV_PART_INDICATOR);
   lv_obj_set_style_border_width(cc_vol_sl, 1, LV_PART_MAIN); lv_obj_set_style_border_color(cc_vol_sl, lv_color_hex(0xFFFFFF), LV_PART_MAIN); lv_obj_set_style_border_opa(cc_vol_sl, LV_OPA_20, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(cc_vol_sl, 0, LV_PART_KNOB); lv_obj_set_style_pad_all(cc_vol_sl, 0, LV_PART_KNOB); lv_obj_set_style_border_width(cc_vol_sl, 0, LV_PART_KNOB);
   lv_obj_add_event_cb(cc_vol_sl, on_ctl, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)12);
@@ -1491,22 +1491,22 @@ static void glance_fill(void) {
 static void ctl_bri_visual(int bri) {
   const nx_colors *k = S.col; char b[16];
   snprintf(b, sizeof b, "%d%%", bri); set_text(cc_bri_val, b);
-  apply_text_color(cc_bri_val, k->fg);
-  nx_icon_color(&ic_cc_sun, k->fg, k->scr);
+  apply_text_color(cc_bri_val, bri >= 91 ? k->acc_ink : k->fg);
+  nx_icon_color(&ic_cc_sun, bri >= 22 ? k->acc_ink : k->fg, k->scr);
 }
 static void ctl_vol_visual(int vol) {
   const nx_colors *k = S.col; char b[16];
   snprintf(b, sizeof b, vol == 0 ? "Muted" : "%d%%", vol); set_text(cc_vol_val, b);
-  apply_text_color(cc_vol_val, vol == 0 ? k->fg2 : k->fg);
-  nx_icon_color(&ic_cc_vol, vol == 0 ? k->fg2 : k->fg, k->scr);
+  apply_text_color(cc_vol_val, vol >= 91 ? k->acc_ink : (vol == 0 ? k->fg2 : k->fg));
+  nx_icon_color(&ic_cc_vol, vol >= 22 ? k->acc_ink : (vol == 0 ? k->fg2 : k->fg), k->scr);
 }
 
 static void ctl_tile_glass(int i, bool active, lv_color_t tint) {
   (void)tint;
   apply_bg_color(cc_tile[i], lv_color_hex(0xFFFFFF));
-  apply_bg_opa(cc_tile[i], active ? LV_OPA_20 : LV_OPA_TRANSP);
+  apply_bg_opa(cc_tile[i], active ? LV_OPA_COVER : LV_OPA_TRANSP);
   lv_obj_set_style_border_color(cc_tile[i], lv_color_hex(0xFFFFFF), 0);
-  lv_obj_set_style_border_opa(cc_tile[i], active ? LV_OPA_50 : LV_OPA_20, 0);
+  lv_obj_set_style_border_opa(cc_tile[i], active ? LV_OPA_COVER : LV_OPA_20, 0);
 }
 
 static void ctl_refresh(void) {
@@ -1533,11 +1533,11 @@ static void ctl_refresh(void) {
   if (lv_slider_get_value(cc_vol_sl) != vol) lv_slider_set_value(cc_vol_sl, vol, LV_ANIM_OFF);
   ctl_vol_visual(vol);
 
-  /* 4 Faded See-Through Glass Tiles (matches Hub minimalism!) */
+  /* 4 Tiles: solid crisp white (dark ink) when active, pure see-through glass when off! */
   ctl_tile_glass(0, S.manual_sleep, k->indigo);
   set_text(cc_tile_lbl[0], "Sleep");
-  apply_text_color(cc_tile_lbl[0], S.manual_sleep ? k->fg : k->fg2);
-  nx_icon_color(&ic_cc_night, S.manual_sleep ? k->fg : k->fg2, k->scr);
+  apply_text_color(cc_tile_lbl[0], S.manual_sleep ? k->acc_ink : k->fg2);
+  nx_icon_color(&ic_cc_night, S.manual_sleep ? k->acc_ink : k->fg2, k->scr);
 
   lv_color_t pacc = pomo_accent();
   ctl_tile_glass(1, pomo_running, pacc);
@@ -1547,8 +1547,8 @@ static void ctl_refresh(void) {
   } else {
     set_text(cc_tile_lbl[1], "Focus");
   }
-  apply_text_color(cc_tile_lbl[1], pomo_running ? k->fg : k->fg2);
-  nx_icon_color(&ic_cc_pomo, pomo_running ? k->fg : k->fg2, k->scr);
+  apply_text_color(cc_tile_lbl[1], pomo_running ? k->acc_ink : k->fg2);
+  nx_icon_color(&ic_cc_pomo, pomo_running ? k->acc_ink : k->fg2, k->scr);
 
   ctl_tile_glass(2, S.cfg.alarm_on, k->amber);
   if (S.cfg.alarm_on) {
@@ -1557,13 +1557,13 @@ static void ctl_refresh(void) {
   } else {
     set_text(cc_tile_lbl[2], "Alarm");
   }
-  apply_text_color(cc_tile_lbl[2], S.cfg.alarm_on ? k->fg : k->fg2);
-  nx_icon_color(&ic_cc_alarm, S.cfg.alarm_on ? k->fg : k->fg2, k->scr);
+  apply_text_color(cc_tile_lbl[2], S.cfg.alarm_on ? k->acc_ink : k->fg2);
+  nx_icon_color(&ic_cc_alarm, S.cfg.alarm_on ? k->acc_ink : k->fg2, k->scr);
 
   ctl_tile_glass(3, S.wifi, k->teal);
   set_text(cc_tile_lbl[3], S.wifi ? "Wi-Fi" : "Pair");
-  apply_text_color(cc_tile_lbl[3], S.wifi ? k->fg : k->fg2);
-  nx_icon_color(&ic_cc_wifi, S.wifi ? k->fg : k->fg2, k->scr);
+  apply_text_color(cc_tile_lbl[3], S.wifi ? k->acc_ink : k->fg2);
+  nx_icon_color(&ic_cc_wifi, S.wifi ? k->acc_ink : k->fg2, k->scr);
 }
 
 static int al_list_count;
