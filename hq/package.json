@@ -1,17 +1,12 @@
 {
   "name": "offhours-hq",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "offhours / NOCTIS centralized team progress board & database (JARVIS x Windows XP)",
   "scripts": {
-    "start": "node server.mjs",
-    "test": "node --test test/server.test.mjs test/api.test.mjs"
+    "start": "node dev.mjs",
+    "test": "node --test"
   },
-  "dependencies": {
-    "@vercel/blob": "^3.0.1"
-  },
-  "engines": {
-    "node": ">=20"
-  }
+  "dependencies": { "@vercel/blob": "^3.0.1" },
+  "engines": { "node": ">=20" }
 }

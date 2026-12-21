@@ -9,7 +9,7 @@ step() { echo; echo "== $1"; shift; "$@" || { echo "FAILED: $*"; fail=1; }; }
 
 step "website tests"           bash -c 'cd website && npm test --silent'
 step "cloud tests"             bash -c 'cd cloud && npm test --silent'
-step "hq syntax check"         bash -c 'node --check hq/api/index.js && node --check hq/server.mjs'
+step "hq tests"                bash -c 'cd hq && npm ci --silent && npm test'
 step "iPhone copy rules"       python3 apps/ios/Tools/lint/copy_lint.py
 step "iPhone store check"      bash -c 'set -o pipefail; python3 apps/ios/Tools/preflight/store_check.py | tail -5'
 step "device PC bridge parses" python3 -c "import ast; ast.parse(open('firmware/server/noctis_bridge.py').read())"

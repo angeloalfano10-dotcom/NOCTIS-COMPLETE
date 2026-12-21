@@ -39,10 +39,9 @@ jobs:
       - name: Cloud tests
         working-directory: cloud
         run: npm ci && npm test
-      - name: HQ syntax check
-        run: |
-          node --check hq/api/index.js
-          node --check hq/server.mjs
+      - name: HQ tests
+        working-directory: hq
+        run: npm ci && npm test
       - name: iPhone copy rules
         run: python3 apps/ios/Tools/lint/copy_lint.py
       - name: Device PC bridge parses

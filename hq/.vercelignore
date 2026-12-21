@@ -1,5 +1,8 @@
+node_modules/
+.vercel/
+.env*
 data/
 test/
-server.mjs
-README.md
-.gitignore
+dev.mjs
+DESIGN.md
+.claude/
