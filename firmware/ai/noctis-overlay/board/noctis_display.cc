@@ -66,7 +66,7 @@ static volatile uint32_t s_fill_late, s_fill_late_slide, s_fill_over, s_fill_n;
 static volatile uint64_t s_fill_cyc;      // all fills' CPU cycles since the last PERF line
 static volatile int s_fill_core = -1;     // the core the panel interrupt runs on
 /* Exact bounce-buffer wire window in microseconds: 20 rows * (480 + 10 + 10 + 20) clocks / PCLK */
-static constexpr uint32_t BOUNCE_BUDGET_US = (20u * 520u * 1000000u) / DISPLAY_PCLK_HZ;
+static constexpr uint32_t BOUNCE_BUDGET_US = static_cast<uint32_t>((20ULL * 520ULL * 1000000ULL) / DISPLAY_PCLK_HZ);
 static constexpr uint32_t BOUNCE_WARN_US   = (BOUNCE_BUDGET_US * 9u) / 10u;
 // devcon "cap N": keep one whole frame exactly as sent to the panel, the first one of a slide at progress >= N/1000
 static uint16_t* s_cap;
@@ -760,10 +760,17 @@ extern "C" lv_result_t __wrap_lv_thread_init(lv_thread_t* pxThread, const char* 
                                               void* xAttr) {
     pxThread->pTaskArg = xAttr;
     pxThread->pvStartRoutine = pvStartRoutine;
-    BaseType_t ok = xTaskCreatePinnedToCore(
+    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(
         nx_lv_thread_trampoline, name,
-        static_cast<configSTACK_DEPTH_TYPE>(usStackSize / sizeof(StackType_t)),
-        pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1);
+        static_cast<configSTACK_DEPTH_TYPE>(usStackSize),
+        pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ok != pdPASS) {
+        ok = xTaskCreatePinnedToCore(
+            nx_lv_thread_trampoline, name,
+            static_cast<configSTACK_DEPTH_TYPE>(usStackSize / sizeof(StackType_t)),
+            pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1);
+    }
     return ok == pdPASS ? LV_RESULT_OK : LV_RESULT_INVALID;
 }
 
