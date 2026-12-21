@@ -3,7 +3,7 @@ import { h, store, prefs, refresh, apps, openApp, closeAll, dialog, balloon, sou
 import { icon } from './icons.js';
 import { openJobs, newJob, avatar } from './apps.js';
 import { applyWallpaper } from './fun.js';
-import { PEOPLE, EVERYONE } from './people.js';
+import { PEOPLE, EVERYONE, GROUPS, groupOf } from './people.js';
 
 const root = document.getElementById('root');
 const show = (el) => root.replaceChildren(el);
@@ -27,8 +27,8 @@ function welcome() {
     h('div.band'),
     h('main',
       h('div.intro', icon('flag', 84), h('h1', 'offhours', h('sup', 'XP')), h('p', 'To begin, click your name')),
-      h('div.users', PEOPLE.map((p) => h(`button.user${p.name === last ? '.last' : ''}`, { onclick: () => logOn(p.name) },
-        avatar(p.name, 48), h('span', h('b', p.name), h('small', p.role), h('em', p.does)))))),
+      h('div.users', GROUPS.map((g) => [h('h2.grouphead', g.name), g.members.map((n) => PEOPLE.find((p) => p.name === n)).map((p) => h(`button.user${p.name === last ? '.last' : ''}`, { onclick: () => logOn(p.name) },
+        avatar(p.name, 48), h('span', h('b', p.name), h('small', p.role), h('em', p.does))))]))),
     h('div.band.foot', h('button.off', { onclick: turnOff }, icon('power', 24), 'Turn off computer'), h('span', 'No password. Just pick who you are.'))));
 }
 
@@ -71,7 +71,7 @@ function desktop() {
   desktop.clock = setInterval(tick, 10_000);
 
   openApp('myjobs');
-  const n = openJobs(me).length;
+  const n = openJobs(me).length + openJobs(groupOf(me)).length;
   setTimeout(() => store.who === me && balloon(`Hello ${me}`, n ? `You have ${n} job${n > 1 ? 's' : ''} waiting. Click here to see.` : `No jobs for you. ${openJobs(EVERYONE).length} are up for grabs.`, () => openApp('myjobs')), 900);
 }
 

@@ -1,11 +1,11 @@
 // The work apps. Every label is meant to be understood without explanation.
 import { h, fill, store, act, dialog, confirmBox, openApp, apps, prefs } from './core.js';
 import { icon } from './icons.js';
-import { PEOPLE, EVERYONE, UNIT_STAGES, STAGE_WORDS, PHASES } from './people.js';
+import { PEOPLE, EVERYONE, UNIT_STAGES, STAGE_WORDS, PHASES, GROUPS, groupOf, isGroup } from './people.js';
 import { HISTORY } from './history.js';
 
 const data = () => store.data;
-const whoOptions = () => [...PEOPLE.map((p) => [p.name, p.name]), [EVERYONE, 'Anyone / everyone']];
+const whoOptions = () => [...GROUPS.map((g) => [g.name, `${g.name} group`]), ...PEOPLE.map((p) => [p.name, p.name]), [EVERYONE, 'Anyone / everyone']];
 const euro = (n) => `€${Number(n || 0).toLocaleString('en-IE', { maximumFractionDigits: 2 })}`;
 export const openJobs = (who) => data().jobs.filter((j) => j.for === who && j.status !== 'done');
 const order = { stuck: 0, doing: 1, todo: 2, done: 3 };
@@ -90,13 +90,16 @@ apps.myjobs = {
   render(body) {
     const me = store.who;
     const mine = openJobs(me).sort(byImportance);
+    const group = groupOf(me);
+    const shared = openJobs(group).sort(byImportance);
     const free = openJobs(EVERYONE).sort(byImportance);
     const finished = data().jobs.filter((j) => j.doneBy === me && j.status === 'done').slice(0, 5);
     const p = launchProgress();
     const status = h('input', { value: data().status[me] || '', placeholder: 'e.g. soldering unit 3', maxLength: 140, 'aria-label': 'What I am doing' });
-    fill(body, h('div.hero', avatar(me, 44), h('div', h('h2', `Hi ${me}!`), h('p', mine.length ? `You have ${mine.length} job${mine.length > 1 ? 's' : ''}. Do the top one first.` : 'You have no jobs right now.')), h('button.btn.primary.big', { onclick: () => newJob() }, '+ New job')),
+    fill(body, h('div.hero', avatar(me, 44), h('div', h('h2', `Hi ${me}!`), h('p', mine.length ? `You have ${mine.length} job${mine.length > 1 ? 's' : ''}. Do the top one first.` : shared.length ? `Take one from the ${group} jobs and press Start.` : 'You have no jobs right now.')), h('button.btn.primary.big', { onclick: () => newJob() }, '+ New job')),
       h('form.statusline', { onsubmit: (e) => { e.preventDefault(); status.blur(); act({ type: 'status.set', text: status.value }, 'The team can see it.'); } }, h('label', 'Right now I am:'), status, h('button.btn', 'Tell team')),
-      mine.length ? mine.map((j) => jobCard(j)) : empty('Pick one from "Up for grabs" below, or add your own.'),
+      mine.length ? mine.map((j) => jobCard(j)) : shared.length ? null : empty('Pick one from "Up for grabs" below, or add your own.'),
+      shared.length ? [h('h4.section', `${group} jobs (press Start to take one)`), shared.map((j) => jobCard(j))] : null,
       free.length ? [h('h4.section', 'Up for grabs (anyone can take these)'), free.map((j) => jobCard(j))] : null,
       finished.length ? [h('h4.section', 'You finished'), h('ul.done', finished.map((j) => h('li', `✓ ${j.title}`)))] : null,
       h('button.footlink', { onclick: () => openApp('road') }, `Path to launch: ${p.pct}% done`, bar(p.pct)));
@@ -109,15 +112,18 @@ apps.team = {
     const stuckJobs = data().jobs.filter((j) => j.status === 'stuck');
     const viewing = prefs.get('teamView', null);
     fill(body, stuckJobs.length ? h('div.alertbar', h('b', '🆘 Needs help'), stuckJobs.map((j) => h('p', h('b', `${j.for}: `), `${j.title}. "${j.why}"`))) : null,
-      h('p.hint', 'Click a person to see their jobs.'),
-      h('div.people', [...PEOPLE.map((p) => p.name), EVERYONE].map((name) => {
-        const jobs = openJobs(name);
-        return h(`button.person${viewing === name ? '.on' : ''}`, { onclick: () => { prefs.set('teamView', viewing === name ? null : name); apps.team.render(body); } },
-          avatar(name, 36),
-          h('span', h('b', name === EVERYONE ? 'Up for grabs' : name), h('small', data().status[name] || PEOPLE.find((p) => p.name === name)?.role || 'Nobody has these yet'), h('em', `${jobs.length} to do`)));
-      })),
+      h('p.hint', 'Click a group or a person to see their jobs.'),
+      [...GROUPS, { name: EVERYONE, members: [] }].map((g) => {
+        const card = (name, pic, title, sub) => h(`button.person${viewing === name ? '.on' : ''}`, { onclick: () => { prefs.set('teamView', viewing === name ? null : name); apps.team.render(body); body.querySelector('.picked')?.scrollIntoView({ block: 'start' }); } },
+          avatar(pic, 36), h('span', h('b', title), h('small', sub), h('em', `${openJobs(name).length} to do`)));
+        const shared = g.name === EVERYONE;
+        return h('section.group', h('h4.section', shared ? 'Anyone' : g.name),
+          h('div.people',
+            card(g.name, g.name, shared ? 'Up for grabs' : `${g.name} jobs`, shared ? 'Nobody has these yet' : 'Shared by the group'),
+            g.members.map((n) => card(n, n, n, data().status[n] || PEOPLE.find((p) => p.name === n).role))));
+      }),
       viewing ? [
-        h('h4.section', `${viewing === EVERYONE ? 'Up for grabs' : `${viewing}'s jobs`}`, h('button.btn.small', { onclick: () => newJob(viewing) }, '+ Add a job here')),
+        h('h4.section.picked', `${viewing === EVERYONE ? 'Up for grabs' : isGroup(viewing) ? `${viewing} group jobs` : `${viewing}'s jobs`}`, h('button.btn.small', { onclick: () => newJob(viewing) }, '+ Add a job here')),
         openJobs(viewing).length ? openJobs(viewing).sort(byImportance).map((j) => jobCard(j)) : empty('Nothing on the list.'),
       ] : null,
       h('h4.section', 'What just happened'),
@@ -162,7 +168,7 @@ apps.road = {
     };
     const column = (after) => h('div.path', PHASES.map((ph, n) => (ph.after === after ? phase(ph, n) : null)));
     fill(body, h('h2', `Launch is ${p.pct}% done`), bar(p.pct),
-      next ? h('div.next', h('small', 'NEXT STEP'), h('b', next.label), h('span', `${next.for}'s job`)) : h('div.next', h('b', '🎉 Every milestone is ticked!')),
+      next ? h('div.next', h('small', 'NEXT STEP'), h('b', next.label), h('span', isGroup(next.for) ? `${next.for} group` : `${next.for}'s job`)) : h('div.next', h('b', '🎉 Every milestone is ticked!')),
       h('h4.section', 'Before launch'), column(false),
       h('h4.section', '🚀 After launch'), column(true));
   },

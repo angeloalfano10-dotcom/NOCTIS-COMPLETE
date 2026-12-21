@@ -1,6 +1,6 @@
 // The launch path and the open jobs, checked against the NOCTIS-COMPLETE repo on 21 Dec 2026.
 // upgrade() runs once per saved data file, so anything the team deletes later stays deleted.
-import { EVERYONE } from '../public/js/people.js';
+import { EVERYONE, groupOf } from '../public/js/people.js';
 
 const MILESTONES = {
   base: [
@@ -135,7 +135,20 @@ const ROLE_JOBS = [
 ];
 
 export function upgrade(state) {
-  return roles(plan(state));
+  return groups(roles(plan(state)));
+}
+
+// Round 3: work belongs to a group. Growth and marketing work stays with the person, as do jobs already started.
+const PERSONAL = ['t-10', 't-12', 'p-social', 'p-team', 'r-creators', 'r-waitlist', 'r-email', 'g-10', 'm-email1', 'm-videos', 'm-reviews', 'm-price', 'm-total', 'm-other'];
+
+function groups(state) {
+  if (state.plan >= 3) return state;
+  const s = structuredClone(state);
+  const move = (x) => { if (!PERSONAL.includes(x.id)) x.for = groupOf(x.for) || x.for; };
+  s.jobs.filter((j) => j.status === 'todo').forEach(move);
+  s.checklist.forEach(move);
+  s.plan = 3;
+  return s;
 }
 
 function roles(state) {

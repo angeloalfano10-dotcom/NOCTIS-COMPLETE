@@ -265,3 +265,8 @@ ul.activity time { float: right; color: #888; font-size: 11px; margin-left: 8px;
 .phasebody { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .phasebody .link { align-self: flex-start; }
 .logblock ul { margin-top: 2px; }
+
+/* Groups */
+.grouphead { margin: 8px 12px 0; font-size: 13px; font-weight: 700; color: #fff; border-bottom: 1px solid #ffffff55; padding-bottom: 2px; flex: none; }
+.group { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.group h4.section { margin: 4px 0 0; }

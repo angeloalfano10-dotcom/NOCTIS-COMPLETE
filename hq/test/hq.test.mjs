@@ -5,7 +5,7 @@ import { apply, emptyState, migrate } from '../lib/model.js';
 import { createStore } from '../lib/store.js';
 import { createHandler } from '../lib/http.js';
 import { memoryBlob } from '../lib/memory-blob.js';
-import { PHASES, PEOPLE } from '../public/js/people.js';
+import { PHASES, PEOPLE, GROUPS, groupOf } from '../public/js/people.js';
 
 const NOW = '2026-12-21T10:00:00.000Z';
 const old = {
@@ -100,8 +100,22 @@ test('jobs fit roles: everyone has real work and only production people get prod
   const ids = ['t-2', 't-3', 't-6', 't-7'];
   const blob = memoryBlob({ 'hq/db.json': { tasks: ids.map((id) => ({ id, title: id, owner: 'Ben', status: 'todo' })), launchGate: [{ id: 'g-1', label: 'a', owner: 'Ben' }] } });
   const s = await createStore(blob, { path: 'hq/v2.json' }).load();
-  const production = ['Angelo', 'Nicholas'];
+  const production = ['Angelo', 'Nicholas', 'Production'];
   for (const id of [...ids, 'p-flash', 'p-specs', 'p-orders', 'p-ci']) assert.ok(production.includes(s.jobs.find((j) => j.id === id).for), id);
   assert.ok(production.includes(s.checklist.find((c) => c.id === 'g-1').for));
-  for (const p of PEOPLE) assert.ok(s.jobs.filter((j) => j.for === p.name && j.status !== 'done').length >= 3, `${p.name} needs jobs`);
+  for (const p of PEOPLE) assert.ok(s.jobs.filter((j) => [p.name, groupOf(p.name)].includes(j.for) && j.status !== 'done').length >= 3, `${p.name} needs jobs`);
+});
+
+test('groups: production jobs are shared, and pressing start takes one', async () => {
+  assert.deepEqual(GROUPS.map((g) => g.name), ['CEO', 'Production', 'Sales', 'Finance']);
+  assert.deepEqual(GROUPS.flatMap((g) => g.members).sort(), PEOPLE.map((p) => p.name).sort());
+  assert.deepEqual(GROUPS[1].members, ['Angelo', 'Nicholas', 'Ben']);
+  const s = await createStore(memoryBlob({}), { path: 'hq/v2.json' }).load();
+  assert.equal(s.jobs.find((j) => j.id === 'p-ci').for, 'Production');
+  let next = apply(s, 'Ben', { type: 'job.add', title: 'x', for: 'Production' }, NOW);
+  const id = next.jobs[0].id;
+  assert.equal(next.jobs[0].for, 'Production');
+  assert.equal(apply(next, 'Niv', { type: 'job.status', id, status: 'doing' }, NOW).jobs[0].for, 'Production');
+  next = apply(next, 'Nicholas', { type: 'job.status', id, status: 'doing' }, NOW);
+  assert.equal(next.jobs[0].for, 'Nicholas');
 });

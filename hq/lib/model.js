@@ -1,6 +1,6 @@
 // Pure data rules: fresh data, conversion of the old HQ data, and every change a teammate can make.
 import crypto from 'node:crypto';
-import { PEOPLE, EVERYONE, UNIT_STAGES, PHASES } from '../public/js/people.js';
+import { PEOPLE, EVERYONE, UNIT_STAGES, PHASES, groupOf, isGroup } from '../public/js/people.js';
 
 const JOB_STATUS = ['todo', 'doing', 'stuck', 'done'];
 const NOTE_KINDS = ['news', 'decision', 'idea'];
@@ -109,7 +109,7 @@ function bin(s, type, list, itemId, who, now) {
 
 const BIN_LISTS = { job: 'jobs', check: 'checklist', file: 'files', note: 'notes' };
 const need = (value, message) => { if (!value) throw new UserError(message); return value; };
-const person = (raw) => (raw === EVERYONE ? EVERYONE : matchPerson(raw));
+const person = (raw) => (raw === EVERYONE || isGroup(raw) ? raw : matchPerson(raw));
 
 const ACTIONS = {
   'job.add'(s, who, a, now) {
@@ -135,8 +135,8 @@ const ACTIONS = {
     j.updatedAt = now;
     j.doneAt = a.status === 'done' ? now : null;
     j.doneBy = a.status === 'done' ? who : null;
-    // Starting or finishing a job nobody owns makes it yours.
-    if (j.for === EVERYONE && a.status !== 'todo') j.for = who;
+    // Starting or finishing a shared job (your group's, or anyone's) makes it yours.
+    if ((j.for === EVERYONE || j.for === groupOf(who)) && a.status !== 'todo') j.for = who;
     return { doing: 'started', done: 'finished', stuck: 'is stuck on', todo: 'put back' }[a.status] + `: ${j.title}`;
   },
   'job.delete'(s, who, a, now) { return `deleted the job: ${bin(s, 'job', s.jobs, a.id, who, now).title}`; },

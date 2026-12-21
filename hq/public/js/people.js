@@ -26,3 +26,13 @@ export const PHASES = [
   { id: 'grow', title: 'Grow', when: 'Later in 2027', after: true },
   { id: 'beyond', title: 'Beyond the JA programme', when: 'After the school year', after: true },
 ];
+
+// A job can belong to a whole group: anyone in it can take it.
+export const GROUPS = [
+  { name: 'CEO', members: ['Mikey'] },
+  { name: 'Production', members: ['Angelo', 'Nicholas', 'Ben'] },
+  { name: 'Sales', members: ['Maximilian', 'Niv'] },
+  { name: 'Finance', members: ['Avner', 'Karam'] },
+];
+export const groupOf = (name) => GROUPS.find((g) => g.members.includes(name))?.name;
+export const isGroup = (name) => GROUPS.some((g) => g.name === name);
