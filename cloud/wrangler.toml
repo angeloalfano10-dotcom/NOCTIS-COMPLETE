@@ -8,7 +8,7 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 
 [vars]
-DEFAULT_TZ = "Europe/Chisinau"
+DEFAULT_TZ = "America/New_York"
 PUBLIC_URL = "https://noctis-bridge.noctis-bridge.workers.dev"
 
 [[durable_objects.bindings]]

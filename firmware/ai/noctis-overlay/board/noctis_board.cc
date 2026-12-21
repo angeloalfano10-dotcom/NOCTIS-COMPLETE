@@ -1406,9 +1406,23 @@ static void feeds_task(void*) {
         }
         std::string body;
         if (!city[0] || round % 36 == 0) {                 // where we are: at start, then every 3 hours
-            if (feed_get("http://ip-api.com/json/?fields=status,city,lat,lon", body) == 200) {
+            if (feed_get("http://ip-api.com/json/?fields=status,city,lat,lon,offset,timezone", body) == 200) {
                 cJSON* j = cJSON_Parse(body.c_str());
                 const char* c = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "city")) : nullptr;
+                cJSON* off_item = j ? cJSON_GetObjectItem(j, "offset") : nullptr;
+                const char* tz_name = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "timezone")) : nullptr;
+                if (cJSON_IsNumber(off_item)) {
+                    int off = static_cast<int>(off_item->valuedouble);
+                    if (off >= -43200 && off <= 50400) {
+                        int a = off < 0 ? -off : off;
+                        char tz_buf[24];
+                        // ip-api returns east-positive seconds; POSIX TZ uses west-positive offset.
+                        snprintf(tz_buf, sizeof tz_buf, "LOC%c%d:%02d", off >= 0 ? '-' : '+', a / 3600, (a % 3600) / 60);
+                        setenv("TZ", tz_buf, 1);
+                        tzset();
+                        ESP_LOGI(TAG, "location tz: %s (%s)", tz_name ? tz_name : "unknown", tz_buf);
+                    }
+                }
                 if (c) {
                     snprintf(city, sizeof city, "%s", c);
                     lat = static_cast<float>(cJSON_GetNumberValue(cJSON_GetObjectItem(j, "lat")));
