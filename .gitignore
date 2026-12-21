@@ -7,3 +7,15 @@ node_modules/
 private-sync/
 firmware/server/private-sync/
 server/private-sync/
+
+# Internal-only financial & launch docs (keep local, do not publish in public repo)
+business/unit-economics.html
+business/NOCTIS-sales-and-money-playbook.md
+business/BATCH1-LAUNCH-KIT.md
+business/NOCTIS-marketing-plan.md
+business/first-5-videos-shotlist.md
+business/social-content-bank.html
+
+# Stray firmware / build artifacts
+*.bin
+*.lf

@@ -116,8 +116,8 @@ int noctis_alarm_save(int slot, const noctis_alarm_t *a)
     noctis_alarm_t *draft = &next.rows[slot];
     draft->used = 1;
     draft->label[sizeof draft->label - 1] = 0;
-    int s = draft->sunrise_min;
-    draft->sunrise_min = s <= 0 ? 0 : s <= 5 ? 5 : s <= 10 ? 10 : 20;
+    /* No sunrise light hardware on shipping NOCTIS; keep sunrise_min at 0. */
+    draft->sunrise_min = 0;
     if (!alarm_replace(&next)) return NOCTIS_ALARM_UNCONFIRMED;
     clear_skip(slot);
     early[slot] = 0;
@@ -175,7 +175,10 @@ time_t noctis_alarm_skipped(time_t now, int *slot)
     load();
     if (now < 1735689600 || skip.when <= now) return 0;
     const noctis_alarm_t *a = noctis_alarm_at(skip.slot);
-    if (!a || !a->enabled || !a->days || ring_on(a, skip.when, 0) != skip.when) return 0;
+    if (!a || !a->enabled || !a->days) return 0;
+    /* Compare calendar date/time in localtime instead of re-calling mktime(tm_isdst=-1) which can un-skip fall-back hour. */
+    struct tm st = *localtime(&skip.when);
+    if (st.tm_hour != a->hour || st.tm_min != a->minute || !on_day(a, &st)) return 0;
     if (slot) *slot = skip.slot;
     return skip.when;
 }
@@ -196,7 +199,13 @@ bool noctis_alarm_skip(time_t now, int slot, time_t occurrence)
         !alarms[slot].days) return false;
     skip.slot = slot;
     skip.when = when;
-    hal_settings_save("skip_v1", &skip, sizeof skip);
+    if (!hal_settings_save("skip_v1", &skip, sizeof skip)) return false;
+    struct { int64_t when; int32_t slot, reserved; } check;
+    if (!hal_settings_load("skip_v1", &check, sizeof check) ||
+        check.slot != skip.slot || check.when != skip.when) {
+        skip.when = 0;
+        return false;
+    }
     return true;
 }
 
@@ -257,9 +266,10 @@ static int due(time_t now, int *seconds_to_ring, bool reserve)
     for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
         const noctis_alarm_t *a = &alarms[i];
         if (!a->used || !a->enabled) continue;
-        for (int k = 0; k <= 1; k++) {  /* midnight may fall inside a sunrise */
+        for (int k = -1; k <= 1; k++) {  /* midnight may fall inside the 60 s grace window */
             time_t t = ring_on(a, now, k);
-            if (!t || (skip.slot == i && skip.when == t) || fired[i] == t || (early[i] != t && now < t - a->sunrise_min * 60) || now >= t + 60) continue;
+            /* No sunrise light hardware on shipping NOCTIS: do not trigger phantom sunrise_min * 60 pre-ring window. */
+            if (!t || (skip.slot == i && skip.when == t) || fired[i] == t || (early[i] != t && now < t) || now >= t + 60) continue;
             if (early[i] == t || slot < 0 || (early[slot] != earliest && t < earliest)) { earliest = t; slot = i; }
         }
     }
@@ -297,7 +307,7 @@ int noctis_alarm_find(const noctis_alarm_t *a)
 void noctis_alarm_tidy(time_t now)
 {
     load();
-    if (now < 1700000000) return;                     /* the clock isn't set */
+    if (now < 1735689600) return;                     /* the clock isn't set */
     bool changed = false;
     for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
         noctis_alarm_t *a = &alarms[i];

@@ -7,9 +7,9 @@ export function calendarTools() {
   return [
     { name: "calendar.list_events",
       description: "List the owner's Google Calendar events between two dates (inclusive), in their local time. " +
-        "Each event has an id, used to update or delete it. To find one event by name, pass query " +
+        "Each event has an id, used to update or delete it (never read ids aloud). To find one event by name, pass query " +
         "and no dates: it searches the next 60 days. The reply's 'now' is the owner's current date " +
-        "and time.",
+        "and time. Speak naturally in one or two short sentences.",
       inputSchema: obj({ date_from: { type: "string", description: "YYYY-MM-DD, default today" },
         date_to: { type: "string", description: "YYYY-MM-DD, default date_from" },
         query: { type: "string", description: "only events matching these words" } }, []) },
@@ -114,9 +114,9 @@ export const title = (s) => String(s).toLowerCase().replace(/\b\w/g, (c) => c.to
 export function cleanSettings(a) {
   const out = {};
   if (typeof a.nickname === "string") out.nickname = a.nickname.trim().slice(0, 40);
-  if (a.personality in STYLE_GUIDE) out.personality = a.personality;
-  if (String(a.voice || "").toLowerCase() in VOICES) out.voice = title(a.voice);
-  if (a.length in LENGTH_GUIDE) out.length = a.length;
+  if (typeof a.personality === "string" && Object.hasOwn(STYLE_GUIDE, a.personality)) out.personality = a.personality;
+  if (typeof a.voice === "string" && Object.hasOwn(VOICES, a.voice.toLowerCase())) out.voice = title(a.voice);
+  if (typeof a.length === "string" && Object.hasOwn(LENGTH_GUIDE, a.length)) out.length = a.length;
   if (typeof a.about === "string") out.about = a.about.trim().slice(0, 500);
   return out;
 }

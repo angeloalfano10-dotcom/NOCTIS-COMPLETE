@@ -45,9 +45,57 @@ private val Context.dataStore by preferencesDataStore(name = "noctis")
 private val STATE = stringPreferencesKey("state")
 
 class DataStoreLocalStore(private val context: Context) : LocalStore {
-    override suspend fun load(): LocalData = LocalData.from(context.dataStore.data.first()[STATE])
-    override suspend fun save(data: LocalData) { context.dataStore.edit { it[STATE] = data.json() } }
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+            generateKey()
+        }
+    }
+
+    private fun encrypt(plain: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val sealed = c.iv + c.doFinal(plain.toByteArray())
+        return ENC_PREFIX + Base64.encodeToString(sealed, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(stored: String): String? {
+        if (!stored.startsWith(ENC_PREFIX)) return stored // seamless migration from legacy plaintext JSON
+        return try {
+            val raw = Base64.decode(stored.removePrefix(ENC_PREFIX), Base64.NO_WRAP)
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
+            String(c.doFinal(raw, 12, raw.size - 12))
+        } catch (e: Exception) {
+            android.util.Log.w("NoctisStore", "Could not decrypt local state", e)
+            null
+        }
+    }
+
+    override suspend fun load(): LocalData {
+        val raw = context.dataStore.data.first()[STATE] ?: return LocalData()
+        val wasLegacyPlaintext = !raw.startsWith(ENC_PREFIX)
+        val json = decrypt(raw) ?: return LocalData()
+        val data = LocalData.from(json)
+        if (wasLegacyPlaintext) {
+            runCatching { save(data) }
+                .onFailure { android.util.Log.w("NoctisStore", "Could not migrate local state to encrypted storage", it) }
+        }
+        return data
+    }
+
+    override suspend fun save(data: LocalData) {
+        val sealed = encrypt(data.json())
+        context.dataStore.edit { it[STATE] = sealed }
+    }
+
     override suspend fun clear() { context.dataStore.edit { it.clear() } }
+
+    private companion object {
+        const val ALIAS = "noctis-local-state"
+        const val ENC_PREFIX = "enc1:"
+    }
 }
 
 /** The link is encrypted with an AES key that lives in the Android Keystore and never leaves it. */
@@ -70,6 +118,7 @@ class KeystoreSecretStore(context: Context) : SecretStore {
         Link.from(JSONObject(String(c.doFinal(raw, 12, raw.size - 12))))
     } catch (e: Exception) {
         android.util.Log.w("NoctisStore", "Could not decrypt stored link; clearing corrupt entry", e)
+        clearLink()
         null
     }
 
@@ -89,13 +138,21 @@ class FileNightStore(private val dir: File) : NightStore {
     private val nights get() = File(dir, "nights.json")
     private val current get() = File(dir, "current-night.json")
 
-    override fun loadNights(): List<SleepNight> = try {
+    override fun loadNights(): List<SleepNight> = if (!nights.exists()) emptyList() else try {
         JSONArray(nights.readText()).objects().mapNotNull { SleepNight.from(it) }
-    } catch (e: Exception) { emptyList() }
+    } catch (e: Exception) {
+        android.util.Log.w("NoctisStore", "Could not read nights.json", e)
+        emptyList()
+    }
 
     override fun saveNights(nights: List<SleepNight>) = write(this.nights, nights.toJson { it.json() }.toString())
 
-    override fun loadCurrent(): SleepNight? = try { SleepNight.from(JSONObject(current.readText())) } catch (e: Exception) { null }
+    override fun loadCurrent(): SleepNight? = if (!current.exists()) null else try {
+        SleepNight.from(JSONObject(current.readText()))
+    } catch (e: Exception) {
+        android.util.Log.w("NoctisStore", "Could not read current-night.json", e)
+        null
+    }
 
     override fun saveCurrent(night: SleepNight?) { if (night == null) current.delete() else write(current, night.json().toString()) }
 
@@ -106,7 +163,12 @@ class FileNightStore(private val dir: File) : NightStore {
         dir.mkdirs()
         val tmp = File(dir, file.name + ".tmp")
         tmp.writeText(text)
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            if (!tmp.renameTo(file)) {
+                android.util.Log.e("NoctisStore", "Could not replace ${file.name}")
+            }
+        }
     }
 }
 

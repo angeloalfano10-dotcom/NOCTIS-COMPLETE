@@ -7,8 +7,8 @@ and the place for tomorrow's forecast. At bedtime the linked bedside device esti
 Three tabs: **Tonight** (the evening, Start sleep, tomorrow morning), **Sleep** (last night, the week, every night before)
 and **NOCTIS** (the device, its alarms, how it talks, calendar, email and weather).
 
-Native SwiftUI, iPhone, iOS 17 and up. Bundle id `tech.offhours.noctis`. Built on Apple's own design rules (type, colour,
-icons and navigation from the system, Light and Dark, Dynamic Type, VoiceOver labels, Reduce Motion): see [docs/DESIGN.md](docs/DESIGN.md).
+Native SwiftUI, iPhone, iOS 17 and up. Bundle id `tech.offhours.noctis`. Version `3.0.0`. Built on Apple's own design rules (type, colour,
+icons and navigation from the system, Dark appearance via `UIUserInterfaceStyle: Dark`, Dynamic Type, VoiceOver labels, Reduce Motion): see [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What you do next
 
@@ -93,10 +93,8 @@ and a D-U-N-S number. If you are under age, a parent can enrol, or the school's 
 
 ### Sign in with Apple
 
-After joining the programme: in https://developer.apple.com > **Certificates, Identifiers & Profiles > Identifiers**, open
-`tech.offhours.noctis` (create it if it isn't there, type **App IDs**), tick **Sign in with Apple**, save. In Firebase >
-Authentication > Sign-in method, enable **Apple**. In this repository, open `Config/Features.xcconfig`, click the pencil, change
-`SIGN_IN_WITH_APPLE = NO` to `YES`, commit. Until then the Apple button never shows and nothing needs a paid account.
+`Config/Features.xcconfig` currently sets `SIGN_IN_WITH_APPLE = YES` (using `Config/NOCTIS-AppleSignIn.entitlements`).
+Make sure the App ID `tech.offhours.noctis` has **Sign in with Apple** enabled in Apple Developer and **Apple** is enabled in Firebase > Authentication > Sign-in method before TestFlight or App Store submission. (Release IPA CI must preserve `SIGN_IN_WITH_APPLE=YES` so Guideline 4.8 is satisfied.)
 
 ### TestFlight from Windows (after joining)
 
@@ -182,10 +180,11 @@ for ntfy.sh.
   vanish and NOCTIS seems to go silent. The app counts and refuses to send more than fits (`WireBudget`). The bridge should write
   real characters and trim.
 - **Offline wording** never says "bridge". It says NOCTIS isn't answering and what to check.
-- **Widgets and Live Activities are not built.** They need the paid programme.
+- **Widgets and Control Center:** implemented in `App/Widgets/NoctisWidgets.swift` (Tonight, Weather, Last Night, and Start Sleep control) using the shared App Group `group.tech.offhours.noctis`. Live Activities are not yet built.
+- **HealthKit (optional, read-only):** `HealthSleepReader` reads `HKCategoryType(.sleepAnalysis)` only. Because Apple intentionally hides read-permission denial from apps, the UI distinguishes not-asked, requested-with-no-data (`.requestedNoData`), and confirmed data present (`.allowed`).
 - **Apple Calendar** is read on the iPhone with EventKit (read only, asked when the owner taps Connect). The app shows it with Google's events and sends the next two days to the bridge (`agenda`), which adds them to NOCTIS's "Up next" and lets the assistant read them. NOCTIS can't change Apple Calendar events.
 - **The icon is the two eyes.** The crescent stays in the wordmark.
-- **Sign in with Apple** is built and off (`Config/Features.xcconfig`).
+- **Sign in with Apple** is enabled in `Config/Features.xcconfig` (`SIGN_IN_WITH_APPLE = YES`).
 - **iPhone only.**
 
 ## What was and wasn't tested
@@ -221,4 +220,19 @@ Said plainly, because it matters more than anything above.
   were written but never seen), screen sizes other than the iPhone 17 Pro's, the app with VoiceOver on, Increase Contrast
   (the colours are measured by number, never seen), and the other screens in Dark (People, Place, the agreement, the first
   setup screens). It is built for them (labels, scaling fonts, wrapping layouts, measured colours) but not tested.
-- **Never run on a real iPhone**, and never against a real NOCTIS.
+- **Never run on a real iPhone**, and never against a real NOCTIS. See [docs/DEVICE_QA_CHECKLIST.md](docs/DEVICE_QA_CHECKLIST.md) for the pre-launch hardware verification checklist.
+
+## Weather endpoint config (optional)
+
+Weather defaults to free Open-Meteo endpoints with no API key needed. You can optionally override endpoints and add a key via xcconfig/environment/Info.plist (`NOCTIS_WEATHER_FORECAST_URL`, `NOCTIS_WEATHER_GEOCODING_URL`, `NOCTIS_WEATHER_API_KEY` in `Config/App.xcconfig` / `Config/Signing.xcconfig`).
+
+- iOS: `Packages/NoctisCore/Sources/NoctisCore/Weather.swift:63` (`geocoding-api.open-meteo.com/v1/search`)
+- iOS: `Packages/NoctisCore/Sources/NoctisCore/Weather.swift:93` (`api.open-meteo.com/v1/forecast`)
+- iOS: `Packages/NoctisCore/Sources/NoctisCore/Weather.swift:103` (`api.open-meteo.com/v1/forecast`)
+- Android: `../android/app/src/main/java/tech/offhours/noctis/data/Weather.kt:29` (`geocoding-api.open-meteo.com/v1/search`)
+- Android: `../android/app/src/main/java/tech/offhours/noctis/data/Weather.kt:48` (`api.open-meteo.com/v1/forecast`)
+
+User-facing attribution strings to update if switching providers:
+- iOS: `App/NOCTIS/Screens/ConnectionsTab.swift:136`, `App/NOCTIS/Screens/ProfileSheet.swift:382`
+- Android: `../android/app/src/main/java/tech/offhours/noctis/ui/Connections.kt:184`, `../android/app/src/main/java/tech/offhours/noctis/ui/Sheets.kt:465`
+- Notice: `docs/PRIVACY_POLICY.md` (rows 79, 116) and `website/public/privacy.html`

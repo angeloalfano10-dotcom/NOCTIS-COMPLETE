@@ -42,7 +42,7 @@ jobs:
         working-directory: apps/ios
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
       - name: Build NoctisCore for the simulator
         working-directory: apps/ios/Packages/NoctisCore
         run: |
@@ -92,7 +92,7 @@ jobs:
     env:
       DERIVED: ${{ github.workspace }}/build/DerivedData
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
       - name: Install XcodeGen
         timeout-minutes: 12
@@ -257,7 +257,10 @@ jobs:
 
       - name: Publish the screenshots to the ci-screenshots branch
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           cd shots
           [ -n "$(ls -A .)" ] || { echo "nothing to publish"; exit 0; }
           git init -q
@@ -265,8 +268,9 @@ jobs:
           git add -A
           git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" \
             commit -q -m "Screenshots from run ${{ github.run_id }} on ${{ github.sha }}"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push -f origin ci-screenshots
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f origin ci-screenshots
 
       - name: Show where it went wrong
         if: failure()

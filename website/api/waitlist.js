@@ -1,9 +1,118 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 
 // POST /api/waitlist stores one entry per email. Existing finish preferences stay compatible.
 const FINISHES = new Set(['sand', 'clay', 'stone', 'charcoal', 'moss', 'bone', 'undecided',
   'oak', 'walnut', 'maple', 'cherry', 'blackoak', 'bamboo']);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+
+export function isValidEmail(address) {
+  if (typeof address !== 'string' || address.length === 0 || address.length > 254) return false;
+  if (!EMAIL_RE.test(address)) return false;
+  const [local, domain] = address.split('@');
+  if (!local || local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  if (!domain || domain.includes('..')) return false;
+  return true;
+}
+
+export function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+export function readAdminKey(req) {
+  const headers = req?.headers || {};
+  const auth = headers.authorization || headers.Authorization;
+  if (typeof auth === 'string' && /^Bearer\s+/i.test(auth)) {
+    return auth.replace(/^Bearer\s+/i, '').trim();
+  }
+  const xKey = headers['x-admin-key'] || headers['X-Admin-Key'];
+  if (typeof xKey === 'string') return xKey.trim();
+  return '';
+}
+
+export function clientIp(req) {
+  const headers = req?.headers || {};
+  const fwd = headers['x-forwarded-for'] || headers['X-Forwarded-For'];
+  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+  const real = headers['x-real-ip'] || headers['X-Real-Ip'];
+  if (typeof real === 'string' && real.trim()) return real.trim();
+  return req?.socket?.remoteAddress || 'unknown';
+}
+
+const RATE_LIMIT_MAX = 10;
+const RATE_LIMIT_WINDOW_S = 60;
+const RATE_LIMIT_LUA = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return n
+`;
+
+export function turnstileSiteKey() {
+  return process.env.TURNSTILE_SITE_KEY || '';
+}
+
+export function isTurnstileEnabled() {
+  return Boolean(process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY);
+}
+
+export async function checkRateLimit(execute, scope, req, { max = RATE_LIMIT_MAX, windowSec = RATE_LIMIT_WINDOW_S } = {}) {
+  const ipHash = createHash('sha256').update(clientIp(req)).digest('hex').slice(0, 24);
+  const key = `rl:${scope}:${ipHash}`;
+  const count = await execute(['EVAL', RATE_LIMIT_LUA, '1', key, String(windowSec)]);
+  if (typeof count === 'number' && count > max) {
+    return { allowed: false, retryAfter: windowSec };
+  }
+  return { allowed: true };
+}
+
+export async function verifyTurnstile(token, req, { secret = process.env.TURNSTILE_SECRET_KEY, fetchImpl = globalThis.fetch } = {}) {
+  if (!secret) return { ok: true, skipped: true };
+  if (typeof token !== 'string' || !token.trim()) return { ok: false, error: 'captcha' };
+  const body = new URLSearchParams({ secret, response: token.trim() });
+  const ip = clientIp(req);
+  if (ip && ip !== 'unknown') body.set('remoteip', ip);
+  try {
+    const resp = await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) return { ok: false, error: 'captcha' };
+    const data = await resp.json();
+    return { ok: data?.success === true, error: data?.success === true ? undefined : 'captcha' };
+  } catch {
+    return { ok: false, error: 'captcha' };
+  }
+}
+
+export async function hscanAll(execute, hashKey, { count = 200, maxPages = 50 } = {}) {
+  let cursor = '0';
+  const entries = new Map();
+  for (let page = 0; page < maxPages; page++) {
+    const res = await execute(['HSCAN', hashKey, cursor, 'COUNT', String(count)]);
+    if (!Array.isArray(res) || res.length < 2 || !Array.isArray(res[1])) {
+      throw new Error('Invalid HSCAN response');
+    }
+    cursor = String(res[0]);
+    for (let i = 0; i + 1 < res[1].length; i += 2) {
+      entries.set(String(res[1][i]), res[1][i + 1]);
+    }
+    if (cursor === '0') break;
+  }
+  const truncated = cursor !== '0';
+  if (truncated) {
+    console.warn('hscanAll truncated before reaching cursor 0:', { hashKey, cursor, maxPages, count, seen: entries.size });
+  }
+  const flat = [];
+  for (const [k, v] of entries.entries()) flat.push(k, v);
+  if (truncated) flat.truncated = true;
+  return flat;
+}
 
 export async function redis(command) {
   const url = process.env.KV_REST_API_URL, token = process.env.KV_REST_API_TOKEN;
@@ -18,6 +127,36 @@ export async function redis(command) {
   if (data.error || !Object.hasOwn(data, 'result')) throw new Error('Waitlist storage rejected the request');
   return data.result;
 }
+
+const WAITLIST_UPSERT_LUA = `
+local added = redis.call('HSETNX', KEYS[1], ARGV[1], ARGV[2])
+if added == 1 then
+  return {1, ARGV[2]}
+end
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw then
+  return {0, ARGV[2]}
+end
+local ok, existing = pcall(cjson.decode, raw)
+if not ok or type(existing) ~= 'table' or existing[1] ~= nil then
+  return {0, ''}
+end
+local changed = false
+if ARGV[3] ~= '' then
+  existing['name'] = ARGV[3]
+  changed = true
+end
+if ARGV[4] ~= 'undecided' then
+  existing['finish'] = ARGV[4]
+  changed = true
+end
+existing['email'] = ARGV[1]
+local encoded = cjson.encode(existing)
+if changed then
+  redis.call('HSET', KEYS[1], ARGV[1], encoded)
+end
+return {0, encoded}
+`;
 
 // The "you're on the list" email goes out through Resend's HTTP API. It stays off until RESEND_API_KEY and
 // WAITLIST_FROM (for example "NOCTIS <hello@offhours.tech>") are set. The text is fixed: nothing the visitor
@@ -128,28 +267,41 @@ async function confirmSignup(entry, execute, welcome, now) {
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const csvCell = value => {
+export const csvCell = value => {
   const text = String(value ?? '');
-  // Quoting alone does not prevent spreadsheet applications from running formulas.
-  const safe = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
+  // Quoting alone does not prevent spreadsheet applications from running formulas or DDE pipes.
+  const safe = /^[\s]*[=+\-@|]/.test(text) ? "'" + text : text;
   return '"' + safe.replace(/"/g, '""') + '"';
 };
 
 // Dependency injection lets preview and tests use the actual validation without touching production data.
-export function createWaitlistHandler({ execute = redis, adminKey = () => process.env.ADMIN_KEY, welcome = resend, now = Date.now } = {}) {
+export function createWaitlistHandler({
+  execute = redis,
+  adminKey = () => process.env.ADMIN_KEY,
+  welcome = resend,
+  now = Date.now,
+  turnstile = verifyTurnstile,
+  rateLimit = checkRateLimit,
+} = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method === 'GET') {
+      if (req.query?.public === 'config') {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.status(200).json({ turnstileSiteKey: turnstileSiteKey() || null });
+      }
+      res.setHeader('Referrer-Policy', 'no-referrer');
       const key = adminKey();
-      if (!key || req.query?.key !== key) return res.status(404).end();
+      const provided = readAdminKey(req);
+      if (!key || !safeEqual(provided, key)) return res.status(404).end();
       try {
-        const stored = await execute(['HGETALL', 'waitlist']);
-        if (!Array.isArray(stored)) throw new Error('Invalid waitlist response');
+        const stored = await hscanAll(execute, 'waitlist');
+        if (stored.truncated) res.setHeader('X-Export-Truncated', 'true');
         const rows = [];
         for (let i = 1; i < stored.length; i += 2) {
           try {
             const row = JSON.parse(stored[i]);
-            if (row && typeof row === 'object' && typeof row.email === 'string') rows.push(row);
+            if (row && typeof row === 'object' && !Array.isArray(row) && typeof row.email === 'string') rows.push(row);
           } catch { /* An invalid legacy row must not break the whole export. */ }
         }
         rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -162,8 +314,7 @@ export function createWaitlistHandler({ execute = redis, adminKey = () => proces
           return res.send(csv);
         }
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('Referrer-Policy', 'no-referrer');
-        return res.send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>NOCTIS waitlist</title><style>body{font:15px system-ui;background:#0e0c0b;color:#f1ebe2;padding:24px}table{border-collapse:collapse;width:100%}td,th{padding:10px;border-bottom:1px solid #2a2420;text-align:left}th{color:#a99}a{color:#e2bb8c}</style><h1>NOCTIS waitlist: ${rows.length}</h1><p><a href="?key=${encodeURIComponent(key)}&format=csv">Download CSV</a></p><table><tr><th>Signed up</th><th>Name</th><th>Email</th><th>Finish</th><th>Interests</th></tr>${rows.map(row => `<tr><td>${escapeHtml(String(row.at || '').slice(0, 16).replace('T', ' '))}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.email)}</td><td>${escapeHtml(row.finish)}</td><td>${escapeHtml(interestsOf(row).join(', '))}</td></tr>`).join('')}</table>`);
+        return res.send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>NOCTIS waitlist</title><style>body{font:15px system-ui;background:#0e0c0b;color:#f1ebe2;padding:24px}table{border-collapse:collapse;width:100%}td,th{padding:10px;border-bottom:1px solid #2a2420;text-align:left}th{color:#a99}code{background:#1b171d;padding:2px 6px;border-radius:4px}</style><h1>NOCTIS waitlist: ${rows.length}</h1><p>CSV export requires header auth: <code>curl -H "Authorization: Bearer $ADMIN_KEY" "https://www.offhours.tech/api/waitlist?format=csv"</code></p><table><tr><th>Signed up</th><th>Name</th><th>Email</th><th>Finish</th><th>Interests</th></tr>${rows.map(row => `<tr><td>${escapeHtml(String(row.at || '').slice(0, 16).replace('T', ' '))}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.email)}</td><td>${escapeHtml(row.finish)}</td><td>${escapeHtml(interestsOf(row).join(', '))}</td></tr>`).join('')}</table>`);
       } catch {
         return res.status(503).json({ error: 'store' });
       }
@@ -172,16 +323,38 @@ export function createWaitlistHandler({ execute = redis, adminKey = () => proces
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ error: 'method' });
     }
+    if (rateLimit) {
+      try {
+        const rl = await rateLimit(execute, 'waitlist', req);
+        if (!rl.allowed) {
+          res.setHeader('Retry-After', String(rl.retryAfter || 60));
+          return res.status(429).json({ error: 'rate_limit' });
+        }
+      } catch {
+        return res.status(503).json({ error: 'store' });
+      }
+    }
     let body = req.body;
     if (typeof body === 'string') {
       if (Buffer.byteLength(body, 'utf8') > 8192) return res.status(413).json({ error: 'body' });
       try { body = JSON.parse(body); } catch { return res.status(400).json({ error: 'body' }); }
+    } else if (body !== undefined && body !== null) {
+      let encoded = '';
+      try { encoded = JSON.stringify(body); } catch { return res.status(400).json({ error: 'body' }); }
+      if (Buffer.byteLength(encoded, 'utf8') > 8192) return res.status(413).json({ error: 'body' });
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'body' });
     if (body.company) return res.status(200).json({ ok: true }); // honeypot: deliberately discard bot submissions
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     // Reject rather than truncate: changing an address could save the wrong person's email.
-    if (email.length > 254 || !EMAIL.test(email)) return res.status(400).json({ error: 'email' });
+    if (!isValidEmail(email)) return res.status(400).json({ error: 'email' });
+
+    if (turnstile && (turnstile !== verifyTurnstile || isTurnstileEnabled())) {
+      const token = body['cf-turnstile-response'] ?? body.turnstileToken;
+      const check = await turnstile(token, req);
+      if (!check.ok) return res.status(400).json({ error: 'captcha' });
+    }
+
     const entry = {
       name: typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '',
       email,
@@ -193,21 +366,18 @@ export function createWaitlistHandler({ execute = redis, adminKey = () => proces
     let added;
     let confirmationEntry = entry;
     try {
-      added = await execute(['HSETNX', 'waitlist', email, JSON.stringify(entry)]);
-      if (added !== 0 && added !== 1) throw new Error('Waitlist storage did not confirm the signup');
-      if (added === 0) {
-        // Returning addresses keep their place and date. Blank fields never erase saved details.
-        const changes = {};
-        if (entry.name) changes.name = entry.name;
-        if (entry.finish !== 'undecided') changes.finish = entry.finish;
-        let existing = null;
-        try { existing = JSON.parse(await execute(['HGET', 'waitlist', email])); } catch { /* unreadable legacy row: leave it alone */ }
-        if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-          confirmationEntry = { ...existing, ...changes, email };
-          if (Object.keys(changes).length) {
-            await execute(['HSET', 'waitlist', email, JSON.stringify({ ...existing, ...changes })]);
+      const result = await execute(['EVAL', WAITLIST_UPSERT_LUA, '1', 'waitlist', email, JSON.stringify(entry), entry.name, entry.finish]);
+      if (!Array.isArray(result) || (result[0] !== 0 && result[0] !== 1)) {
+        throw new Error('Waitlist storage did not confirm the signup');
+      }
+      added = result[0];
+      if (added === 0 && typeof result[1] === 'string' && result[1]) {
+        try {
+          const parsed = JSON.parse(result[1]);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            confirmationEntry = { ...parsed, email };
           }
-        }
+        } catch { /* unreadable legacy row: leave confirmationEntry as default */ }
       }
     } catch {
       return res.status(503).json({ error: 'store' });

@@ -1,9 +1,9 @@
 // The home page. Four things move, and only these: the hero (the film fades up and closes into a window
 // as you scroll), the wake-up bars (they grow with the scroll, then NOCTIS speaks), the feature switcher
-// (films cross-fade, glass cards arrive) and the price (the sunrise and the 80 rise). Everything else is
+// (films cross-fade, glass cards arrive) and the price (the amber glow and the 80 rise). Everything else is
 // simply on the page. All motion is on transform and opacity, from where it is, so it reverses cleanly.
-import { initNav } from './nav.js';
-import { initFx } from './fx.js?v=2';
+import { initNav } from './nav.js?v=2';
+import { initFx } from './fx.js?v=3';
 
 const root = document.documentElement;
 root.classList.remove('no-js'); root.classList.add('js');
@@ -74,14 +74,21 @@ $$('a[href^="#"]').forEach(a => a.addEventListener('click', e => {
   // hold still while the pointer rests on the stage, or while it is off screen
   stage.addEventListener('pointerenter', () => ft.classList.add('hold'));
   stage.addEventListener('pointerleave', () => ft.classList.remove('hold'));
-  new IntersectionObserver(([e]) => { seen = e.isIntersecting; ft.classList.toggle('hold', !seen); playCur(); }, { threshold: .3 }).observe(stage);
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([e]) => { seen = e.isIntersecting; ft.classList.toggle('hold', !seen); playCur(); }, { threshold: .3 }).observe(stage);
+  } else {
+    seen = true;
+    playCur();
+  }
 }
 
 // ---------- the hero film pauses when it is out of sight
 {
   const v = $('#heroVideo');
-  new IntersectionObserver(([e]) => { if (e.isIntersecting) { if (!reduce) v.play().catch(() => {}); } else v.pause(); }).observe(v);
-  if (reduce) v.pause();
+  if (v && 'IntersectionObserver' in window) {
+    new IntersectionObserver(([e]) => { if (e.isIntersecting) { if (!reduce) v.play().catch(() => {}); } else v.pause(); }).observe(v);
+  }
+  if (v && reduce) v.pause();
 }
 
 // ---------- the scroll loop
@@ -103,7 +110,7 @@ function frame() {
   if (reduce) return;
   // the wake-up bars grow from left to right as the card comes up the screen
   { const r = alarm.getBoundingClientRect(); set(alarm, '--ap', clamp((vh * .95 - r.top) / (vh * .75))); }
-  // the sunrise comes up, the 80 rises and grows, and NOCTIS lifts into place
+  // the glow comes up, the 80 rises and grows, and NOCTIS lifts into place
   { const r = close.getBoundingClientRect(); set(close, '--rp', easeOut(clamp(1 - (r.top - vh * .1) / vh))); }
 }
 if (!reduce) { set(alarm, '--ap', 0); set(close, '--rp', 0); }

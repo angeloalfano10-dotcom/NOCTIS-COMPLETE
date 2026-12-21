@@ -1,4 +1,4 @@
-import { randomHex, sha256hex } from "./crypto.js";
+import { randomHex, safeEqual, sha256hex, streamReadLimited } from "./crypto.js";
 import { nowText } from "./time.js";
 
 // The control center API: one signed-in page for the bridge, the phones, the bedside NOCTIS and its updates.
@@ -9,21 +9,41 @@ const PHASES = ["Awake", "Listening", "Thinking", "Speaking", "Alarm ringing", "
 const KEYS = new Set(["volume", "brightness", "display", "style", "briefing", "hop"]);
 const reply = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const digest = (text) => sha256hex(String(text));
 
 async function signedIn(bridge, request, url) {
-  const token = String(bridge.env.RELEASE_TOKEN || "").trim();
+  const token = String(bridge.env.CONSOLE_TOKEN || bridge.env.RELEASE_TOKEN || "").trim();
   const secure = url.protocol === "https:" || ["localhost", "127.0.0.1"].includes(url.hostname);
   if (!token || !secure) return false;
   const given = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
-  return (await digest(given)) === (await digest(token));
+  return safeEqual(given, token);
 }
 
-// Too many wrong tokens in a row lock the page for a minute.
-function throttled(bridge) {
+function clientIp(request) {
+  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+}
+
+// Too many wrong tokens in a row lock the IP for a minute (persisted in DO storage when available).
+async function throttled(bridge, ip) {
   const now = Date.now();
+  const key = `authfail:console:${ip}`;
+  const stored = await bridge.store?.get?.(key);
+  if (Array.isArray(stored)) return stored.filter((t) => t > now - 60000).length >= 10;
   bridge.consoleFails = (bridge.consoleFails || []).filter((t) => t > now - 60000);
   return bridge.consoleFails.length >= 10;
+}
+
+async function recordFail(bridge, ip) {
+  const now = Date.now();
+  const key = `authfail:console:${ip}`;
+  const existing = (await bridge.store?.get?.(key)) || [];
+  const next = existing.filter((t) => typeof t === "number" && t > now - 60000);
+  next.push(now);
+  await bridge.store?.put?.(key, next);
+  bridge.consoleFails = [...(bridge.consoleFails || []).filter((t) => t > now - 60000), now];
+}
+
+async function clearFail(bridge, ip) {
+  await bridge.store?.delete?.(`authfail:console:${ip}`);
 }
 
 async function snapshot(bridge, board) {
@@ -60,7 +80,7 @@ async function overview(bridge, board) {
   const phones = [];
   for (const [channel, link] of Object.entries(bridge.st.links || {}))
     phones.push({ linked: link.linked, owner: !!owner && (await sha256hex(channel)) === owner });
-  const log = (bridge.lines || []).slice(-40).filter((l) => !/email|google|voice change|owner record/i.test(l));
+  const log = (bridge.lines || []).slice(-40).filter((l) => !/email|google|voice change|owner record|calendar|subject|recipient|args|note|phone|token|secret/i.test(l));
   return { now: nowText(board.timezone), device: deviceView(bridge, board, seen), services: svc, phones,
     bridge: { assistant: !!bridge.agentUp(board.name), phoneSeen: bridge.phoneSeen || null, topics: bridge.relay?.topics?.size ?? 0 },
     log };
@@ -78,19 +98,22 @@ async function run(bridge, board, op, args) {
 }
 
 export async function consoleRoute(bridge, request, url) {
-  if (throttled(bridge)) return reply({ error: "Too many wrong tokens. Wait a minute." }, 429);
+  const ip = clientIp(request);
+  if (await throttled(bridge, ip)) return reply({ error: "Too many wrong tokens. Wait a minute." }, 429);
   if (!(await signedIn(bridge, request, url))) {
-    (bridge.consoleFails = bridge.consoleFails || []).push(Date.now());
+    await recordFail(bridge, ip);
     return reply({ error: "Sign in with the release token." }, 401);
   }
+  await clearFail(bridge, ip);
   const op = url.pathname.replace(/^\/admin\/console\//, "");
   const bed = bridge.bedside, board = bed && bridge.byName.get(bed.board);
   if (!board) return reply({ error: "No bedside NOCTIS is linked to this bridge yet." }, 409);
   if (op === "overview" && request.method === "GET") return reply(await overview(bridge, board));
   if (request.method !== "POST") return reply({}, 405);
-  if (+request.headers.get("content-length") > 8000) return reply({ error: "Request too large." }, 413);
+  let raw;
+  try { raw = await streamReadLimited(request, 8000); } catch (e) { return reply({ error: e.status === 413 ? "Request too large." : "Invalid request." }, e.status || 400); }
   let body;
-  try { body = await request.json(); } catch { return reply({ error: "Invalid request." }, 400); }
+  try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return reply({ error: "Invalid request." }, 400); }
   if (!body || typeof body !== "object") return reply({ error: "Invalid request." }, 400);
 
   if (op === "refresh") return run(bridge, board, "read", {});

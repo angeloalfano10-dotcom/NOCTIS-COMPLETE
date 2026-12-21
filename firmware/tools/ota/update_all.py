@@ -35,7 +35,15 @@ DEFAULT_SOURCE = "https://www.offhours.tech/ota"
 
 
 def ver(v: str):
-    return tuple(int(x) for x in v.split("."))
+    if not isinstance(v, str):
+        raise ValueError(f"Invalid version: {v!r}")
+    parts = v.strip().split(".")
+    if not (1 <= len(parts) <= 4) or not all(p.isdigit() for p in parts):
+        raise ValueError(f"Invalid version: {v!r}")
+    nums = tuple(int(p) for p in parts)
+    if any(n > 65535 for n in nums):
+        raise ValueError(f"Version component out of range: {v!r}")
+    return nums + (0,) * (4 - len(nums))
 
 
 # ---------------------------------------------------------------- the release

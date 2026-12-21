@@ -123,7 +123,7 @@ class Account(private val context: Context) : AccountService {
         /** Calm, specific copy for what went wrong. */
         fun explain(e: Throwable): String = when (e) {
             is FirebaseAuthUserCollisionException -> "There’s already an account with that email. Sign in instead."
-            is FirebaseAuthWeakPasswordException -> "Use a password with at least 8 characters."
+            is FirebaseAuthWeakPasswordException -> "Use a password with at least 6 characters."
             is FirebaseAuthInvalidUserException -> "We couldn’t find an account with that email."
             is FirebaseAuthInvalidCredentialsException -> "That email and password don’t match."
             is FirebaseAuthRecentLoginRequiredException -> "For safety, sign out and back in, then try again."

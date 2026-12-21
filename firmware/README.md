@@ -17,8 +17,8 @@ Back to the Waveshare factory firmware:
 
 ## Using SleepOS
 - Face: tap shows the clock for 6 s; swipe up or long-press opens the menu. Dims after 20 s (very dim at night, 22:00-07:00).
-- Menu: Alarm, Wake-up (20 s demo of the sunrise + alarm), Time, Board test, Done.
-- Alarm: sunrise light 5/10/20 min before, then a chime that gets louder for 60 s; motor buzz after 30 s; stops by itself after 10 min. Snooze = 9 min.
+- Menu: Alarm, Wake-up (20 s demo of the alarm), Time, Board test, Done.
+- Alarm: wakes with sound and vibration — a chime that gets louder for 60 s; motor buzz after 30 s; stops by itself after 10 min. Snooze = 9 min.
 - Board test: colours, touch, brightness, speaker, microphone (level, record 3 s, play back), sensors and hub (I2C scan, clock chip, battery, motion, hub temperature/humidity/light, motor), Wi-Fi scan, about.
 
 ## Display and speed (firmware/main/display.c)

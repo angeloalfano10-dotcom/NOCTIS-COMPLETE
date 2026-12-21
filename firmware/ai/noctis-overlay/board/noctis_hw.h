@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define SLEEPOS_VERSION "0.3"
+#define SLEEPOS_VERSION "1.1.0"
 
 bool board_i2c_probe(uint8_t addr);
 esp_err_t board_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len);

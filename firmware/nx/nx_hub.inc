@@ -117,10 +117,16 @@ static void aurora_step(float dt, uint32_t now) {
     if (nx_display_sliding() || (int32_t)(now - aurora_ctl_t0) < 0) return;
     aurora_ctl_wait = false;
   }
-  float k = 1.f - expf(-dt / 0.14f);
+  if (!aurora_animating()) return;
+  static uint32_t last_aurora_ms;
+  uint32_t el = now - last_aurora_ms;
+  if (last_aurora_ms && el < 80u) return;
+  float adt = (last_aurora_ms && el < 500u) ? ((float)el * 0.001f) : dt;
+  last_aurora_ms = now;
+  float k = 1.f - expf(-adt / 0.14f);
   aurora_cur_c1 = nx_mix(aurora_cur_c1, aurora_tgt_c1, k);
   aurora_cur_c2 = nx_mix(aurora_cur_c2, aurora_tgt_c2, k);
-  aurora_cur_int += (aurora_tgt_int - aurora_cur_int) * (1.f - expf(-dt / 0.17f));
+  aurora_cur_int += (aurora_tgt_int - aurora_cur_int) * (1.f - expf(-adt / 0.17f));
   if (fabsf(aurora_tgt_int - aurora_cur_int) < 0.015f) aurora_cur_int = aurora_tgt_int;
   aurora_render(aurora_cur_c1, aurora_cur_c2, aurora_cur_int);
 }

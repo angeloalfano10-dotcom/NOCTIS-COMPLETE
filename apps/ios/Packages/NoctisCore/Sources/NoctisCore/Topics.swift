@@ -13,10 +13,10 @@ public enum Topics {
     /// Bridge to app.
     public static func down(channel: String) -> String { "noctis-app-\(channel)-dn" }
 
-    /// 12 random bytes as 24 lowercase hex characters: the pairing nonce and every request id.
-    public static func nonce() -> String { Data.random(count: 12).hex }
+    /// 16 random bytes (128-bit CSPRNG) as 32 lowercase hex characters: the pairing nonce and every request id.
+    public static func nonce() -> String { Data.random(count: 16).hex }
 
-    /// A channel the bridge made: hex, and nothing that could change a topic's path.
+    /// A channel the bridge made: lowercase alphanumeric, and nothing that could change a topic's path.
     public static func isPlausibleChannel(_ s: String) -> Bool {
         (8...64).contains(s.utf8.count) && s.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 122) }
     }

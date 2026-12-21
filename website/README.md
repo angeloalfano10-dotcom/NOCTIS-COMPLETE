@@ -12,7 +12,14 @@ The website for **offhours** and its first product, **NOCTIS**. Plain HTML, CSS 
 
 ## Deploy
 
-Push to the repo connected to Vercel. `vercel.json` serves `public/` and runs `api/waitlist.js` as a serverless function. The environment needs `KV_REST_API_URL`, `KV_REST_API_TOKEN` and `ADMIN_KEY`, exactly as before. Open `/api/waitlist?key=ADMIN_KEY` to see signups, or add `&format=csv` to download them.
+> **Split-repo deployment note (external action required):** Vercel currently deploys from the standalone `Nickx777/offhours-website` repository until the Vercel project's **Root Directory** setting is switched to `website` in this monorepo. Keep both in sync (or update Vercel Root Directory to `website` and configure the environment variables below).
+
+Push to the repo connected to Vercel. `vercel.json` serves `public/` and runs `api/waitlist.js` and `api/preorder.js` as serverless functions (`maxDuration: 10`). Required environment variables: `KV_REST_API_URL`, `KV_REST_API_TOKEN`, and `ADMIN_KEY`. Optional: `RESEND_API_KEY`, `WAITLIST_FROM`, and `TURNSTILE_SECRET_KEY`. Admin endpoints require header authentication (`Authorization: Bearer <ADMIN_KEY>` or `X-Admin-Key: <ADMIN_KEY>`); query-string `?key=` is rejected:
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_KEY" "https://www.offhours.tech/api/waitlist?format=csv"
+curl -H "Authorization: Bearer $ADMIN_KEY" "https://www.offhours.tech/api/preorder?format=csv"
+```
 
 Waitlist signups receive a confirmation email through Resend when `RESEND_API_KEY` and `WAITLIST_FROM` are configured. The sender is `NOCTIS <hello@offhours.tech>`; replies reach the team's Gmail inbox through ImprovMX. Successful confirmation times are recorded separately in Redis. Repeat signups can request another email after a 60-second cooldown, and the confirmation screen offers a countdown and resend button. A delivery lock prevents concurrent duplicate sends. Unfinished attempts retain their idempotency identifier and colour, so an uncertain send can be retried safely. Email failures keep the signup saved and let the visitor retry from the form.
 

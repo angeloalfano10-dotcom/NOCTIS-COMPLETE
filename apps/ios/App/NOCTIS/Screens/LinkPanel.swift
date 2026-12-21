@@ -14,8 +14,8 @@ final class LinkFlow {
 
     func submit(_ model: AppModel) {
         guard model.pairing != .working, !model.linked else { return }
-        guard code.count == 6 else {
-            localError = "The code has six digits."
+        guard let normalized = Pairing.parseCodeOrLink(code) else {
+            localError = "Enter the six-digit code or paste a pairing link."
             Haptics.warning()
             return
         }
@@ -25,7 +25,7 @@ final class LinkFlow {
             return
         }
         localError = nil
-        model.pair(code: code)
+        model.pair(code: normalized)
     }
 }
 
@@ -68,7 +68,7 @@ struct LinkPanel: View {
                 }
                 Tile {
                     VStack(alignment: .leading, spacing: 16) {
-                        Instruction(number: 1, title: "Hold NOCTIS’s face and say “Link my phone.”", detail: "Hold, speak, then let go.")
+                        Instruction(number: 1, title: "Hold NOCTIS’s face and say “Link my phone.”", detail: "No wake word. It only listens while you hold it.")
                         Instruction(number: 2, title: "NOCTIS reads out a six-digit code.", detail: "Type it here. It works for 10 minutes.")
                     }
                 }
@@ -79,6 +79,12 @@ struct LinkPanel: View {
         }
         .sheet(isPresented: $flow.showsConsent) {
             ShareConsentSheet(mode: .ask) { flow.submit(model) }
+        }
+        .onOpenURL { url in
+            if let extracted = Pairing.parseCodeOrLink(url.absoluteString) {
+                flow.code = extracted
+                flow.submit(model)
+            }
         }
         .onChange(of: flow.showsConsent) { _, shows in
             if shows { focus.wrappedValue = false }       // the keyboard goes down before the agreement comes up

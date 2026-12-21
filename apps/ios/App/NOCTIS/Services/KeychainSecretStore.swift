@@ -40,12 +40,18 @@ final class KeychainSecretStore: SecretStoring, @unchecked Sendable {
     func saveLink(_ link: Link) throws {
         lock.lock(); defer { lock.unlock() }
         let data = try JSONEncoder().encode(link)
-        SecItemDelete(query as CFDictionary)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess { return }
+        guard updateStatus == errSecItemNotFound else { throw KeychainError.status(updateStatus) }
         var q = query
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(q as CFDictionary, nil)
-        guard status == errSecSuccess else { throw KeychainError.status(status) }
+        let addStatus = SecItemAdd(q as CFDictionary, nil)
+        guard addStatus == errSecSuccess else { throw KeychainError.status(addStatus) }
     }
 
     func clearLink() {

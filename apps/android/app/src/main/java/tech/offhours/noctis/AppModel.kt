@@ -16,6 +16,7 @@ import tech.offhours.noctis.data.*
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class Reach { Unlinked, Checking, Online, Offline }
 enum class Gate { Welcome, Setup, Main }
@@ -80,11 +81,13 @@ data class Ui(
     val signInReady: Boolean = false,
     val preview: Boolean = false,
 ) {
+    /** Signed-out users return to [Gate.Welcome] without clearing their device [link] or [LocalData.onboarded] flag,
+     *  so signing back in resumes straight to [Gate.Main] without re-pairing. */
     val gate get() = when { person == null && !local.guest -> Gate.Welcome; local.onboarded -> Gate.Main; else -> Gate.Setup }
     val linked get() = link != null
     val name get() = local.ai.nickname.trim().ifEmpty { person?.firstName ?: "" }
     val boardName get() = link?.board?.trim().orEmpty().ifEmpty { "NOCTIS" }
-    val hasPendingChanges get() = linked && (local.aiPending || local.contactsPending)
+    val hasPendingChanges get() = linked && (local.aiPending || local.contactsPending || local.pendingAlarms != null)
     val sharingAllowed get() = local.sharingAllowedAt != null
     val alarms get() = remote?.alarms
     val eyesAsleep get() = reach == Reach.Offline || reach == Reach.Unlinked
@@ -127,6 +130,7 @@ class AppModel(
     private var contactAgain: Mode? = null
     private var pendingToast: String? = null
     private val saver = Channel<LocalData>(Channel.CONFLATED)
+    private val started = AtomicBoolean(false)
 
     private enum class Mode { Flush, Full }
 
@@ -134,7 +138,7 @@ class AppModel(
 
     /** Loads what the phone keeps, then looks at NOCTIS and the weather. Safe to call more than once. */
     fun start() {
-        if (cur.loaded) return
+        if (!started.compareAndSet(false, true)) return
         scope.launch {
             val local = store.load()
             val link = secrets.loadLink()
@@ -198,22 +202,23 @@ class AppModel(
         mutate { copy(guest = false) }
     }
 
-    /** Deletes everything, in this order: NOCTIS forgets this phone, the account is deleted, then the phone is cleared. */
+    /** Deletes everything safely: deletes the account FIRST so a recent-login requirement never leaves an erased device
+     *  with an intact account, then asks NOCTIS to forget this phone, then clears the phone. */
     suspend fun deleteEverything(): DeleteOutcome {
         if (cur.deleting) return DeleteOutcome.Failed("")
         upd { copy(deleting = true) }
         try {
+            if (cur.person != null) {                              // 1. the account (verifies recent sign-in before wipe)
+                try { account.delete() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    return DeleteOutcome.Failed(Account.explain(e))
+                }
+            }
             val l = cur.link
-            if (l != null) {                                       // 1. NOCTIS forgets this phone and what it was told (best effort)
+            if (l != null) {                                       // 2. NOCTIS forgets this phone and what it was told
                 refreshJob?.cancel()
                 val bridge = bridges.bridge(l)
                 if (eraseAtNoctis(bridge) != Erased.Wiped) runCatching { bridge.unlink() }
                 clearLink()
-            }
-            if (cur.person != null) {                              // 2. the account
-                try { account.delete() } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    return DeleteOutcome.Failed(Account.explain(e))
-                }
             }
             wipePhone()                                            // 3. this phone
             return DeleteOutcome.Done
@@ -245,6 +250,7 @@ class AppModel(
             val bridge = bridges.bridge(l)
             val erased = eraseAtNoctis(bridge)
             forgot = erased != Erased.NotReached
+            mutate { copy(pendingErase = !forgot) }
             if (erased != Erased.Wiped) runCatching { bridge.unlink() }
             clearLink()
         }
@@ -256,18 +262,15 @@ class AppModel(
 
     private enum class Erased { Wiped, Cleared, NotReached }
 
-    /** First the one `forget` request, which wipes the owner record, the Google tokens, the calendar feed and this phone's link
-     *  (Wiped). A service that doesn't know `forget` yet gets the older requests instead (Cleared). Gives up after a few seconds. */
+    /** Always attempts `forget()` over the relay regardless of stale cached [Reach.Offline]. A service that doesn't know
+     *  `forget` yet gets the older requests instead (Cleared). Gives up after a few seconds (NotReached). */
     private suspend fun eraseAtNoctis(bridge: BridgeApi): Erased {
-        if (cur.reach == Reach.Online || cur.reach == Reach.Checking) {
-            val wiped = withTimeoutOrNull(15_000) { try { bridge.forget(); true } catch (e: BridgeError) { false } }
-            if (wiped == true) return Erased.Wiped
-        }
+        val wiped = withTimeoutOrNull(15_000) { try { bridge.forget(); true } catch (e: BridgeError) { false } }
+        if (wiped == true) return Erased.Wiped
         return if (clearAtNoctis(bridge)) Erased.Cleared else Erased.NotReached
     }
 
     private suspend fun clearAtNoctis(bridge: BridgeApi): Boolean {
-        if (cur.reach != Reach.Online) return false
         val ai = cur.local.ai.copy(nickname = "", about = "")
         val calendarLinked = cur.remote?.calendar?.linked == true
         val gmailLinked = cur.remote?.gmail?.linked == true
@@ -445,8 +448,33 @@ class AppModel(
                 if (cur.link?.channel != channel) return
                 mutate { copy(contactsSentRevision = local.contactsRevision) }
                 adopt(state)
+            } else if (local.pendingAlarms != null) {
+                val queued = local.pendingAlarms
+                val baseRevision = local.pendingAlarmsBaseRevision
+                val state = try {
+                    bridge.alarms(queued, baseRevision)
+                } catch (e: BridgeError) {
+                    if (e is BridgeError.Refused) {
+                        mutate { copy(pendingAlarms = null, pendingAlarmsBaseRevision = null) }
+                        if (isRevisionConflict(e)) {
+                            throw BridgeError.Refused("Queued alarm changes conflicted with edits on NOCTIS and were cleared. Review your alarms.")
+                        }
+                    }
+                    throw e
+                }
+                if (cur.link?.channel != channel) return
+                if (!state.boardOffline) {
+                    mutate { copy(pendingAlarms = null, pendingAlarmsBaseRevision = null) }
+                    adopt(state)
+                } else return
             } else return
         }
+    }
+
+    private fun isRevisionConflict(error: BridgeError): Boolean {
+        if (error !is BridgeError.Refused) return false
+        val lower = error.text.lowercase()
+        return "revision" in lower || "stale" in lower || "conflict" in lower || "refresh" in lower
     }
 
     /** Takes NOCTIS's state. Settings changed by voice ("be calmer") come back to the app this way, unless the owner has changes
@@ -540,15 +568,18 @@ class AppModel(
         if (cur.alarms == null) { say(Say.ALARMS_NOT_YET); return false }
         if (cur.savingAlarms || list.size > DeviceAlarm.LIMIT) return false
         upd { copy(savingAlarms = true) }
+        val baseRevision = cur.remote?.revision
         try {
-            val state = bridges.bridge(l).alarms(list, cur.remote?.revision)
+            val state = bridges.bridge(l).alarms(list, baseRevision)
             if (cur.link?.channel != l.channel) return false
+            mutate { copy(pendingAlarms = null, pendingAlarmsBaseRevision = null) }
             adopt(state)
             say(Say.ALARMS_SET)
             return true
         } catch (e: BridgeError) {
             if (e == BridgeError.Forgotten) forget()
             else {
+                if (e.temporary || cur.reach == Reach.Offline) mutate { copy(pendingAlarms = list, pendingAlarmsBaseRevision = baseRevision) }
                 say(e.text)
                 val msg = e.text.lowercase()
                 if ("refresh" in msg || "validate" in msg || "syncing" in msg || "confirm" in msg) {
@@ -559,6 +590,35 @@ class AppModel(
         } finally {
             upd { copy(savingAlarms = false) }
         }
+    }
+
+    suspend fun wakeNow(alarmId: String): Boolean {
+        val l = cur.link ?: return false
+        return try {
+            bridges.bridge(l).wake(alarmId)
+            true
+        } catch (e: BridgeError) { false }
+    }
+
+    suspend fun control(args: JSONObject): Boolean {
+        val l = cur.link ?: return false
+        return try {
+            val state = bridges.bridge(l).control(args)
+            if (cur.link?.channel == l.channel) adopt(state)
+            true
+        } catch (e: BridgeError) {
+            if (e == BridgeError.Forgotten) forget() else say(e.text)
+            false
+        }
+    }
+
+    suspend fun sendAgenda(events: List<CalendarEvent>, on: Boolean): Boolean {
+        val l = cur.link ?: return false
+        return try {
+            val state = bridges.bridge(l).agenda(events, on, zone().id)
+            if (cur.link?.channel == l.channel) adopt(state)
+            true
+        } catch (e: BridgeError) { false }
     }
 
     // ---------------------------------------------------------------- sleep (NOCTIS listens, the phone shows)

@@ -33,5 +33,5 @@ int nx_msg_info(char *o, size_t n, const nx_settings *s, const char *fw, const c
 int nx_msg_wifi_status(char *o, size_t n, const char *state, const char *ssid, const char *ip);
 int nx_msg_room(char *o, size_t n, float t, float h);
 int nx_msg_sleep(char *o, size_t n, int minutes, int snore_minutes);
-typedef struct { char ssid[33]; int8_t rssi; uint8_t secure; } nx_ap;
+typedef struct { char ssid[33]; int8_t rssi; uint8_t secure; uint8_t saved; uint8_t connected; } nx_ap;
 int nx_msg_wifi_list(char *o, size_t n, const nx_ap *ap, int count);

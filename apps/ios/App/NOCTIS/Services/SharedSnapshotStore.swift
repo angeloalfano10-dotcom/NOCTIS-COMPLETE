@@ -14,24 +14,17 @@ enum SharedSnapshotStore {
     }
 
     static func save(_ snapshot: NextAlarmSnapshot) {
-        guard let data = snapshot.encoded() else { return }
-        if let defaults = sharedDefaults {
-            defaults.set(data, forKey: NextAlarmSnapshot.storageKey)
-        } else {
-            UserDefaults.standard.set(data, forKey: NextAlarmSnapshot.storageKey)
-        }
+        guard let data = snapshot.encoded(), let defaults = sharedDefaults else { return }
+        defaults.set(data, forKey: NextAlarmSnapshot.storageKey)
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         #endif
     }
 
     static func load() -> NextAlarmSnapshot {
-        if let data = sharedDefaults?.data(forKey: NextAlarmSnapshot.storageKey) {
-            return NextAlarmSnapshot.decode(data)
+        guard let data = sharedDefaults?.data(forKey: NextAlarmSnapshot.storageKey) else {
+            return NextAlarmSnapshot()
         }
-        if let fallback = UserDefaults.standard.data(forKey: NextAlarmSnapshot.storageKey) {
-            return NextAlarmSnapshot.decode(fallback)
-        }
-        return NextAlarmSnapshot()
+        return NextAlarmSnapshot.decode(data)
     }
 }

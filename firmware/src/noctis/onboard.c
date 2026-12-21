@@ -756,7 +756,7 @@ static void show_done(void)
     bool online = hal_wifi_status() == 2 || hal_wifi_join_result() == 1;
     wrap(scr, f_small, C_DIM,
          !has_wifi() ? "Tap my face to see the time. Swipe up for the menu and your alarm."
-         : online    ? "Say \"Hey Willow\" or double-tap my face to talk. Swipe up for the menu."
+         : online    ? "Hold or double-tap my face to talk. Swipe up for the menu."
                      : "You can connect to Wi-Fi later from the menu. Swipe up for the menu.",
          316, true);
     bottom_button(scr, "Start", done_close);

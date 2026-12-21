@@ -13,6 +13,7 @@ struct ExternalHealthCard: View {
     private var subtitle: String {
         switch model.externalSleepAccess {
         case .allowed: return "Read only, kept separate from NOCTIS"
+        case .requestedNoData: return "Requested — no sleep data found yet"
         case .denied: return "Couldn’t complete the Health request"
         case .notAsked: return "Optional, off by default"
         case .unavailable: return "Unavailable on this device"
@@ -57,7 +58,7 @@ struct ExternalHealthCard: View {
                     }
                 }
             }
-        case .allowed:
+        case .allowed, .requestedNoData:
             if let night = referenceNight {
                 SmallPill(title: "Refresh", busy: busy) {
                     busy = true
@@ -114,6 +115,10 @@ struct ExternalHealthCard: View {
                             .noctis(.small, .secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                case .requestedNoData:
+                    Text("Apple Health returned no sleep records for this session. This can mean no data exists yet or read access is turned off in Health.")
+                        .noctis(.small, .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .denied:
                     Text("Check Health access in Settings. Room reports and alarms work without it.")
                         .noctis(.small, .secondary)

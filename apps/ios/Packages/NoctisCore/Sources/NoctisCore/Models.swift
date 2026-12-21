@@ -380,6 +380,12 @@ public struct LocalData: Codable, Equatable, Sendable {
     public var appleCalendar = false
     /// NOCTIS has events from Apple Calendar: turning it off must tell NOCTIS to drop them.
     public var appleCalendarWasSent = false
+    /// Queued alarm list waiting to retry when NOCTIS comes back online.
+    public var pendingAlarms: [DeviceAlarm]?
+    /// Alarm revision the clock had when `pendingAlarms` was queued, so reconnect never overwrites newer clock edits.
+    public var pendingAlarmsBaseRevision: Int?
+    /// True when a previous `forget()` could not reach NOCTIS and should be retried/surfaced.
+    public var pendingErase = false
 
     public init() {}
 
@@ -388,7 +394,7 @@ public struct LocalData: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case roomPreferences, alarmReceipt, guest, onboarded, ai, aiRevision, aiSentRevision, contacts, contactsRevision, contactsSentRevision, place, sharingAllowedAt,
-             appleCalendar, appleCalendarWasSent
+             appleCalendar, appleCalendarWasSent, pendingAlarms, pendingAlarmsBaseRevision, pendingErase
     }
 
     public init(from decoder: Decoder) throws {
@@ -407,5 +413,8 @@ public struct LocalData: Codable, Equatable, Sendable {
         sharingAllowedAt = try c.decodeIfPresent(Date.self, forKey: .sharingAllowedAt)
         appleCalendar = try c.decodeIfPresent(Bool.self, forKey: .appleCalendar) ?? false
         appleCalendarWasSent = try c.decodeIfPresent(Bool.self, forKey: .appleCalendarWasSent) ?? false
+        pendingAlarms = try? c.decodeIfPresent([DeviceAlarm].self, forKey: .pendingAlarms)
+        pendingAlarmsBaseRevision = try? c.decodeIfPresent(Int.self, forKey: .pendingAlarmsBaseRevision)
+        pendingErase = try c.decodeIfPresent(Bool.self, forKey: .pendingErase) ?? false
     }
 }

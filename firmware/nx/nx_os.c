@@ -32,10 +32,10 @@ static void *nx_big(size_t n) { return calloc(1, n); }
 #define STOP_HOLD_MS   1200u
 
 typedef enum {
-  M_BOOT, M_IDLE, M_SLEEP, M_CLOCK, M_CONTROLS, M_CARDS, M_HUB, M_POMO, M_WEATHER, M_STOPWATCH, M_VOICE, M_ALARM, M_BRIEF, M_PAIR, M_WIFI, M_HELLO
+  M_BOOT, M_IDLE, M_SLEEP, M_CLOCK, M_CONTROLS, M_CARDS, M_HUB, M_POMO, M_WEATHER, M_STOPWATCH, M_EMO, M_VOICE, M_ALARM, M_BRIEF, M_PAIR, M_WIFI, M_HELLO
 } mode_t_;
 static const char *MODE_NAME[] = {
-  "boot", "idle", "sleep", "clock", "controls", "cards", "hub", "pomo", "weather", "stopwatch", "voice", "alarm", "brief", "pair", "wifi", "hello"
+  "boot", "idle", "sleep", "clock", "controls", "cards", "hub", "pomo", "weather", "stopwatch", "emo", "voice", "alarm", "brief", "pair", "wifi", "hello"
 };
 
 typedef struct { float t; bool valid; char cond[20]; float hi, lo; } weather_t;
@@ -141,9 +141,10 @@ static lv_obj_t *island, *island_circ, *island_txt; static nx_icon ic_island;
 static lv_obj_t *pair_root, *pair_card, *pair_qr, *pair_code_lbl, *pair_title, *pair_cap, *pair_wifi_btn;
 
 enum { WF_LIST, WF_PASS, WF_BUSY };
-static lv_obj_t *wf_root, *wf_title, *wf_back_l, *wf_act_l, *wf_scroll, *wf_hint, *wf_ta, *wf_eye_l, *wf_kb, *wf_err;
+static lv_obj_t *wf_root, *wf_title, *wf_back_l, *wf_act_l, *wf_scroll, *wf_hint, *wf_prog, *wf_ta, *wf_eye_l, *wf_kb, *wf_err;
 static lv_obj_t *wf_row[NX_WIFI_MAX_AP], *wf_row_name[NX_WIFI_MAX_AP], *wf_row_open[NX_WIFI_MAX_AP], *wf_row_bar[NX_WIFI_MAX_AP][4];
 static nx_ap wf_ap[NX_WIFI_MAX_AP]; static int wf_n, wf_stage; static bool wf_scanning, wf_show_pw, wf_secure, wf_wifi_seen;
+static uint32_t wf_busy_t0;
 static mode_t_ wf_from = M_CONTROLS; static int wf_scan_id, wf_join_id;
 static char wf_ssid[33], wf_pass[65];
 
@@ -244,6 +245,12 @@ static void open_controls(void);
 static void open_cards(void);
 static lv_obj_t *hub_root, *pomo_root, *wx_root, *sw_root;
 static void open_hub(void);
+static lv_obj_t *emo_root, *emo_cd_lbl;
+static bool emo_playing, emo_cd_on, emo_single_shot;
+static void build_emo(void);
+static void open_emo(void);
+static void emo_tick(uint32_t now);
+static void emo_stop_to_studio(void);
 static void open_pomo(void);
 static void open_weather(void);
 static void open_stopwatch(void);
@@ -879,9 +886,9 @@ static void build_wifi(void) {
     lv_obj_t *r = lv_obj_create(wf_scroll); lv_obj_remove_style_all(r); wf_row[i] = r; lv_obj_set_size(r, 432, 60); lv_obj_set_pos(r, 24, 4 + i * 68);
     tile_style(r, 20); lv_obj_add_event_cb(r, on_wifi, LV_EVENT_CLICKED, (void *)(intptr_t)(210 + i));
     lv_obj_t *n = mklabel(r, NX_W_MEDIUM, 22, k->fg); wf_row_name[i] = n; lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_LEFT, 0); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(n, 290); lv_obj_set_pos(n, 22, 30 - lv_font_get_line_height(nf) / 2);
+    lv_obj_set_width(n, 240); lv_obj_set_pos(n, 22, 30 - lv_font_get_line_height(nf) / 2);
     lv_obj_t *o = mklabel(r, NX_W_MEDIUM, 14, k->fg2); wf_row_open[i] = o; lv_label_set_text(o, "Open"); lv_obj_set_style_text_align(o, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_width(o, 60); lv_obj_set_pos(o, 432 - 22 - 48 - 60 - 8, 30 - lv_font_get_line_height(of) / 2);
+    lv_obj_set_width(o, 108); lv_obj_set_pos(o, 432 - 22 - 48 - 108 - 8, 30 - lv_font_get_line_height(of) / 2);
     for (int b = 0; b < 4; b++) {
       lv_obj_t *bar = mk(r); wf_row_bar[i][b] = bar; int h = 8 + b * 5; lv_obj_set_size(bar, 6, h); lv_obj_set_pos(bar, 432 - 22 - 48 + b * 12, 40 - h);
       lv_obj_set_style_radius(bar, 3, 0); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(bar, k->fg3, 0);
@@ -889,6 +896,13 @@ static void build_wifi(void) {
     hidden(r, true);
   }
   wf_hint = mklabel(wf_root, NX_W_REGULAR, 18, k->fg2); lv_label_set_long_mode(wf_hint, LV_LABEL_LONG_WRAP); lv_obj_set_width(wf_hint, 380); lv_obj_set_pos(wf_hint, 50, 200);
+  wf_prog = lv_bar_create(wf_root); lv_obj_set_size(wf_prog, 280, 10); lv_obj_set_pos(wf_prog, 100, 272);
+  lv_bar_set_range(wf_prog, 0, 100); lv_bar_set_value(wf_prog, 0, LV_ANIM_OFF);
+  lv_obj_set_style_bg_color(wf_prog, k->tile, LV_PART_MAIN); lv_obj_set_style_bg_opa(wf_prog, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_radius(wf_prog, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(wf_prog, k->acc, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(wf_prog, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_radius(wf_prog, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+  hidden(wf_prog, true);
 
   wf_ta = lv_textarea_create(wf_root); lv_obj_set_size(wf_ta, 336, 60); lv_obj_set_pos(wf_ta, 24, 88);
   lv_textarea_set_one_line(wf_ta, true); lv_textarea_set_password_mode(wf_ta, true); lv_textarea_set_max_length(wf_ta, 64); lv_textarea_set_placeholder_text(wf_ta, "Password");
@@ -970,11 +984,12 @@ static void eyes_to(nx_preset p, float k, float c, int stagger, float closed, fl
 }
 static void stop_alarm_sound(void) { if (S.hal.alarm_sound) S.hal.alarm_sound(false, false); }
 static bool on_opaque_sheet(void) {
-  return S.m == M_CONTROLS || S.m == M_CARDS || S.m == M_HUB || S.m == M_POMO || S.m == M_WEATHER || S.m == M_STOPWATCH || S.m == M_WIFI || S.m == M_PAIR;
+  return S.m == M_CONTROLS || S.m == M_CARDS || S.m == M_HUB || S.m == M_POMO || S.m == M_WEATHER || S.m == M_STOPWATCH || S.m == M_EMO || S.m == M_WIFI || S.m == M_PAIR;
 }
 
 static void set_mode(mode_t_ m) {
   if (S.m == M_ALARM && m != M_ALARM) { stop_alarm_sound(); stop_holding = false; hidden(alarm_root, true); }
+  if (m != M_IDLE && emo_playing) { emo_playing = false; emo_cd_on = false; emo_single_shot = false; if (emo_cd_lbl) hidden(emo_cd_lbl, true); }
   S.m = m; S.last_touch = lv_tick_get();
   nx_eyes_end_beh(&E); nx_eyes_reset_timers(&E, lv_tick_get(), (uint32_t)nx_eyes_rand(&E, 2500, 4500));
   E.allow_beh = (m == M_IDLE); E.breathe = false; E.bob = false; E.face = true;
@@ -984,6 +999,11 @@ static void set_mode(mode_t_ m) {
 }
 static void cancel_flows(void) {
   S.flow++; S.alarm_ready = false; S.opening = false; S.listening = false; S.speaking = false; S.thinking = false;
+  if (jobs) {
+    for (int i = 0; i < 32; i++) {
+      if (jobs[i].used && jobs[i].tok != 0xFFFFFFFFu && jobs[i].tok != S.flow) jobs[i].used = false;
+    }
+  }
   if (S.hal.speak_stop) S.hal.speak_stop();
   if (S.hal.voice_cancel && S.m == M_VOICE) S.hal.voice_cancel();
   nx_sp_set(&vq_a, 0, 300, 30); nx_sp_set(&va_a, 0, 300, 30); nx_sp_set(&glance_a, 0, 300, 30);
@@ -995,7 +1015,7 @@ static bool sheet_slide_dir(lv_obj_t *obj, int dir) {
   if (obj) { lv_obj_set_y(obj, 0); hidden(obj, false); }
   else {
     hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true); hidden(pomo_root, true);
-    hidden(wx_root, true); hidden(sw_root, true); hidden(wf_root, true); hidden(pair_root, true);
+    hidden(wx_root, true); hidden(sw_root, true); hidden(emo_root, true); hidden(wf_root, true); hidden(pair_root, true);
     for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 1);
     render(0, lv_tick_get());
   }
@@ -1314,7 +1334,11 @@ static void voice_enter(void) {
 static void ask(void) {
   haptic(20);
   voice_enter();
-  if (S.hal.voice_listen) S.hal.voice_listen(); else nx_os_voice_result("", "Voice isn't set up yet.", "");
+  if (S.hal.voice_listen) {
+    S.hal.voice_listen();
+    /* Safety net: if backend stays IDLE (e.g. Wi-Fi down), exit M_VOICE instead of hanging forever. */
+    after(10000, EV_VOICE_END, 0);
+  } else nx_os_voice_result("", "Voice isn't set up yet.", "");
 }
 static void toast(const char *msg, nx_icon_kind ic) {
   const nx_colors *k = S.col;
@@ -1335,15 +1359,29 @@ static int rssi_bars(int rssi) { return rssi > -55 ? 4 : rssi > -67 ? 3 : rssi >
 static void wf_stage_show(int st) {
   wf_stage = st; bool list = st == WF_LIST, pass = st == WF_PASS, busy = st == WF_BUSY;
   hidden(wf_scroll, !list); hidden(wf_ta, !pass); hidden(wf_kb, !pass); hidden(wf_err, !pass); hidden(lv_obj_get_parent(wf_eye_l), !pass);
-  hidden(wf_hint, pass); hidden(lv_obj_get_parent(wf_act_l), busy);
+  hidden(wf_hint, pass); hidden(wf_prog, !busy); hidden(lv_obj_get_parent(wf_act_l), busy);
+  if (busy) { wf_busy_t0 = lv_tick_get(); lv_bar_set_value(wf_prog, 12, LV_ANIM_OFF); }
   set_text(wf_title, list ? "Wi-Fi" : wf_ssid); set_text(wf_act_l, list ? "Scan" : "Join");
 }
 static void wf_fill(void) {
   for (int i = 0; i < NX_WIFI_MAX_AP; i++) {
     if (i >= wf_n) { hidden(wf_row[i], true); continue; }
-    hidden(wf_row[i], false); set_text(wf_row_name[i], wf_ap[i].ssid); hidden(wf_row_open[i], wf_ap[i].secure);
+    hidden(wf_row[i], false); set_text(wf_row_name[i], wf_ap[i].ssid);
+    if (wf_ap[i].connected) {
+      set_text(wf_row_open[i], "Connected"); apply_text_color(wf_row_open[i], S.col->acc); hidden(wf_row_open[i], false);
+      apply_border_color(wf_row[i], S.col->acc);
+    } else if (wf_ap[i].saved) {
+      set_text(wf_row_open[i], "Saved"); apply_text_color(wf_row_open[i], S.col->fg2); hidden(wf_row_open[i], false);
+      apply_border_color(wf_row[i], S.col->border);
+    } else if (!wf_ap[i].secure) {
+      set_text(wf_row_open[i], "Open"); apply_text_color(wf_row_open[i], S.col->fg2); hidden(wf_row_open[i], false);
+      apply_border_color(wf_row[i], S.col->border);
+    } else {
+      hidden(wf_row_open[i], true);
+      apply_border_color(wf_row[i], S.col->border);
+    }
     int nb = rssi_bars(wf_ap[i].rssi);
-    for (int b = 0; b < 4; b++) apply_bg_color(wf_row_bar[i][b], b < nb ? S.col->fg : S.col->fg3);
+    for (int b = 0; b < 4; b++) apply_bg_color(wf_row_bar[i][b], b < nb ? (wf_ap[i].connected ? S.col->acc : S.col->fg) : S.col->fg3);
   }
   if (wf_stage != WF_LIST) return;
   if (wf_scanning && !wf_n) set_text(wf_hint, "Looking for networks...");
@@ -1381,8 +1419,14 @@ static void wf_failed(void) {
 }
 static void wf_pick(int i) {
   if (i < 0 || i >= wf_n) return;
+  if (wf_ap[i].connected) {
+    char b[56]; snprintf(b, sizeof b, "Already connected to %s", wf_ap[i].ssid);
+    toast(b, NX_IC_CHECK);
+    return;
+  }
   snprintf(wf_ssid, sizeof wf_ssid, "%s", wf_ap[i].ssid); wf_secure = wf_ap[i].secure;
-  if (!wf_secure) { wf_join(wf_ssid, ""); return; }
+  /* Saved or open networks join immediately with the animated progress bar (no password re-entry!). */
+  if (!wf_secure || wf_ap[i].saved) { wf_join(wf_ssid, ""); return; }
   wf_clear(); wf_show_pw = false; lv_textarea_set_password_mode(wf_ta, true); set_text(wf_eye_l, "Show");
   wf_stage_show(WF_PASS); kb_set(0); lv_obj_add_state(wf_ta, LV_STATE_FOCUSED);
 }
@@ -1405,11 +1449,15 @@ void nx_os_wifi_scan_result(const nx_ap *ap, int n) {
 }
 void nx_os_wifi_status(const char *state, const char *ssid) {
   if (!S.ready || !state) return;
-  if (!strcmp(state, "saved")) {
+  if (!strcmp(state, "connecting")) {
+    char b[64]; snprintf(b, sizeof b, "Connecting to %s...", ssid && ssid[0] ? ssid : wf_ssid);
+    set_text(wf_hint, b); if (wf_stage != WF_BUSY) wf_stage_show(WF_BUSY);
+  } else if (!strcmp(state, "saved")) {
     wf_join_id++; snprintf(S.cfg.wifi_ssid, sizeof S.cfg.wifi_ssid, "%s", ssid ? ssid : wf_ssid);
     set_text(wf_hint, "Saved — reconnecting..."); wf_stage_show(WF_BUSY); wf_clear();
   } else if (!strcmp(state, "connected")) {
     wf_join_id++; S.wifi = true; snprintf(S.cfg.wifi_ssid, sizeof S.cfg.wifi_ssid, "%s", ssid ? ssid : wf_ssid);
+    if (wf_prog) lv_bar_set_value(wf_prog, 100, LV_ANIM_OFF);
     char b[48]; snprintf(b, sizeof b, "Joined %s", S.cfg.wifi_ssid); wf_clear(); go_rest(); toast(b, NX_IC_CHECK);
   } else if (!strcmp(state, "failed")) { if (wf_stage == WF_BUSY) { wf_join_id++; wf_failed(); } }
 }
@@ -1669,10 +1717,18 @@ static void on_gesture(nx_gesture g) {
       else if (g == NX_G_HOLD) ask();
       break;
     case M_IDLE:
+      if (emo_playing) {
+        if (g == NX_G_TAP || g == NX_G_RIGHT || g == NX_G_DOWN) emo_stop_to_studio();
+        break;
+      }
       if (g == NX_G_TAP) start_glance();
       else if (g == NX_G_DOWN) open_controls();
       else if (g == NX_G_UP) open_cards();
+      else if (g == NX_G_LEFT) open_emo();
       else if (g == NX_G_HOLD) ask();
+      break;
+    case M_EMO:
+      if (g == NX_G_RIGHT) go_rest();
       break;
     case M_CLOCK:
       if (g == NX_G_TAP) advance_glance();
@@ -2086,7 +2142,7 @@ static void render(float dt, uint32_t now) {
       if (lb) { int bot = (int)(e->y + e->h / 2 + e->w * .6f), lw = (int)e->lid_w, y0 = (int)e->lid_b_edge, lh = bot - y0; if (lh < 0) lh = 0; pos_if(o->lb, (int)(e->x - lw / 2.f), y0); size_if(o->lb, lw, lh); apply_bg_color(o->lb, k->scr); }
     }
     bool glance_wx = (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 2);
-    fx_step_and_render(dt, now, d, (S.m == M_IDLE || glance_wx) && !S.listening && !S.speaking && !S.thinking);
+    fx_step_and_render(dt, now, d, (S.m == M_IDLE || glance_wx) && !emo_playing && !S.listening && !S.speaking && !S.thinking);
   } else {
     for (int i = 0; i < 2; i++) {
       hidden(EO[i].body, true); hidden(EO[i].halo, true);
@@ -2197,8 +2253,15 @@ static void render(float dt, uint32_t now) {
   hidden(pomo_root, S.m != M_POMO);
   hidden(wx_root, S.m != M_WEATHER);
   hidden(sw_root, S.m != M_STOPWATCH);
+  hidden(emo_root, S.m != M_EMO);
   hidden(pair_root, S.m != M_PAIR);
   hidden(wf_root, S.m != M_WIFI);
+  if (S.m == M_WIFI && wf_stage == WF_BUSY && wf_prog) {
+    uint32_t el = now - wf_busy_t0;
+    int pct = 12 + (int)(el * 80u / 10000u);
+    if (pct > 92) pct = 92;
+    if (lv_bar_get_value(wf_prog) != pct) lv_bar_set_value(wf_prog, pct, LV_ANIM_OFF);
+  }
 
   /* Island toast: crisp show/hide without container offscreen RGBA layer allocation */
   float ia = clampf(island_a.v, 0, 1.1f);
@@ -2226,11 +2289,12 @@ static void frame_cb(lv_timer_t *tm) {
   if (!S.ready) return;
   pomo_tick(now);
   sw_tick(now);
+  emo_tick(now);
   if (nx_display_sliding()) return;   /* never mutate LVGL tree mid-scan-out slide */
   if (now - S.last_sec >= 1000) { S.last_sec = now; housekeeping(); }
   step_springs(now, dt);
   /* Hold on Pure Eyes or Glance -> Voice */
-  if (pd.on && !pd.held && !pd.moved && now - pd.t >= 450 && (S.m == M_IDLE || S.m == M_SLEEP || S.m == M_CLOCK || S.m == M_PAIR)) {
+  if (pd.on && !pd.held && !pd.moved && !emo_playing && now - pd.t >= 450 && (S.m == M_IDLE || S.m == M_SLEEP || S.m == M_CLOCK || S.m == M_PAIR)) {
     pd.held = true; release_press(); on_gesture(NX_G_HOLD);
   }
   PROF_MARK(0);
@@ -2254,7 +2318,7 @@ static void frame_cb_timed(lv_timer_t *tm) { int64_t t0 = esp_timer_get_time(); 
 static void on_refr_start(lv_event_t *e) {
   (void)e;
   /* Prevent double-stepping springs against idle_tick in the same VSync window (eliminates judder). */
-  if (lv_tick_elaps(S.last_tick_ms) < 6u) return;
+  if (lv_tick_elaps(S.last_tick_ms) < 20u) return;
   FRAME_CB(NULL);
 }
 static void idle_tick(lv_timer_t *t) {
@@ -2263,9 +2327,8 @@ static void idle_tick(lv_timer_t *t) {
                     S.m == M_BRIEF || aurora_animating() ||
                     (S.m == M_IDLE && fx_rare_id > 0) ||
                     S.m == M_HELLO || (S.m == M_ALARM && stop_holding) || E.beh_on || E.blink_t >= 0);
-  /* Pace ambient idle weather gently at ~30 fps (33 ms) to keep ESP32-S3 cool with zero PSRAM starvation! */
-  bool amb_wx = (S.m == M_IDLE && (S.wx.valid || fx_wx_override > 0));
-  uint32_t gap = fast_anim ? 20u : (amb_wx ? 33u : 45u);
+  /* Consistent frame pacing: 33 ms (~30 fps) for active animations, 44 ms (~22.6 fps, exact 2-VSync lock) for idle! */
+  uint32_t gap = fast_anim ? 33u : 44u;
   if (lv_tick_elaps(S.last_tick_ms) >= gap) FRAME_CB(t);
 }
 
@@ -2278,7 +2341,7 @@ static void spring_init(void) {
 static void build_all(void) {
   lv_obj_clean(lv_screen_active());
   S.col = active_palette(); S.theme = S.cfg.theme; S.col_red = S.night_red;
-  build_ui(); fx_build(); build_controls(); build_cards(); build_hub(); build_pomo(); build_weather(); build_stopwatch();
+  build_ui(); fx_build(); build_controls(); build_cards(); build_hub(); build_pomo(); build_weather(); build_stopwatch(); /* emo studio lazy-built on first open_emo() */
   build_wifi(); build_island_pair(); build_hello();
   lv_obj_set_style_bg_color(lv_screen_active(), S.col->scr, 0);
   aurora_render(S.col->aurora_a, S.col->aurora_b, 0.58f);
@@ -2314,7 +2377,7 @@ void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code) 
   S.col = active_palette(); S.eye_col = S.col->eye[NX_EYE_DAY];
   build_all(); S.last_tick_ms = lv_tick_get(); S.last_sec = lv_tick_get(); boot_t0 = lv_tick_get(); S.ready = true; boot();
   lv_display_add_event_cb(lv_display_get_default(), on_refr_start, LV_EVENT_REFR_START, NULL);
-  lv_timer_create(idle_tick, 8, NULL);
+  lv_timer_create(idle_tick, 16, NULL);
 }
 
 nx_settings *nx_os_settings(void) { return &S.cfg; }
@@ -2438,6 +2501,7 @@ void nx_os_force(const char *w) {
   else if (!strcmp(w, "pomo")) open_pomo();
   else if (!strcmp(w, "weather")) open_weather();
   else if (!strcmp(w, "stopwatch")) open_stopwatch();
+  else if (!strcmp(w, "emo")) open_emo();
   else if (!strcmp(w, "wx_clear")) { fx_wx_override = -1; fx_rare_id = 0; go_idle(); }
   else if (!strcmp(w, "wx_sun"))   { fx_wx_override = 1; fx_rare_id = 0; fx_shades_y = -110.f; fx_shades_landed = false; go_idle(); }
   else if (!strcmp(w, "wx_cloud")) { fx_wx_override = 2; fx_rare_id = 0; fx_sad_t0 = lv_tick_get(); go_idle(); }
@@ -2516,4 +2580,5 @@ void nx_os_pause(bool p) {
 void nx_os_tick_now(void) { frame_cb(NULL); }
 
 #include "nx_hub.inc"
+#include "nx_emo.inc"
 #include "nx_face_fx.inc"

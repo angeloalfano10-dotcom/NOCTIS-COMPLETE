@@ -129,7 +129,7 @@ fun WelcomeScreen(ui: Ui, m: AppModel) = ForceDark {
                     Txt(Words.nowLine(now), T.Small, Color.White.copy(alpha = 0.72f))
                 }
                 Txt("Own your off hours.", T.Display, Color.White, Modifier.semantics { heading() })
-                Txt("Set up NOCTIS, choose how it talks to you, connect your calendar, and see how you really sleep.", T.Body, Color.White.copy(alpha = 0.72f))
+                Txt("Set your alarm on the clock and put your phone away.", T.Body, Color.White.copy(alpha = 0.72f))
             }
           }
             Column(Modifier.fillMaxWidth().padding(top = 20.dp).graphicsLayer { alpha = a.coerceIn(0f, 1f) }, verticalArrangement = Arrangement.spacedBy(10.dp)) {

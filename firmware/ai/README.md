@@ -14,14 +14,13 @@ Back to the SleepOS-only firmware: `..\firmware\build.bat flash` (it writes its 
 ## What we added to Xiaozhi
 - `main/boards/noctis/`: board (hardware setup, clock chip, hub motor, alarm tools for the AI, board test pages in `noctis_test.c`),
   `NoctisDisplay` (SleepOS UI, double-buffered display, 60 fps page slides, dev console),
-  `sdkconfig.noctis` (English, "Hey Noctis", speed settings).
+  `sdkconfig.noctis` (English, hold-to-ask only / wake word disabled, speed settings).
 - `main/CMakeLists.txt` and `main/Kconfig.projbuild`: the `noctis` board entry and the SleepOS sources.
 
 ## Using it
 - Double-tap the face: start talking (tap again to stop). Hold the face: talk, let go to send.
-- "Hey Willow": Espressif's trained WakeNet model. (A custom "Hey Noctis" through MultiNet was tried:
-  it missed most of the time and overloaded the audio core, so the board froze.)
-- Speech recognition, the AI and its voice run on xiaozhi.me's servers; the board does the wake word,
+- Voice trigger: hold-to-ask / double-tap only (`CONFIG_WAKE_WORD_DISABLED=y` in `sdkconfig.noctis` — NOCTIS never listens for a wake word until you touch it).
+- Speech recognition, the AI and its voice run on xiaozhi.me's servers; the board handles
   noise cleanup and audio compression. Set the agent's language to English in the console.
 - First start: connect your phone to the board's NOCTIS-xxxx hotspot and enter your Wi-Fi.
 - Linking (team only, before shipping): customers never see Xiaozhi. An unlinked board just says

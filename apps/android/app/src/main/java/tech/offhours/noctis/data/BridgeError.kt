@@ -6,7 +6,7 @@ sealed class BridgeError(val text: String, val temporary: Boolean = false) : Exc
     data object NotLinked : BridgeError("Link NOCTIS first.")
     data object Offline : BridgeError("No connection. Check this phone is online.", true)
     data object RateLimited : BridgeError("Too many tries in a row. Wait a minute, then try again.", true)
-    data object NoAnswer : BridgeError("NOCTIS isn’t answering right now.", true)
+    data object NoAnswer : BridgeError("NOCTIS isn’t answering right now. Check that it’s plugged in and on Wi-Fi, then try again.", true)
     data object NoAnswerToCode : BridgeError(
         "No reply to that code. Check the digits, and ask NOCTIS for a new code if it’s more than 10 minutes old. If the code is right, check that NOCTIS is on and online.", true)
     class Refused(raw: String) : BridgeError(clean(raw))

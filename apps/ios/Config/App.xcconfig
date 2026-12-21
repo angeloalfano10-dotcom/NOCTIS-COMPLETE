@@ -1,4 +1,9 @@
 #include "Features.xcconfig"
+// Optional endpoint and API key overrides (override in Config/Signing.xcconfig or CI build settings).
+NOCTIS_RELAY_URL =
+NOCTIS_WEATHER_FORECAST_URL =
+NOCTIS_WEATHER_GEOCODING_URL =
+NOCTIS_WEATHER_API_KEY =
 // Your own signing details (team, certificates) go in Config/Signing.xcconfig: copy Signing.xcconfig.example.
 // It is not committed, and this build works without it.
 #include? "Signing.xcconfig"

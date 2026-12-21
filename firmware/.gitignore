@@ -11,6 +11,7 @@ firmware/sdkconfig.old
 
 server/.env
 server/boards.json
+server/private-sync/sync.h
 server/__pycache__/
 server/bridge.log
 build_os/

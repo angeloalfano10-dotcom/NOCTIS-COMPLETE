@@ -42,7 +42,7 @@
 
 /* every section names its surface */
 [data-tone]{background:var(--bg);color:var(--fg)}
-[data-tone=frost]{--bg:#100e12;--tile:#1b171d}
+[data-tone=surface],[data-tone=frost]{--bg:#100e12;--tile:#1b171d}
 
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 html{background:var(--bg);color:var(--fg);color-scheme:dark;scrollbar-color:rgba(245,242,236,.24) #0b0a0c;-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:calc(var(--sub-h) + 12px)}
@@ -91,9 +91,9 @@ body::after{content:"";position:fixed;inset:0;z-index:240;pointer-events:none;op
 .center{text-align:center}
 .center .lead,.center .body,.center .whisper{margin-left:auto;margin-right:auto}
 
-/* the sunrise accent: the one gradient, from blue hour into sunrise */
+/* muted secondary headline accent */
 .sun{color:#8f8983}
-/* the blue-hour-to-sunrise gradient: used once a page at most (the home hero) */
+/* the blue-hour-to-amber gradient: used once a page at most (the home hero) */
 .grad{background:var(--sun-g);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;padding-bottom:.06em}
 
 /* ---------- the offhours signature: a pair of eyes ----------
@@ -358,6 +358,7 @@ main{position:relative;overflow-x:clip}
   .story{grid-template-columns:minmax(0,1fr)}
   .story .photo-tile{width:100%;max-width:520px;margin:0 auto}
   .buy{gap:32px}
+  .buy-visual{position:relative;top:auto}
   .reassure{grid-template-columns:minmax(0,1fr)}
   .reassure div{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:14px 16px}
   .reassure span{margin-top:0}
@@ -367,7 +368,6 @@ main{position:relative;overflow-x:clip}
 @media (max-width:699px){
   .points,.points.four{--cols:1}
   .buy{grid-template-columns:minmax(0,1fr)}
-  .buy-visual{position:relative;top:auto}
   .spec-row{grid-template-columns:minmax(0,1fr);gap:6px;padding:24px 0}
   .quick-row{flex-direction:column}
   .quick .btn{width:100%}
@@ -400,7 +400,7 @@ main{position:relative;overflow-x:clip}
 .vs-y i,.vs-key i.vs-y{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23f5f2ec'/%3E%3Cpath d='M7 12.5l3.2 3.2L17 9' fill='none' stroke='%230b0a0c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .vs td.vs-us.vs-y i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23ffb36b'/%3E%3Cpath d='M7 12.5l3.2 3.2L17 9' fill='none' stroke='%230b0a0c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");width:30px;height:30px}
 .vs-p i,.vs-key i.vs-p{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10.75' fill='none' stroke='%23a29a92' stroke-width='2.5'/%3E%3Cpath d='M12 1.25a10.75 10.75 0 0 1 0 21.5z' fill='%23a29a92'/%3E%3C/svg%3E")}
-.vs-n i,.vs-key i.vs-n{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 12h10' stroke='%235e5955' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")}
+.vs-n i,.vs-key i.vs-n{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 12h10' stroke='%2376706b' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")}
 .vs-key{max-width:min(var(--page),980px);margin:28px auto 0;display:flex;flex-wrap:wrap;gap:10px 28px;font-size:14px;color:var(--smoke)}
 .vs-key span{display:inline-flex;align-items:center;gap:10px}
 .vs-key i{width:20px;height:20px}

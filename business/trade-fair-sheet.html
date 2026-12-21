@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOCTIS — A4 Trade Fair Booth Sheet</title>
+<style>
+  :root{--bg:#0b0a0c;--paper:#f5f2ec;--ink:#121013;--mute:#5a534c;--accent:#b86214;--line:#d8cfc2}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:#f5f2ec;font:15px/1.45 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:24px 16px}
+  .toolbar{max-width:210mm;margin:0 auto 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .toolbar h1{margin:0;font-size:16px}
+  .btn{background:#ffb36b;color:#121013;border:0;border-radius:10px;padding:9px 16px;font-weight:700;cursor:pointer;font-size:13px}
+  .page{
+    width:210mm;
+    min-height:297mm;
+    margin:0 auto;
+    background:var(--paper);
+    color:var(--ink);
+    padding:15mm 17mm;
+    border-radius:8px;
+    box-shadow:0 18px 48px rgba(0,0,0,.45);
+    display:flex;
+    flex-direction:column;
+    justify-content:space-between;
+  }
+  .brand{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--ink);padding-bottom:9px;font-size:11.5px;letter-spacing:.11em;text-transform:uppercase;font-weight:700}
+  .hero-row{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:18px 0 18px}
+  .badge{display:inline-block;border:1.5px solid var(--ink);color:var(--ink);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 11px;border-radius:999px;margin-bottom:10px}
+  h2{margin:0 0 8px;font-size:44px;line-height:1.04;letter-spacing:-0.03em}
+  .sub{margin:0;font-size:17px;color:var(--mute);max-width:500px}
+  .price-strip{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:12px;margin:0 0 18px}
+  .pbox{border:1px solid var(--line);border-radius:12px;padding:13px 14px}
+  .pbox.hero{border:2.25px solid var(--ink);background:#fff}
+  .pbox .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:700}
+  .pbox.hero .lbl{color:var(--accent)}
+  .pbox .amt{font-size:32px;font-weight:800;line-height:1.12;margin:4px 0}
+  .pbox .note{font-size:12px;color:var(--mute)}
+  .trust-banner{border-left:5px solid var(--ink);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:6px;padding:11px 14px;font-size:13.5px;margin-bottom:18px;background:#fff}
+  .trust-banner b{display:block;font-size:16px;margin-bottom:2px}
+  .cols{display:grid;grid-template-columns:1.15fr 0.85fr;gap:16px;margin-bottom:18px}
+  .box{border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+  .box h3{margin:0 0 9px;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--accent)}
+  ul{margin:0;padding-left:18px;font-size:13.5px}
+  li{margin-bottom:5px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+  .cta{display:flex;justify-content:space-between;align-items:center;gap:16px;border:2px solid var(--ink);border-radius:12px;padding:15px 18px;background:#fff}
+  .cta h4{margin:0 0 3px;font-size:20px;letter-spacing:-0.015em}
+  .cta p{margin:0;font-size:13px;color:var(--mute)}
+  .qr{flex:none;width:86px;height:86px;border:1.5px solid var(--ink);border-radius:8px;padding:3px;background:#fff;display:flex;align-items:center;justify-content:center}
+  .qr svg{width:100%;height:100%;display:block}
+  .foot{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-top:11px}
+  @media print{
+    body{background:#fff;padding:0}
+    .toolbar{display:none}
+    .page{box-shadow:none;background:#fff;border-radius:0;width:100%;min-height:auto;padding:11mm 14mm}
+    @page{size:A4 portrait;margin:0}
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <h1>NOCTIS — A4 Trade Fair Booth Sheet (Ink-Saving)</h1>
+    <button class="btn" onclick="window.print()">Print A4 Sheet</button>
+  </div>
+
+  <main class="page">
+    <div>
+      <div class="brand">
+        <span>offhours &middot; The Heritage Private School, Limassol</span>
+        <span>JA Student Company</span>
+      </div>
+
+      <div class="hero-row">
+        <div>
+          <span class="badge">Batch 1 &middot; 10 Hand-Built Units</span>
+          <h2>Wake up gently.<br>Ditch the phone.</h2>
+          <p class="sub">Gradual sound + gentle vibration wake-up, plus a hold-to-ask morning briefing. No phone in bed after one-time setup, zero feed, zero wake word.</p>
+        </div>
+        <svg width="86" height="36" viewBox="0 0 78 32" fill="none" aria-hidden="true" style="flex:none;margin-bottom:8px">
+          <rect x="1" y="1" width="32" height="30" rx="15" stroke="#121013" stroke-width="2.5"/>
+          <circle cx="21" cy="16" r="5" fill="#121013"/>
+          <circle cx="22.8" cy="14.2" r="1.4" fill="#ffb36b"/>
+          <rect x="45" y="1" width="32" height="30" rx="15" stroke="#121013" stroke-width="2.5"/>
+          <circle cx="65" cy="16" r="5" fill="#121013"/>
+          <circle cx="66.8" cy="14.2" r="1.4" fill="#ffb36b"/>
+        </svg>
+      </div>
+
+      <div class="price-strip">
+        <div class="pbox hero">
+          <div class="lbl">NOCTIS Batch 1</div>
+          <div class="amt">&euro;80</div>
+          <div class="note">First 10 units &middot; &euro;100 from Batch 2</div>
+        </div>
+        <div class="pbox">
+          <div class="lbl">Hatch Restore</div>
+          <div class="amt">&euro;130&ndash;170</div>
+          <div class="note">Light + sound, no voice briefing</div>
+        </div>
+        <div class="pbox">
+          <div class="lbl">Loftie Clock</div>
+          <div class="amt">&euro;130&ndash;150</div>
+          <div class="note">Sound only, no voice briefing</div>
+        </div>
+      </div>
+
+      <div class="trust-banner">
+        <b>Never listening until you touch it.</b>
+        Wake word is OFF. Hold or double-tap the screen only when you want the time, weather, or next calendar event.
+      </div>
+
+      <div class="cols">
+        <div class="box">
+          <h3>What it actually does</h3>
+          <ul>
+            <li><b>Gradual wake-up:</b> soft sound + gentle vibration (no harsh beep, no sunrise light)</li>
+            <li><b>Hold-to-ask briefing:</b> time &amp; weather live; calendar/email actions <i>in beta</i> (online voice service)</li>
+            <li><b>Zero feed:</b> nothing to scroll next to your bed</li>
+            <li><b>White marble-effect case:</b> 3D-printed &amp; assembled by us</li>
+            <li><b>Sleep estimate:</b> optional room-sound estimate, starts only when tapped (not medical)</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>In the box &amp; add-ons</h3>
+          <ul>
+            <li>NOCTIS (4&Prime; touch screen, USB-C)</li>
+            <li>Screen cloth &amp; quick-start card</li>
+            <li>No cable or plug included (bring any 5&nbsp;V USB-C)</li>
+            <li>Optional <b>USB-C cable: &euro;5</b></li>
+            <li>Optional <b>Sticker pack: &euro;5</b></li>
+            <li><b>0% VAT</b> (JA student project)</li>
+          </ul>
+        </div>
+      </div>
+
+      <table>
+        <thead><tr><th>Feature</th><th>Phone Alarm</th><th>NOCTIS (&euro;80)</th><th>Hatch / Loftie</th></tr></thead>
+        <tbody>
+          <tr><td>Gentle wake-up</td><td>Harsh beep</td><td><b>Sound + vibration</b></td><td>Light / sound</td></tr>
+          <tr><td>Voice morning briefing</td><td>After unlocking</td><td><b>Hold-to-ask</b></td><td>No</td></tr>
+          <tr><td>Always listening</td><td>Often</td><td><b>No (wake word OFF)</b></td><td>No</td></tr>
+          <tr><td>No notifications / scroll</td><td>No</td><td><b>Yes</b></td><td>Yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div>
+      <div class="cta">
+        <div>
+          <h4>Try it live on our table. Reserve Batch 1 free.</h4>
+          <p>Scan to hold one of the 10 &euro;80 founder units at <b>offhours.tech/preorder</b><br>Pay nothing today &mdash; we email when your unit is built and tested.</p>
+        </div>
+        <div class="qr"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 37 37" shape-rendering="crispEdges" role="img" aria-label="QR code for https://offhours.tech/preorder"><rect width="37" height="37" fill="#ffffff"/><path d="M4,4h7v1h-7zM12,4h1v1h-1zM14,4h2v1h-2zM17,4h3v1h-3zM23,4h2v1h-2zM26,4h7v1h-7zM4,5h1v1h-1zM10,5h1v1h-1zM12,5h2v1h-2zM15,5h3v1h-3zM20,5h2v1h-2zM26,5h1v1h-1zM32,5h1v1h-1zM4,6h1v1h-1zM6,6h3v1h-3zM10,6h1v1h-1zM13,6h2v1h-2zM16,6h1v1h-1zM20,6h1v1h-1zM24,6h1v1h-1zM26,6h1v1h-1zM28,6h3v1h-3zM32,6h1v1h-1zM4,7h1v1h-1zM6,7h3v1h-3zM10,7h1v1h-1zM12,7h1v1h-1zM15,7h2v1h-2zM18,7h2v1h-2zM21,7h1v1h-1zM23,7h1v1h-1zM26,7h1v1h-1zM28,7h3v1h-3zM32,7h1v1h-1zM4,8h1v1h-1zM6,8h3v1h-3zM10,8h1v1h-1zM15,8h2v1h-2zM18,8h1v1h-1zM20,8h5v1h-5zM26,8h1v1h-1zM28,8h3v1h-3zM32,8h1v1h-1zM4,9h1v1h-1zM10,9h1v1h-1zM17,9h1v1h-1zM19,9h3v1h-3zM23,9h1v1h-1zM26,9h1v1h-1zM32,9h1v1h-1zM4,10h7v1h-7zM12,10h1v1h-1zM14,10h1v1h-1zM16,10h1v1h-1zM18,10h1v1h-1zM20,10h1v1h-1zM22,10h1v1h-1zM24,10h1v1h-1zM26,10h7v1h-7zM12,11h3v1h-3zM16,11h1v1h-1zM19,11h3v1h-3zM24,11h1v1h-1zM4,12h1v1h-1zM6,12h2v1h-2zM9,12h3v1h-3zM15,12h1v1h-1zM17,12h1v1h-1zM19,12h1v1h-1zM21,12h2v1h-2zM26,12h1v1h-1zM29,12h1v1h-1zM31,12h2v1h-2zM4,13h1v1h-1zM7,13h2v1h-2zM11,13h3v1h-3zM15,13h1v1h-1zM17,13h3v1h-3zM22,13h7v1h-7zM32,13h1v1h-1zM4,14h3v1h-3zM8,14h1v1h-1zM10,14h1v1h-1zM14,14h1v1h-1zM16,14h2v1h-2zM20,14h3v1h-3zM25,14h3v1h-3zM30,14h2v1h-2zM5,15h3v1h-3zM11,15h1v1h-1zM13,15h2v1h-2zM16,15h1v1h-1zM20,15h1v1h-1zM22,15h1v1h-1zM25,15h1v1h-1zM28,15h1v1h-1zM32,15h1v1h-1zM8,16h1v1h-1zM10,16h1v1h-1zM12,16h1v1h-1zM14,16h1v1h-1zM18,16h2v1h-2zM21,16h1v1h-1zM29,16h2v1h-2zM4,17h1v1h-1zM6,17h1v1h-1zM8,17h1v1h-1zM11,17h3v1h-3zM15,17h1v1h-1zM18,17h1v1h-1zM20,17h1v1h-1zM23,17h1v1h-1zM25,17h2v1h-2zM30,17h3v1h-3zM6,18h1v1h-1zM9,18h2v1h-2zM12,18h2v1h-2zM16,18h2v1h-2zM19,18h8v1h-8zM28,18h1v1h-1zM30,18h3v1h-3zM4,19h2v1h-2zM8,19h1v1h-1zM14,19h2v1h-2zM18,19h1v1h-1zM20,19h1v1h-1zM24,19h1v1h-1zM27,19h2v1h-2zM31,19h1v1h-1zM5,20h2v1h-2zM8,20h1v1h-1zM10,20h1v1h-1zM12,20h1v1h-1zM14,20h2v1h-2zM18,20h3v1h-3zM22,20h1v1h-1zM24,20h2v1h-2zM27,20h3v1h-3zM31,20h1v1h-1zM5,21h1v1h-1zM7,21h3v1h-3zM12,21h1v1h-1zM16,21h1v1h-1zM18,21h1v1h-1zM20,21h1v1h-1zM22,21h1v1h-1zM24,21h2v1h-2zM27,21h1v1h-1zM29,21h3v1h-3zM4,22h1v1h-1zM7,22h1v1h-1zM10,22h2v1h-2zM13,22h10v1h-10zM25,22h1v1h-1zM30,22h1v1h-1zM9,23h1v1h-1zM11,23h2v1h-2zM17,23h2v1h-2zM21,23h1v1h-1zM26,23h1v1h-1zM30,23h1v1h-1zM5,24h1v1h-1zM7,24h1v1h-1zM10,24h1v1h-1zM14,24h1v1h-1zM17,24h2v1h-2zM20,24h11v1h-11zM12,25h1v1h-1zM14,25h2v1h-2zM19,25h2v1h-2zM22,25h3v1h-3zM28,25h5v1h-5zM4,26h7v1h-7zM12,26h2v1h-2zM15,26h2v1h-2zM18,26h2v1h-2zM21,26h4v1h-4zM26,26h1v1h-1zM28,26h2v1h-2zM31,26h1v1h-1zM4,27h1v1h-1zM10,27h1v1h-1zM12,27h3v1h-3zM17,27h3v1h-3zM24,27h1v1h-1zM28,27h2v1h-2zM4,28h1v1h-1zM6,28h3v1h-3zM10,28h1v1h-1zM14,28h1v1h-1zM21,28h1v1h-1zM24,28h5v1h-5zM30,28h1v1h-1zM32,28h1v1h-1zM4,29h1v1h-1zM6,29h3v1h-3zM10,29h1v1h-1zM12,29h1v1h-1zM14,29h2v1h-2zM17,29h1v1h-1zM21,29h1v1h-1zM25,29h1v1h-1zM27,29h3v1h-3zM31,29h1v1h-1zM4,30h1v1h-1zM6,30h3v1h-3zM10,30h1v1h-1zM12,30h3v1h-3zM17,30h1v1h-1zM20,30h1v1h-1zM22,30h1v1h-1zM24,30h2v1h-2zM27,30h1v1h-1zM30,30h1v1h-1zM32,30h1v1h-1zM4,31h1v1h-1zM10,31h1v1h-1zM13,31h1v1h-1zM15,31h1v1h-1zM24,31h2v1h-2zM27,31h1v1h-1zM29,31h1v1h-1zM31,31h1v1h-1zM4,32h7v1h-7zM12,32h1v1h-1zM14,32h5v1h-5zM20,32h1v1h-1zM22,32h1v1h-1zM24,32h3v1h-3zM28,32h1v1h-1zM31,32h1v1h-1z" fill="#121013"/></svg></div>
+      </div>
+      <div class="foot">
+        <span>hello@offhours.tech &middot; @offhours</span>
+        <span>14-day return &middot; 1-yr normal-use repair/replace (4% reserve)</span>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

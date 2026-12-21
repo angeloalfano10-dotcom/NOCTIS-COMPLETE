@@ -18,8 +18,9 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       # The runner already has the Android SDK (ANDROID_HOME); only make sure platform 36 is there.
       - run: |
+          set -euo pipefail
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses >/dev/null || true
+          (set +o pipefail; yes | "$SDKM" --licenses >/dev/null)
           "$SDKM" "platforms;android-36" "build-tools;36.0.0"
       - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug bundleRelease validateReleaseBundle
       - uses: actions/upload-artifact@v4

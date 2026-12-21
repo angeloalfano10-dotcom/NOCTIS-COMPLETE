@@ -187,6 +187,12 @@ data class LocalData(
     val sharingAllowedAt: Long? = null,
     /** The last night fetched from NOCTIS, "<channel tail>:<start>", so it is fetched once. */
     val nightReceipt: String = "",
+    /** Queued alarm list waiting to retry when NOCTIS comes back online. */
+    val pendingAlarms: List<DeviceAlarm>? = null,
+    /** Alarm revision the clock had when [pendingAlarms] was queued, so reconnect never overwrites newer clock edits. */
+    val pendingAlarmsBaseRevision: Int? = null,
+    /** True when a previous `forget()` could not reach NOCTIS. */
+    val pendingErase: Boolean = false,
 ) {
     val aiPending get() = aiRevision != aiSentRevision
     val contactsPending get() = contactsRevision != contactsSentRevision
@@ -195,18 +201,23 @@ data class LocalData(
         "guest" to guest, "onboarded" to onboarded, "ai" to ai.json(), "aiRevision" to aiRevision, "aiSentRevision" to aiSentRevision,
         "contacts" to contacts.toJson { it.json() }, "contactsRevision" to contactsRevision,
         "contactsSentRevision" to contactsSentRevision, "place" to place?.json(), "sharingAllowedAt" to sharingAllowedAt,
-        "nightReceipt" to nightReceipt).toString()
+        "nightReceipt" to nightReceipt,
+        "pendingAlarms" to pendingAlarms?.toJson { it.json() },
+        "pendingAlarmsBaseRevision" to pendingAlarmsBaseRevision,
+        "pendingErase" to pendingErase).toString()
 
     companion object {
         fun from(s: String?): LocalData {
             if (s.isNullOrEmpty()) return LocalData()
             return try {
                 val j = JSONObject(s)
+                val queued = if (!j.has("pendingAlarms") || j.isNull("pendingAlarms")) null else DeviceAlarm.list(j.optJSONArray("pendingAlarms"))
+                val queuedBaseRev = if (queued == null || !j.has("pendingAlarmsBaseRevision") || j.isNull("pendingAlarmsBaseRevision")) null else j.intOrNull("pendingAlarmsBaseRevision")
                 LocalData(j.bool("guest"), j.bool("onboarded"), AiSettings.from(j.obj("ai")), j.optInt("aiRevision"),
                     j.optInt("aiSentRevision"), Contact.list(j.optJSONArray("contacts")), j.optInt("contactsRevision"),
                     j.optInt("contactsSentRevision"), Place.from(j.obj("place")),
                     if (j.isNull("sharingAllowedAt") || !j.has("sharingAllowedAt")) null else j.optLong("sharingAllowedAt"),
-                    j.str("nightReceipt"))
+                    j.str("nightReceipt"), queued, queuedBaseRev, j.bool("pendingErase", false))
             } catch (e: Exception) { LocalData() }
         }
     }

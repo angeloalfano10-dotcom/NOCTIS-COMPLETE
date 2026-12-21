@@ -1,13 +1,17 @@
 // A small stand-in for ntfy.sh, inside the bridge: the same URLs and message format the iPhone app, the Android app
 // and NOCTIS already use (POST /<topic>, GET /<topic>/json?since=...&poll=1, streaming GET /<topic>/json).
 // Messages live in memory for 12 hours (ntfy.sh keeps them 12 hours too); the bridge's own state is kept in storage.
-import { randomHex } from "./crypto.js";
+import { randomHex, streamReadLimited } from "./crypto.js";
 
 export const TOPIC_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const KEEP_MS = 12 * 3600 * 1000;
 const PER_TOPIC = 40;
 const MAX_TOPICS = 500;
 const MAX_SUBS_PER_TOPIC = 16;
+const MAX_SUBS_PER_IP = 8;
+const MAX_POSTS_PER_IP_MIN = 120;
+const MAX_POSTS_PER_TOPIC_MIN = 60;
+const RATE_WINDOW_MS = 60 * 1000;
 const MAX_BODY = 4096;
 const MESSAGE_ID = /^[a-f0-9]{12}$/;  // randomHex(6), sometimes all digits
 const BOARD_POLL_BYTES = 5000;        // night_transport.inc discards larger responses
@@ -17,10 +21,49 @@ const KEEPALIVE_MS = 30 * 1000;
 const enc = new TextEncoder();
 
 export class Relay {
-  constructor() {
+  constructor({ maxTopics = MAX_TOPICS, maxPostsPerIp = MAX_POSTS_PER_IP_MIN, maxPostsPerTopic = MAX_POSTS_PER_TOPIC_MIN, maxSubsPerIp = MAX_SUBS_PER_IP } = {}) {
+    this.maxTopics = maxTopics;
+    this.maxPostsPerIp = maxPostsPerIp;
+    this.maxPostsPerTopic = maxPostsPerTopic;
+    this.maxSubsPerIp = maxSubsPerIp;
     this.topics = new Map();         // topic -> [{id, time, ms, event, topic, message}]
+    this.lastUsed = new Map();       // topic -> last activity timestamp (ms)
     this.subs = new Map();           // topic -> Set(fn(msg))
+    this.ipSubs = new Map();         // ip -> count of active SSE streams
+    this.ipPosts = new Map();        // ip -> [timestamps]
+    this.topicPosts = new Map();     // topic -> [timestamps]
+    this.protectedTopics = new Set();// authenticated board / calendar / phone topics immune to eviction
     this.onPublish = null;           // (topic, msg) => void, for the bridge's own topics
+    this.authorizeRead = null;       // optional (topic, request, url) => Promise<boolean>|boolean
+  }
+
+  protect(topic) {
+    if (topic) this.protectedTopics.add(topic);
+  }
+
+  unprotect(topic) {
+    this.protectedTopics.delete(topic);
+  }
+
+  _checkWindow(map, key, limit, now = Date.now()) {
+    const cut = now - RATE_WINDOW_MS;
+    const list = (map.get(key) || []).filter((t) => t > cut);
+    if (list.length >= limit) {
+      map.set(key, list);
+      return false;
+    }
+    list.push(now);
+    map.set(key, list);
+    if (map.size > 2000) {
+      for (const [k, v] of map) {
+        if (!v.some((t) => t > cut)) map.delete(k);
+      }
+    }
+    return true;
+  }
+
+  touch(topic, ms = Date.now()) {
+    this.lastUsed.set(topic, ms);
   }
 
   publish(topic, message, { quiet = false, keep = false, boardWall } = {}) {
@@ -28,9 +71,10 @@ export class Relay {
     const msg = { id: randomHex(6), time: boardWall ?? Math.floor(ms / 1000), event: "message", topic, message: String(message) };
     let list = this.topics.get(topic);
     if (!list) {
-      if (this.topics.size >= MAX_TOPICS) this.evictIdle();
+      if (this.topics.size >= this.maxTopics) this.evictIdle();
       this.topics.set(topic, (list = []));
     }
+    this.touch(topic, ms);
     if (keep) for (const m of list) m.keep = false;      // only the newest kept message outlives the 12 hours
     list.push({ ...msg, ms, keep });
     if (list.length > PER_TOPIC) list.splice(0, list.length - PER_TOPIC);
@@ -44,37 +88,62 @@ export class Relay {
   // the newest message of a topic (what NOCTIS's "since=latest" asks for)
   latest(topic) {
     const list = this.topics.get(topic);
+    if (list) this.touch(topic);
     return list && list.length ? strip(list[list.length - 1]) : null;
   }
 
   since(topic, since) {
     const list = this.topics.get(topic) || [];
+    if (list.length) this.touch(topic);
     if (since === "latest") return list.length ? [strip(list[list.length - 1])] : [];
     if (since === "all" || since === undefined || since === null || since === "") return since === "all" ? list.map(strip) : [];
     // Recognise a cursor even after eviction, when a lookup alone cannot distinguish it from a timestamp.
     if (!MESSAGE_ID.test(since) && /^\d+$/.test(since)) return list.filter((m) => m.time >= +since).map(strip);
     const i = list.findIndex((m) => m.id === since);                   // a message id: the ones after it
-    return i < 0 ? list.map(strip) : list.slice(i + 1).map(strip);
+    // If a 12-hex message ID cursor has been evicted, return [] instead of re-dumping the entire topic history.
+    if (i < 0) return [];
+    return list.slice(i + 1).map(strip);
   }
 
   tidy() {
     const cut = Date.now() - KEEP_MS;
     for (const [t, list] of this.topics) {
       const keep = list.filter((m) => m.ms >= cut || m.keep);
-      if (!keep.length && !(this.subs.get(t) || new Set()).size) this.topics.delete(t);
-      else if (keep.length !== list.length) this.topics.set(t, keep);
+      if (!keep.length && !(this.subs.get(t) || new Set()).size) {
+        this.topics.delete(t);
+        this.lastUsed.delete(t);
+      } else if (keep.length !== list.length) {
+        this.topics.set(t, keep);
+      }
     }
   }
 
   evictIdle() {
-    for (const [t, list] of this.topics) {
-      if ((this.subs.get(t) || new Set()).size) continue;
-      if (list.some((m) => m.keep)) continue;
-      this.topics.delete(t);
-      if (this.topics.size < MAX_TOPICS) return;
+    this.tidy();
+    if (this.topics.size < this.maxTopics) return;
+    // Evict least-recently-used idle non-kept, non-protected topics first; never evict protected active topics unless forced.
+    const pick = (allowKept, allowSubscribed, allowProtected = false) => {
+      let best = null, bestAt = Infinity;
+      for (const [t, list] of this.topics) {
+        if (!allowProtected && this.protectedTopics.has(t)) continue;
+        if (!allowSubscribed && (this.subs.get(t) || new Set()).size) continue;
+        if (!allowKept && list.some((m) => m.keep)) continue;
+        const at = this.lastUsed.get(t) ?? 0;
+        if (at < bestAt) { best = t; bestAt = at; }
+      }
+      return best;
+    };
+    const victim = pick(false, false, false) ?? pick(true, false, false) ?? pick(true, true, false);
+    if (victim !== null) {
+      this.topics.delete(victim);
+      this.lastUsed.delete(victim);
     }
-    const oldest = this.topics.keys().next().value;
-    if (oldest !== undefined) this.topics.delete(oldest);
+  }
+
+  stats() {
+    let subscribers = 0;
+    for (const s of this.subs.values()) subscribers += s.size;
+    return { topics: this.topics.size, limit: this.maxTopics, subscribers };
   }
 
   subscribe(topic, fn) {
@@ -82,22 +151,33 @@ export class Relay {
     if (!s) this.subs.set(topic, (s = new Set()));
     if (s.size >= MAX_SUBS_PER_TOPIC) return null;
     s.add(fn);
+    this.touch(topic);
     return () => { s.delete(fn); if (!s.size) this.subs.delete(topic); };
   }
 
   // the HTTP side; returns null when the path isn't a relay path
   async handle(request, url) {
     const path = url.pathname.replace(/^\/+/, "");
-    const [topic, kind] = path.split("/");
+    const parts = path.split("/");
+    if (parts.length > 2) return null;
+    const [topic, kind] = parts;
     if (!topic || !TOPIC_RE.test(topic)) return null;
-    if ((request.method === "POST" || request.method === "PUT") && !kind) {
-      const lenHeader = Number(request.headers.get("content-length") || 0);
-      if (lenHeader > MAX_BODY) return json({ error: "message too large" }, 413);
-      const body = await request.text();
-      if (enc.encode(body).byteLength > MAX_BODY) return json({ error: "message too large" }, 413);
+    if (kind !== undefined && kind !== "json") return null;
+    const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    if ((request.method === "POST" || request.method === "PUT") && kind === undefined) {
+      if (!this._checkWindow(this.ipPosts, ip, this.maxPostsPerIp) || !this._checkWindow(this.topicPosts, topic, this.maxPostsPerTopic)) {
+        return json({ error: "rate limit exceeded" }, 429);
+      }
+      let raw;
+      try { raw = await streamReadLimited(request, MAX_BODY); }
+      catch (e) { return json({ error: e.status === 413 ? "message too large" : "invalid body" }, e.status || 400); }
+      const body = new TextDecoder().decode(raw);
       return json(this.publish(topic, body));
     }
     if (request.method !== "GET" || (kind !== "json" && kind !== undefined)) return null;
+    if (this.authorizeRead && !(await this.authorizeRead(topic, request, url))) {
+      return json({ error: "unauthorized" }, 401);
+    }
     const since = url.searchParams.get("since");
     const poll = url.searchParams.get("poll") === "1" || url.searchParams.get("poll") === "true";
     const first = this.since(topic, since === null && !poll ? "" : since ?? "all");
@@ -126,6 +206,8 @@ export class Relay {
     }
 
     // a stream: what is there, then new messages as they arrive, a keepalive every 30 s, closed after 5 minutes
+    const curIpSubs = this.ipSubs.get(ip) || 0;
+    if (curIpSubs >= this.maxSubsPerIp) return json({ error: "too many listeners" }, 429);
     const { readable, writable } = new TransformStream();
     const w = writable.getWriter();
     let closed = false;
@@ -135,12 +217,16 @@ export class Relay {
       w.close().catch(() => {});
       return json({ error: "too many listeners" }, 429);
     }
+    this.ipSubs.set(ip, curIpSubs + 1);
     const ka = setInterval(() => write({ id: randomHex(6), time: Math.floor(Date.now() / 1000), event: "keepalive", topic }), KEEPALIVE_MS);
     const end = setTimeout(close, STREAM_MS);
+    const ipSubs = this.ipSubs;
     function close() {
       if (closed) return;
       closed = true;
       unsub();
+      const left = (ipSubs.get(ip) || 1) - 1;
+      if (left <= 0) ipSubs.delete(ip); else ipSubs.set(ip, left);
       clearInterval(ka);
       clearTimeout(end);
       w.close().catch(() => {});

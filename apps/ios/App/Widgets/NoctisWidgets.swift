@@ -123,13 +123,19 @@ struct StageProvider: TimelineProvider {
             // Nothing written ahead: redraw each quarter hour anyway, so at least the sky keeps time.
             dates = stride(from: 0.0, through: 4 * 3600, by: WidgetBoard.step).map { now.addingTimeInterval($0) }
         }
-        // Each minute for the first hour and a half, so "in 8 h 15 min" and the clock (when there is no alarm) are
-        // always right to the minute; quarter hours after that. The app writes a new timeline long before it runs out.
-        let minute = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
-        let minutes = (1...90).map { minute.addingTimeInterval(Double($0) * 60) }
-        dates = Array(Set(dates + minutes)).sorted()
-        let entries = dates.map { StageEntry(date: $0, board: board, snapshot: snapshot) }
-        completion(Timeline(entries: entries, policy: .after(dates.last ?? end)))
+        // Smart event-boundary entries: start with board transitions, add alarm/bedtime boundaries when present,
+        // and fall back to quarter-hour steps without spamming 90+ per-minute timeline entries.
+        var boundaryDates = Set(dates)
+        boundaryDates.insert(now)
+        if let alarmAt = snapshot.nextRingAt, alarmAt > now, alarmAt <= end {
+            boundaryDates.insert(alarmAt)
+        }
+        if let bedtime = board?.bedtime, bedtime > now, bedtime <= end {
+            boundaryDates.insert(bedtime)
+        }
+        let sortedDates = boundaryDates.sorted()
+        let entries = sortedDates.map { StageEntry(date: $0, board: board, snapshot: snapshot) }
+        completion(Timeline(entries: entries, policy: .after(sortedDates.last ?? end)))
     }
 }
 

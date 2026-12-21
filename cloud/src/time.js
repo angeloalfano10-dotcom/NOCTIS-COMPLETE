@@ -30,11 +30,25 @@ function offsetMs(tz, ms) {
   return Date.UTC(p.y, p.m - 1, p.d, p.H, p.M, p.S) - Math.floor(ms / 1000) * 1000;
 }
 
-// a wall-clock time in a zone -> the instant (ms)
+// Tolerated clock drift (seconds) between board RTC and Cloudflare edge wall clock.
+// Widened from 20s to 60s to tolerate brief NTP drift / slow Wi-Fi handshakes while still blocking stale replays.
+export const BOARD_WALL_DRIFT_S = 60;
+
+// a wall-clock time in a zone -> the instant (ms), handling DST gaps and fall-back deterministically
 export function zonedToUtc(y, m, d, H = 0, M = 0, S = 0, tz) {
   const guess = Date.UTC(y, m - 1, d, H, M, S);
-  let t = guess - offsetMs(tz, guess);
-  t = guess - offsetMs(tz, t);
+  const off1 = offsetMs(tz, guess);
+  let t = guess - off1;
+  const off2 = offsetMs(tz, t);
+  if (off2 !== off1) {
+    t = guess - off2;
+    // Check if the requested wall time falls inside a DST spring-forward gap.
+    const check = parts(t, tz);
+    if (check.y !== y || check.m !== m || check.d !== d || check.H !== H || check.M !== M) {
+      // Advance to the valid instant immediately after the gap using the pre-transition offset.
+      t = guess - off1;
+    }
+  }
   return t;
 }
 

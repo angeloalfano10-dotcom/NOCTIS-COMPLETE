@@ -26,9 +26,12 @@ ESP32S3_CHIP_ID = 9
 
 
 def message(m: dict) -> bytes:
-    """The exact bytes that are signed."""
+    """The exact bytes that are signed (includes url, rollout, and pause)."""
+    pause_int = 1 if m.get("pause") else 0
+    rollout = int(m.get("rollout", 100))
+    url = m.get("url", "")
     return (f"NOCTIS-OTA-{FORMAT}\n{m['board']}\n{m['channel']}\n{m['version']}\n{m['min_version']}\n"
-            f"{m['size']}\n{m['sha256']}\n{m['notes']}\n").encode()
+            f"{m['size']}\n{m['sha256']}\n{m['notes']}\n{url}\n{rollout}\n{pause_int}\n").encode()
 
 
 def sign(private_key, m: dict) -> str:
@@ -51,8 +54,17 @@ def verify_signature(public: bytes, m: dict) -> bool:
         return False
 
 
-def load_private_key(path: Path = PRIVATE_KEY):
-    return serialization.load_pem_private_key(path.read_bytes(), password=None)
+def load_private_key(path: Path = PRIVATE_KEY, password: bytes | None = None):
+    raw = path.read_bytes()
+    pw = password
+    if pw is None and os.environ.get("NOCTIS_OTA_KEY_PASSPHRASE"):
+        pw = os.environ["NOCTIS_OTA_KEY_PASSPHRASE"].encode("utf-8")
+    try:
+        return serialization.load_pem_private_key(raw, password=pw)
+    except TypeError:
+        import getpass
+        entered = getpass.getpass(f"Passphrase for {path}: ").encode("utf-8")
+        return serialization.load_pem_private_key(raw, password=entered)
 
 
 def public_bytes(private_key) -> bytes:

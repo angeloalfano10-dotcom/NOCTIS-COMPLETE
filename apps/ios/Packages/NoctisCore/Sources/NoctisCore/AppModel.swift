@@ -146,8 +146,9 @@ public final class AppModel {
 
     // MARK: Derived
 
+    /// Signed-out users return to `.welcome` without clearing their device `link` or `local.onboarded` flag,
+    /// so signing back in resumes straight to `.main` without re-pairing.
     public var gate: Gate {
-        if linked && local.onboarded { return .main }
         if person == nil && !local.guest { return .welcome }
         return local.onboarded ? .main : .setup
     }
@@ -167,7 +168,7 @@ public final class AppModel {
     }
 
     /// Changes made on this phone that NOCTIS hasn't confirmed yet.
-    public var hasPendingChanges: Bool { linked && (local.aiPending || local.contactsPending) }
+    public var hasPendingChanges: Bool { linked && (local.aiPending || local.contactsPending || local.pendingAlarms != nil) }
 
     // MARK: Starting
 
@@ -278,25 +279,24 @@ public final class AppModel {
         mutate { $0.guest = false }
     }
 
-    /// Deletes everything, in this order: NOCTIS forgets this phone, the account is deleted, then the phone is cleared.
-    /// If the account needs a fresh sign-in first, nothing else changes and `needsRecentSignIn` comes back: sign in again
-    /// (`account.reauthenticate`) and call this again. Steps already done are skipped.
+    /// Deletes everything safely: verifies/deletes the account FIRST so a `needsRecentSignIn` error never leaves an
+    /// erased device with an intact account, then asks NOCTIS to forget this phone, then clears the phone.
     public func deleteEverything() async -> DeleteOutcome {
         guard !isDeleting else { return .failed("") }
         isDeleting = true
         defer { isDeleting = false }
 
-        if let l = link {                                           // 1. NOCTIS forgets this phone and what it was told (best effort)
-            refreshTask?.cancel()
-            let bridge = bridges.bridge(for: l)
-            if await eraseAtNoctis(bridge) != .wiped { _ = try? await bridge.unlink() }
-            clearLink()
-        }
-        if person != nil {                                          // 2. the account
+        if person != nil {                                          // 1. the account (checks recent sign-in before any wipe)
             do { try await account.deleteAccount() }
             catch AccountError.needsRecentSignIn { return .needsRecentSignIn }
             catch let e as AccountError { return .failed(e.message) }
             catch { return .failed(AccountError.failed("").message) }
+        }
+        if let l = link {                                           // 2. NOCTIS forgets this phone and what it was told
+            refreshTask?.cancel()
+            let bridge = bridges.bridge(for: l)
+            if await eraseAtNoctis(bridge) != .wiped { _ = try? await bridge.unlink() }
+            clearLink()
         }
         wipePhone()                                                 // 3. this phone
         return .done
@@ -320,7 +320,6 @@ public final class AppModel {
         weatherState = .loading
         reach = .unlinked
         reachNote = nil
-        alarmsConfirmedAt = nil
         externalSleepSummary = nil
         pairing = .idle
         toast = nil
@@ -352,6 +351,7 @@ public final class AppModel {
             let bridge = bridges.bridge(for: l)
             let erased = await eraseAtNoctis(bridge)
             forgot = erased != .notReached
+            mutate { $0.pendingErase = !forgot }
             if erased != .wiped { _ = try? await bridge.unlink() }
             clearLink()
         }
@@ -363,22 +363,18 @@ public final class AppModel {
 
     enum Erased: Equatable { case wiped, cleared, notReached }
 
-    /// Asks NOCTIS's online service to delete what it holds for the owner. First the one `forget` request, which wipes the
-    /// owner record, the Google tokens, the calendar feed and this phone's link on the service (`.wiped`). A service that
-    /// doesn't know `forget` yet gets the older requests instead: the name and notes about the owner emptied, the people
-    /// list emptied, Google disconnected (`.cleared`). Gives up after a few seconds (`.notReached`).
+    /// Asks NOCTIS's online service to delete what it holds for the owner. Always attempts `forget()` over the relay
+    /// regardless of stale cached `reach == .offline`. Falls back to the older clear requests if `forget()` fails, and
+    /// returns `.notReached` if neither reaches the service.
     private func eraseAtNoctis(_ bridge: any BridgeAPI) async -> Erased {
-        if reach == .online || reach == .checking {
-            let wiped: Bool? = await Self.within(seconds: 15) { () async -> Bool in
-                do { try await bridge.forget(); return true } catch { return false }
-            }
-            if wiped == true { return .wiped }
+        let wiped: Bool? = await Self.within(seconds: 15) { () async -> Bool in
+            do { try await bridge.forget(); return true } catch { return false }
         }
+        if wiped == true { return .wiped }
         return await clearAtNoctis(bridge) ? .cleared : .notReached
     }
 
     private func clearAtNoctis(_ bridge: any BridgeAPI) async -> Bool {
-        guard reach == .online else { return false }
         var cleared = local.ai
         cleared.nickname = ""
         cleared.about = ""
@@ -694,6 +690,31 @@ public final class AppModel {
                 guard link?.channel == channel else { return }
                 mutate { $0.contactsSentRevision = revision }
                 adopt(state)
+            } else if let queuedAlarms = local.pendingAlarms {
+                let baseRevision = local.pendingAlarmsBaseRevision
+                let state: RemoteState
+                do {
+                    if let device = bridge as? SealedBridge, let baseRevision {
+                        state = try await device.replace(queuedAlarms, revision: baseRevision)
+                    } else {
+                        state = try await bridge.alarms(queuedAlarms)
+                    }
+                } catch let e as BridgeError {
+                    if case .refused = e {
+                        mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
+                        if Self.isRevisionConflict(e) {
+                            throw BridgeError.refused("Queued alarm changes conflicted with edits on NOCTIS and were cleared. Review your alarms.")
+                        }
+                    }
+                    throw e
+                }
+                guard link?.channel == channel else { return }
+                if !state.boardOffline {
+                    mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
+                    adopt(state)
+                } else {
+                    return
+                }
             } else {
                 return
             }
@@ -895,10 +916,11 @@ public final class AppModel {
         }
         isSavingAlarms = true
         defer { isSavingAlarms = false }
+        let baseRevision = remote?.revision
         do {
             let bridge = bridges.bridge(for: l)
             let state: RemoteState
-            if let device = bridge as? SealedBridge, let revision = remote?.revision {
+            if let device = bridge as? SealedBridge, let revision = baseRevision {
                 state = try await device.replace(list, revision: revision)
             } else {
                 state = try await bridge.alarms(list)
@@ -926,6 +948,7 @@ public final class AppModel {
                 return .conflict(latest: acknowledged, revision: state.revision,
                                  message: "The clock returned different alarms. Review its changes before retrying.")
             }
+            mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
             say(Say.alarmsSet)
             return .saved(acknowledged)
         } catch let e as BridgeError {
@@ -937,12 +960,15 @@ public final class AppModel {
                 await refreshAndWait(force: true)
                 return .conflict(latest: alarms ?? [], revision: remote?.revision, message: e.message)
             }
+            let temporary = e.isTemporary || reach == .offline
+            if temporary { mutate { $0.pendingAlarms = list; $0.pendingAlarmsBaseRevision = baseRevision } }
             say(e.message)
-            return .failed(message: e.message, staleConnection: e.isTemporary || reach == .offline)
+            return .failed(message: e.message, staleConnection: temporary)
         } catch {
-            let msg = "Couldn’t save alarms right now."
+            mutate { $0.pendingAlarms = list; $0.pendingAlarmsBaseRevision = baseRevision }
+            let msg = "Couldn’t save alarms right now. Saved to retry when NOCTIS reconnects."
             say(msg)
-            return .failed(message: msg, staleConnection: reach == .offline)
+            return .failed(message: msg, staleConnection: true)
         }
     }
 
@@ -1001,13 +1027,17 @@ public final class AppModel {
         externalSleepSummary = await externalSleep.readSleepSummary(from: night.start, to: night.end)
     }
 
-    /// The sleep endpoint is available only through the linked, sealed channel.
-    func nightCommand(_ op: String, start: Date? = nil) async throws -> JSON {
-        guard let link, let bridge = bridges.bridge(for: link) as? SealedBridge else { throw BridgeError.notLinked }
-        let args: JSON = start.map { JSON.object(["start": .number($0.timeIntervalSince1970)]) } ?? [:]
-        let reply = try await bridge.call(op, args: args)
+    /// Public sleep-tracking RPC (`start` / `finish`) for parity with Android.
+    public func night(op: String, startSeconds: Int? = nil) async throws -> JSON {
+        guard let link else { throw BridgeError.notLinked }
+        let reply = try await bridges.bridge(for: link).night(op: op, startSeconds: startSeconds)
         guard self.link?.channel == link.channel else { throw BridgeError.notLinked }
         return reply
+    }
+
+    /// The sleep endpoint is available only through the linked, sealed channel.
+    func nightCommand(_ op: String, start: Date? = nil) async throws -> JSON {
+        try await night(op: op, startSeconds: start.map { Int($0.timeIntervalSince1970) })
     }
 
     public func wakeNow(alarm: DeviceAlarm) async -> Bool {

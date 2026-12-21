@@ -21,7 +21,7 @@ void hal_wake_sound(uint8_t tone, uint8_t level); /* tone ID and volume/phrase s
 void hal_sound_stop(void);
 void hal_vibrate(uint16_t ms);              /* pulse the hub's vibration motor, if fitted */
 bool hal_settings_load(const char *key, void *buf, size_t len);
-void hal_settings_save(const char *key, const void *buf, size_t len);
+bool hal_settings_save(const char *key, const void *buf, size_t len);
 void hal_open_test_app(void);               /* board self-test app */
 const char *hal_name(void);                 /* "board" or "simulator" */
 

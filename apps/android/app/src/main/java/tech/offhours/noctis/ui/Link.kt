@@ -78,7 +78,16 @@ fun CodeInput(code: String, onChange: (String) -> Unit, onDone: () -> Unit, modi
     val breath = androidx.compose.animation.core.rememberInfiniteTransition(label = "breath").animateFloat(1f, 0.55f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "b")
     BasicTextField(
-        value = code, onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(6)) },
+        value = code,
+        onValueChange = { v ->
+            val parsedLink = PairingRules.parseCodeOrLink(v)
+            val next = if (parsedLink != null && v.contains("noctis://", ignoreCase = true)) {
+                parsedLink
+            } else {
+                v.filter { it.isDigit() }.take(6)
+            }
+            onChange(next)
+        },
         modifier = modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }
             .semantics { contentDescription = "Six-digit code from NOCTIS" },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
@@ -118,8 +127,8 @@ fun LinkPanel(ui: Ui, m: AppModel, onLinked: () -> Unit, showsHeading: Boolean =
     fun submit() {
         local = null
         m.dismissPairingError()
-        val normalized = PairingRules.normalize(code)
-        if (normalized == null) { local = "The code has six digits."; return }
+        val normalized = PairingRules.parseCodeOrLink(code)
+        if (normalized == null) { local = "Enter the six digits or a valid pairing link."; return }
         actions.consentThen { m.pair(normalized) }
     }
 
@@ -132,14 +141,18 @@ fun LinkPanel(ui: Ui, m: AppModel, onLinked: () -> Unit, showsHeading: Boolean =
             if (showsHeading) Txt("Link your NOCTIS.", headingStyle, P.primary, Modifier.semantics { heading() })
             Tile {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Step(1, "Hold NOCTIS’s face and say “Link my phone.”", "It listens while you hold it.")
-                    Step(2, "NOCTIS reads out a six-digit code.", "Type it here. It works for 10 minutes.")
+                    Step(1, "Hold NOCTIS’s face and say “Link my phone.”", "No wake word. It only listens while you hold it.")
+                    Step(2, "Enter the six-digit code.", "Type it here or open a NOCTIS pairing link. It works for 10 minutes.")
                 }
             }
             CodeInput(code, { code = it; if (local != null) local = null; m.dismissPairingError() }, ::submit, error = failure != null, working = working)
             failure?.let { Notice(it, NoticeKind.Error) }
             PillButton("Link NOCTIS", ::submit, busy = working, enabled = code.length == 6)
             Txt("You’ll be asked to agree to sharing before anything is sent.", T.Footnote, P.secondary)
+        }
+    }
+    if (!ui.linked) {
+        Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
             SmallPill("Look around with sample data", actions.preview)
         }
     }

@@ -9,9 +9,9 @@ knows your calendar and email, and talks when you hold to ask. This repo holds e
 | [`apps/android/`](apps/android) | Android app 3.0.0 (Kotlin, Compose) for Google Play | `Noctis-ios` / `android/` | `cd apps/android && ./gradlew testDebugUnitTest assembleDebug` (needs the Android SDK) |
 | [`firmware/`](firmware) | The device: NOCTIS OS for the Waveshare ESP32-S3 board, the PC simulator, the PC bridge | `Nickx777/noctis-os` | Start with [firmware/AGENTS.md](firmware/AGENTS.md) (ESP-IDF 6.1 on Windows) |
 | [`website/`](website) | offhours.tech: home, preorder form, waitlist, API functions | `Nickx777/offhours-website` | `cd website && node dev.mjs` then open http://localhost:3010, `npm test` |
-| [`cloud/`](cloud) | Cloud Worker patches (relay, software updates) with offline tests. The Worker itself is not in any repo yet | `Noctis-ios` / `docs/cloud-worker` | [cloud/worker-patches/README.md](cloud/worker-patches/README.md) |
+| [`cloud/`](cloud) | Cloudflare Worker `noctis-bridge` (`cloud/src/`) with relay, calendar sync, OTA updates, and offline tests (plus legacy `worker-patches/`) | `Noctis-ios` / `cloud/src/` | `cd cloud && npm test` · deploy: `cd cloud && npx wrangler deploy` |
 | [`design/`](design) | Mockups, App Store and Play Store pictures, website renders | project files | pictures only |
-| [`business/`](business) | Pitch deck and buyer questions (price plans and company report left out: the repo is public) | project files | PDFs and one HTML page |
+| [`business/`](business) | Updated pitch deck (`NOCTIS-from-idea-to-business.html`/`.pdf`), buyer FAQ, marketing plan, shotlist, trade-fair sheet, and unboxing card. Internal financial/playbook files (`unit-economics.html`, `NOCTIS-sales-and-money-playbook.md`, `BATCH1-LAUNCH-KIT.md`) are gitignored for local-only use. | project files | Markdown, HTML, PDF |
 | [`.claude/skills/`](.claude/skills) | The design and web skills Claude uses when working on this repo | `angeloalfano10-dotcom/Claude-skills-` | loaded automatically by Claude Code |
 | [`scripts/check.sh`](scripts/check.sh) | One command that runs every check that works on a normal computer | new | `scripts/check.sh` |
 
@@ -45,5 +45,4 @@ added again in this repo's Settings, because secrets do not move with the code.
   To deploy from here, set the Vercel project's Root Directory to `website`. Until then, changes here do not reach offhours.tech.
 - Moving the folders changed the workflows: they were rewritten for `apps/ios` and `apps/android` and have not run
   here yet. The first push shows if one needs a fix.
-- Not in any repo (kept elsewhere): the Cloud Worker source (only patches are in `cloud/`), the Android and iPhone
-  signing keys, team chat exports and the share certificate.
+- Not in any repo (kept elsewhere): the Android and iPhone signing keys, team chat exports and the share certificate. (The full Cloud Worker source lives in `cloud/src/`.)

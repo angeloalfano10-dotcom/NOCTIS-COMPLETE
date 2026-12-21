@@ -199,6 +199,8 @@ public enum ShortcutActionRunner {
 public enum HealthAccess: Equatable, Sendable {
     case unavailable
     case notAsked
+    /// Authorization prompt was shown, but Apple Health returned no sleep samples (cannot distinguish denial from empty data).
+    case requestedNoData
     case allowed
     case denied
 }

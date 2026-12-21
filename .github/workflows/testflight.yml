@@ -24,7 +24,7 @@ jobs:
       run:
         working-directory: apps/ios
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
       - name: Check the secrets are there (says which one is missing, in plain words)
         env:
@@ -106,6 +106,15 @@ jobs:
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
+          case "$TEAM_ID" in
+            ??????????) ;;
+            *) echo "::error::APPLE_TEAM_ID must be exactly 10 alphanumeric characters."; exit 1 ;;
+          esac
+          if ! printf '%s' "$TEAM_ID" | grep -Eq '^[A-Z0-9]{10}$'; then
+            echo "::error::APPLE_TEAM_ID must match ^[A-Z0-9]{10}$."
+            exit 1
+          fi
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

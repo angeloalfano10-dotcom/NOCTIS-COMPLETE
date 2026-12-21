@@ -57,13 +57,21 @@ fun AlarmsSection(ui: Ui, m: AppModel) {
     val haptic = Haptic()
     var draft by remember { mutableStateOf<List<DeviceAlarm>?>(null) }
     var saveJob by remember { mutableStateOf<Job?>(null) }
+    var failedList by remember { mutableStateOf<List<DeviceAlarm>?>(null) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     val alarms = ui.alarms
     val list = draft ?: alarms.orEmpty()
 
     suspend fun send(next: List<DeviceAlarm>): Boolean {
         draft = next
+        saveError = null
+        failedList = null
         val ok = m.saveAlarms(next)
         if (draft == next) draft = null
+        if (!ok) {
+            failedList = next
+            saveError = "Save wasn’t confirmed on NOCTIS. Check that it’s online and try again."
+        }
         haptic(if (ok) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
         return ok
     }
@@ -77,7 +85,15 @@ fun AlarmsSection(ui: Ui, m: AppModel) {
             SmallPill("Refresh alarms", { m.refresh(force = true) })
         } else {
             Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (list.isEmpty()) Tile(padding = 0.dp) { RowItem(Glyphs.Moon, "No alarms yet", "Add one and NOCTIS wakes you gently, with sound.") }
+                saveError?.let { msg ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Notice(msg, NoticeKind.Error)
+                        failedList?.let { retry ->
+                            SmallPill("Try again", { scope.launch { send(retry) } })
+                        }
+                    }
+                }
+                if (list.isEmpty()) Tile(padding = 0.dp) { RowItem(Glyphs.Moon, "No alarms yet", "Add one and NOCTIS wakes you gently, with sound and vibration. Your phone can stay on silent.") }
                 else Tile(padding = 0.dp) {
                     list.forEachIndexed { i, a ->
                         if (i > 0) Hairline()
@@ -109,7 +125,7 @@ private fun AlarmRow(a: DeviceAlarm, is24: Boolean, onEdit: () -> Unit, onToggle
             Txt(alarmTime(a, is24), T.Big.copy(fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)), if (a.on) P.primary else P.secondary)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Glyphs.Speaker, tint = P.secondary, size = 16.dp)
-                Txt(a.tone?.let { DeviceAlarm.TONES.getOrNull(it) } ?: "Sound set on NOCTIS", T.Small, P.secondary)
+                Txt(a.tone?.let { DeviceAlarm.ALL_TONES.getOrNull(it) } ?: "Sound set on NOCTIS", T.Small, P.secondary)
             }
             a.date?.takeIf { a.days.isEmpty() }?.let { Txt("On ${it.take(4)}-${it.drop(4).take(2)}-${it.takeLast(2)}", T.Small, P.secondary) }
             if (a.omit != null) Txt("Next occurrence skipped or already rung", T.Small, P.secondary)
@@ -157,7 +173,7 @@ fun AlarmSheet(m: AppModel, ui: Ui, alarm: DeviceAlarm?, onClose: () -> Unit) {
             Segmented(DeviceAlarm.WINDOWS.map { if (it == 0) "Off" else "$it min" }, DeviceAlarm.WINDOWS.indexOf(a.window).coerceAtLeast(0),
                 { a = a.copy(window = DeviceAlarm.WINDOWS[it]) }, "Wake window")
             Footnote(if (a.window == 0) "NOCTIS rings at the time exactly."
-            else "During a tracked night, NOCTIS may wake you up to ${a.window} minutes early, if it hears you stir. Otherwise it rings at the set time.")
+            else "During a tracked night, NOCTIS may wake you up to ${a.window} minutes early based on room sound. Otherwise it rings at the set time.")
         }
         if (failed) Notice("Save wasn’t confirmed. Close this sheet and refresh alarms before editing again.", NoticeKind.Error)
         if (!isNew) PillButton("Delete alarm", { confirmDelete = true }, kind = Kind.Destructive)

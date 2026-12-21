@@ -3,7 +3,7 @@
 // Google hands the access to this bridge (/oauth/callback). Tokens live in the Durable Object's storage.
 // Same interface as composio.js (connected, run, authorize, disconnectAll), so the rest of the bridge didn't change.
 import * as T from "./time.js";
-import { randomHex } from "./crypto.js";
+import { b64, randomHex, safeEqual } from "./crypto.js";
 
 export const TOOLKITS = { googlecalendar: "Google Calendar", gmail: "Gmail" };
 const SCOPES = {
@@ -12,6 +12,27 @@ const SCOPES = {
 };
 const CAL = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const START_MINUTES = 30;          // a connect link works for 30 minutes
+const OAUTH_COOKIE = "noctis_oauth_state";
+const STRICT_EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+function base64url(bytes) {
+  return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function pkceChallenge(verifier) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return base64url(new Uint8Array(digest));
+}
+
+function readCookie(header, name) {
+  if (!header) return "";
+  for (const part of String(header).split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return "";
+}
 
 export class Google {
   constructor(env, store, base) {
@@ -20,6 +41,8 @@ export class Google {
     this.store = store;
     this.base = base.replace(/\/+$/, "");
     this.redirect = this.base + "/oauth/callback";
+    this._refreshing = new Map();
+    this._revGen = new Map();
   }
 
   key(user, tk) { return `google:${user}:${tk}`; }
@@ -32,29 +55,54 @@ export class Google {
 
   // a short link (fits a QR code) that sends the browser on to Google's sign-in
   async authorize(user, toolkit) {
-    const state = randomHex(16);
-    await this.store.put("gstate:" + state, { user, toolkit, made: Date.now() });
+    const state = randomHex(24);
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const nonce = randomHex(16);
+    await this.store.put("gstate:" + state, { user, toolkit, verifier, nonce, made: Date.now() });
     return `${this.base}/connect/${state}`;
   }
 
-  async startUrl(state) {
+  async startRedirect(state) {
+    if (!/^[a-f0-9]{32,64}$/.test(String(state || ""))) return null;
     const s = await this.store.get("gstate:" + state);
     if (!s || Date.now() - s.made > START_MINUTES * 60000) return null;
     const q = new URLSearchParams({
       client_id: this.id, redirect_uri: this.redirect, response_type: "code", access_type: "offline", prompt: "consent",
       include_granted_scopes: "true", scope: "openid email " + SCOPES[s.toolkit], state,
     });
-    return "https://accounts.google.com/o/oauth2/v2/auth?" + q;
+    if (s.verifier) {
+      q.set("code_challenge", await pkceChallenge(s.verifier));
+      q.set("code_challenge_method", "S256");
+    }
+    const headers = new Headers({ Location: "https://accounts.google.com/o/oauth2/v2/auth?" + q });
+    if (s.nonce) {
+      headers.append("Set-Cookie", `${OAUTH_COOKIE}=${s.nonce}; Path=/oauth/callback; HttpOnly; SameSite=Lax; Secure; Max-Age=${START_MINUTES * 60}`);
+    }
+    return new Response(null, { status: 302, headers });
+  }
+
+  async startUrl(state) {
+    const res = await this.startRedirect(state);
+    return res ? res.headers.get("Location") : null;
   }
 
   // Google sends the browser back here; returns {user, toolkit, email} or throws with a message for the page
-  async callback(url) {
+  async callback(url, request = null) {
     const state = url.searchParams.get("state") || "";
+    if (!/^[a-f0-9]{32,64}$/.test(state)) throw new Error("This link has run out. Start again from the offhours app or NOCTIS.");
     const s = await this.store.get("gstate:" + state);
     await this.store.delete("gstate:" + state);
     if (url.searchParams.get("error")) throw new Error(url.searchParams.get("error") === "access_denied" ? "You didn't allow access." : "Google said: " + url.searchParams.get("error"));
     if (!s || Date.now() - s.made > START_MINUTES * 60000) throw new Error("This link has run out. Start again from the offhours app or NOCTIS.");
-    const tok = await this.token({ grant_type: "authorization_code", code: url.searchParams.get("code") || "", redirect_uri: this.redirect });
+    if (request && s.nonce) {
+      const cookieNonce = readCookie(request.headers.get("cookie"), OAUTH_COOKIE);
+      if (!cookieNonce || !(await safeEqual(cookieNonce, s.nonce))) {
+        throw new Error("Sign-in session did not match. Start again from the offhours app or NOCTIS.");
+      }
+    }
+    const fields = { grant_type: "authorization_code", code: url.searchParams.get("code") || "", redirect_uri: this.redirect };
+    if (s.verifier) fields.code_verifier = s.verifier;
+    const tok = await this.token(fields);
     if (!tok.refresh_token) throw new Error("Google didn't give lasting access. Try again.");
     const email = emailOf(tok.id_token);
     await this.store.put(this.key(s.user, s.toolkit), { refresh: tok.refresh_token, access: tok.access_token,
@@ -79,20 +127,34 @@ export class Google {
     const r = await this.rec(user, tk);
     if (!r || !r.refresh) throw new Error(`${TOOLKITS[tk]} isn't connected. Connect it in the offhours app, under Connections.`);
     if (!force && r.access && Date.now() < r.exp - 60000) return r.access;
-    let tok;
-    try {
-      tok = await this.token({ grant_type: "refresh_token", refresh_token: r.refresh });
-    } catch (e) {
-      if (e.code === "invalid_grant") {                 // access withdrawn at Google: forget it, show "connect" again
-        await this.store.delete(this.key(user, tk));
-        throw new Error(`${TOOLKITS[tk]} access was withdrawn. Connect it again in the offhours app.`);
+    const lockKey = this.key(user, tk);
+    const pending = this._refreshing.get(lockKey);
+    if (pending) return pending;
+    const startGen = this._revGen?.get(lockKey) || 0;
+    const task = (async () => {
+      let tok;
+      try {
+        tok = await this.token({ grant_type: "refresh_token", refresh_token: r.refresh });
+      } catch (e) {
+        if (e.code === "invalid_grant") {                 // access withdrawn at Google: forget it, show "connect" again
+          await this.store.delete(lockKey);
+          throw new Error(`${TOOLKITS[tk]} access was withdrawn. Connect it again in the offhours app.`);
+        }
+        throw e;
       }
-      throw e;
-    }
-    Object.assign(r, { access: tok.access_token, exp: Date.now() + (tok.expires_in || 3600) * 1000 });
-    if (tok.refresh_token) r.refresh = tok.refresh_token;
-    await this.store.put(this.key(user, tk), r);
-    return r.access;
+      const next = { ...r, access: tok.access_token, exp: Date.now() + (tok.expires_in || 3600) * 1000 };
+      if (tok.refresh_token) next.refresh = tok.refresh_token;
+      const curGen = this._revGen?.get(lockKey) || 0;
+      const current = await this.store.get(lockKey);
+      if (curGen !== startGen || !current || !current.refresh) {
+        throw new Error(`${TOOLKITS[tk]} was disconnected. Connect it again in the offhours app.`);
+      }
+      await this.store.put(lockKey, next);
+      return next.access;
+    })();
+    this._refreshing.set(lockKey, task);
+    try { return await task; }
+    finally { if (this._refreshing.get(lockKey) === task) this._refreshing.delete(lockKey); }
   }
 
   async api(user, tk, method, url, body) {
@@ -114,7 +176,9 @@ export class Google {
     const enc = encodeURIComponent;
     switch (slug) {
       case "GOOGLECALENDAR_EVENTS_LIST": {
-        const q = new URLSearchParams();
+        const q = new URLSearchParams({
+          fields: "summary,items(id,summary,start,end,location,description,visibility,extendedProperties)",
+        });
         for (const [k, v] of [["singleEvents", a.singleEvents], ["orderBy", a.orderBy], ["maxResults", a.maxResults],
           ["timeMin", a.timeMin], ["timeMax", a.timeMax], ["q", a.query]]) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
         return this.api(user, "googlecalendar", "GET", `${CAL}?${q}`);
@@ -153,14 +217,34 @@ export class Google {
   }
 
   async disconnectAll(user, toolkit) {
+    const lockKey = this.key(user, toolkit);
+    this._revGen = this._revGen || new Map();
+    this._revGen.set(lockKey, (this._revGen.get(lockKey) || 0) + 1);
     const r = await this.rec(user, toolkit);
     if (!r) return 0;
     try {
       await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", signal: AbortSignal.timeout(10000),
         headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: r.refresh }) });
     } catch { /* forget it here anyway */ }
-    await this.store.delete(this.key(user, toolkit));
+    await this.store.delete(lockKey);
     return 1;
+  }
+
+  async pruneStates() {
+    if (!this.store?.list) return 0;
+    const cut = Date.now() - START_MINUTES * 60000;
+    const opts = { prefix: "gstate:", limit: 100 };
+    if (this._stateCursor) opts.startAfter = this._stateCursor;
+    const entries = await this.store.list(opts);
+    const old = [];
+    let count = 0, lastKey = null;
+    for (const [k, s] of entries) {
+      count++; lastKey = k;
+      if (!s || typeof s.made !== "number" || s.made < cut) old.push(k);
+    }
+    this._stateCursor = count === 100 ? lastKey : undefined;
+    if (old.length) await this.store.delete(old);
+    return old.length;
   }
 }
 
@@ -171,9 +255,17 @@ function b64utf8(text) {
   return btoa(s);
 }
 
-function mime(to, subject, body) {
+export function mime(to, subject, body) {
+  const cleanTo = String(to || "").trim();
+  const cleanSubject = String(subject || "");
+  if (/[\r\n,;<>\0]/.test(cleanTo) || !STRICT_EMAIL_RE.test(cleanTo)) {
+    throw new Error("Invalid email recipient.");
+  }
+  if (/[\r\n\0]/.test(cleanSubject)) {
+    throw new Error("Invalid email subject.");
+  }
   const b = b64utf8(body).replace(/.{76}/g, "$&\r\n");
-  const msg = [`To: ${to}`, `Subject: =?UTF-8?B?${b64utf8(subject)}?=`, "MIME-Version: 1.0",
+  const msg = [`To: ${cleanTo}`, `Subject: =?UTF-8?B?${b64utf8(cleanSubject)}?=`, "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", b].join("\r\n");
   return b64utf8(msg).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -188,7 +280,7 @@ function emailOf(idToken) {
 }
 
 export function page(title, text, ok = true) {
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · offhours</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0B0A0C;color:#F5F2EC;font:16px/1.5 Manrope,system-ui,-apple-system,Segoe UI,sans-serif}

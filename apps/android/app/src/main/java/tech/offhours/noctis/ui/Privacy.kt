@@ -43,7 +43,7 @@ enum class PrivacyPart(val title: String) {
             PrivacyLine(Glyphs.Mail, "Your account", "Your name and email address, if you signed in. Nothing if you use the app without an account."),
             PrivacyLine(Glyphs.People, "People", "Names and email addresses of the people NOCTIS may write to for you."),
             PrivacyLine(Glyphs.Calendar, "Calendar and email", "Only if you connect them. From Google Calendar, NOCTIS gets event titles and times. With Gmail it sends notes you have approved; it doesn’t read your inbox."),
-            PrivacyLine(Glyphs.Moon, "Alarms and room sound levels", "Alarms sync both ways. During a tracked night NOCTIS sends room sound levels and counts of short sounds, never audio."))
+            PrivacyLine(Glyphs.Moon, "Alarms and room sound levels", "No wake word: NOCTIS only listens while you hold or double-tap its face. Alarms sync both ways. During a tracked night it sends room sound levels and burst counts, never audio."))
         Receivers -> listOf(
             PrivacyLine(Glyphs.Device, "NOCTIS’s own online service", "Run by offhours on Cloudflare. Messages are sealed on this phone and opened only by the service, to sync with your NOCTIS."),
             PrivacyLine(Glyphs.Voice, Disclosure.ASSISTANT_SERVICE, "NOCTIS talks through an online voice and chat service run by another company. Parts of what you share are passed to it so NOCTIS can answer as you asked. Its answers are written by an AI service."),

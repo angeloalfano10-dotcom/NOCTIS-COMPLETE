@@ -590,7 +590,9 @@ static const char *alarm_label(void) {
   static char b[64]; time_t when; int slot;
   if (now_s() < 1735689600) return "Set time in Settings";
   if (!noctis_alarm_next(now_s(), &when, &slot)) return "No alarm set";
-  const noctis_alarm_t *a = noctis_alarm_at(slot); char d[24];
+  const noctis_alarm_t *a = noctis_alarm_at(slot);
+  if (!a) return "No alarm set";
+  char d[24];
   noctis_alarm_describe(a, d, sizeof d);
   snprintf(b, sizeof b, "%s · %s", a->label[0] ? a->label : "Alarm", d);
   return b;
@@ -1068,11 +1070,13 @@ static void alarm_engine(lv_timer_t *t) {
   if (slot >= 0) {
     preview_sunrise = false;
     const noctis_alarm_t *a = noctis_alarm_at(slot);
+    if (!a) { nx_os_dawn(0); mirror_next(now); return; }
     if (!secs) {
       s_ring_slot = slot;
       snprintf(s_label, sizeof s_label, "%s", a->label);
       ring();
-    } else nx_os_dawn(1.f - secs / (60.f * a->sunrise_min));
+    } else if (a->sunrise_min > 0) nx_os_dawn(1.f - secs / (60.f * a->sunrise_min));
+    else nx_os_dawn(0);
   } else if (preview_sunrise) {
     uint32_t elapsed = lv_tick_elaps(demo_start);
     if (elapsed >= 20000) ring();

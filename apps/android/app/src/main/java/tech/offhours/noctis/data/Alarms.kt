@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -12,7 +13,7 @@ import java.util.Locale
 /** NOCTIS stores alarms, evaluates wake windows and rings independently of the phone.
  *
  *  On the wire (op `alarms`, and `alarms` in NOCTIS's state): `{"id":"a1","time":"06:30","days":[1,2,3,4,5],"window":30,"on":true}`.
- *  Days count from Monday (1) to Sunday (7); no days means once, at the next 06:30. */
+ *  Days count from Monday (1) to Sunday (7); no days means once, at the next 06:30 or `date`. */
 data class DeviceAlarm(
     val id: String = newId(),
     val hour: Int = 7,
@@ -26,35 +27,57 @@ data class DeviceAlarm(
     val omit: String? = null,
     val zone: String? = null,
     val tone: Int? = null,
-    /** The `light` value NOCTIS keeps for this alarm. The app doesn't offer it; it is kept as NOCTIS has it. */
+    /** Legacy `light` value decoded harmlessly from older JSON; no UI picker or outgoing default. */
     val sunrise: Int? = null,
 ) {
     init {
         require(hour in 0..23 && minute in 0..59) { "bad time" }
     }
 
+    private fun normalizedWindow(): Int {
+        val clamped = window.coerceIn(0, 45)
+        return if (clamped in WINDOWS) clamped else WINDOWS.minByOrNull { kotlin.math.abs(it - clamped) } ?: 0
+    }
+
     fun json(): JSONObject {
         val o = jsonOf("id" to id, "time" to String.format(Locale.US, "%02d:%02d", hour, minute),
-            "days" to JSONArray(days.sorted().distinct().filter { it in 1..7 }), "window" to window.coerceIn(0, 60), "on" to on)
-        tone?.let { o.put("tone", it) }
-        sunrise?.let { o.put("light", it) }
+            "days" to JSONArray(days.sorted().distinct().filter { it in 1..7 }), "window" to normalizedWindow(), "on" to on)
+        if (days.isEmpty() && date != null && DATE_KEY_REGEX.matches(date)) {
+            o.put("date", date)
+            date.toIntOrNull()?.let { o.put("targetDate", it) }
+        }
+        if (omit != null && DATE_KEY_REGEX.matches(omit)) o.put("omit", omit)
+        zone?.takeIf { it.isNotBlank() }?.let { o.put("zone", it) }
+        tone?.takeIf { it in ALL_TONES.indices }?.let { o.put("tone", it) }
         return o
     }
 
-    /** The next time it rings after [now], null when it is off. */
+    /** Resolves a local date & time in [tz] cleanly across DST gaps and overlaps. */
+    private fun resolveZoned(day: LocalDate, tz: ZoneId): ZonedDateTime {
+        val ldt = LocalDateTime.of(day, LocalTime.of(hour, minute))
+        val offsets = tz.rules.getValidOffsets(ldt)
+        return if (offsets.size > 1) {
+            ZonedDateTime.ofLocal(ldt, tz, offsets.first())
+        } else {
+            ZonedDateTime.ofLocal(ldt, tz, null)
+        }
+    }
+
+    /** The next time it rings after [now], null when it is off or skipped. */
     fun next(now: ZonedDateTime): ZonedDateTime? {
         if (!on) return null
         val tz = zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: now.zone
         val local = now.withZoneSameInstant(tz)
         val d = date
-        if (days.isEmpty() && d != null && d.length == 8) {
+        if (days.isEmpty() && d != null && DATE_KEY_REGEX.matches(d)) {
+            if (omit == d) return null
             val day = runCatching { LocalDate.of(d.take(4).toInt(), d.substring(4, 6).toInt(), d.takeLast(2).toInt()) }.getOrNull() ?: return null
-            val at = ZonedDateTime.of(LocalDateTime.of(day, java.time.LocalTime.of(hour, minute)), tz)
+            val at = resolveZoned(day, tz)
             return if (at.isAfter(now)) at else null
         }
         for (ahead in 0..14) {
             val day = local.toLocalDate().plusDays(ahead.toLong())
-            val at = ZonedDateTime.of(LocalDateTime.of(day, java.time.LocalTime.of(hour, minute)), tz)
+            val at = resolveZoned(day, tz)
             if (!at.isAfter(now)) continue
             if (omit != null && String.format(Locale.US, "%04d%02d%02d", day.year, day.monthValue, day.dayOfMonth) == omit) continue
             if (days.isEmpty() || day.dayOfWeek.value in days) return at
@@ -75,14 +98,25 @@ data class DeviceAlarm(
 
     companion object {
         val TONES = listOf("Chimes", "Birds", "Rain", "Waves")
+        val ALL_TONES = listOf(
+            "Chimes", "Birds", "Rain", "Waves",
+            "First Light", "Porcelain Waltz", "East Window", "Orbit",
+            "Daybreak Run", "Terracotta", "Open Road", "River Lanterns", "Amber Courtyard",
+        )
         val LIGHTS = listOf(0, 5, 10, 20)
         val WINDOWS = listOf(0, 10, 20, 30, 45)
+        private val DATE_KEY_REGEX = Regex("^\\d{8}$")
         const val LIMIT = 8
 
         fun newId(): String = "a" + (java.util.Random().nextInt(Int.MAX_VALUE - 1) + 1).toString(36)
 
         fun shortDay(d: Int) = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[d.coerceIn(1, 7) - 1]
         fun longDay(d: Int): String = DayOfWeek.of(d.coerceIn(1, 7)).getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+
+        private fun snapWindow(raw: Int): Int {
+            val clamped = raw.coerceIn(0, 45)
+            return if (clamped in WINDOWS) clamped else WINDOWS.minByOrNull { kotlin.math.abs(it - clamped) } ?: 0
+        }
 
         fun from(j: JSONObject): DeviceAlarm? {
             val parts = j.str("time").split(':')
@@ -92,9 +126,12 @@ data class DeviceAlarm(
             if (id.isEmpty() || parts.size != 2 || h == null || m == null || h !in 0..23 || m !in 0..59) return null
             return DeviceAlarm(
                 id = id, hour = h, minute = m, days = j.optJSONArray("days").ints().filter { it in 1..7 }.distinct().sorted(),
-                window = (j.intOrNull("window") ?: 0).coerceIn(0, 60), on = j.bool("on", true),
-                date = j.strOrNull("date"), omit = j.strOrNull("omit"),
-                tone = j.intOrNull("tone")?.takeIf { it in TONES.indices }, sunrise = j.intOrNull("light")?.takeIf { it in LIGHTS })
+                window = snapWindow(j.intOrNull("window") ?: 0), on = j.bool("on", true),
+                date = j.strOrNull("date")?.takeIf { DATE_KEY_REGEX.matches(it) },
+                omit = j.strOrNull("omit")?.takeIf { DATE_KEY_REGEX.matches(it) },
+                zone = j.strOrNull("zone")?.trim()?.ifEmpty { null },
+                tone = j.intOrNull("tone")?.takeIf { it in ALL_TONES.indices },
+                sunrise = j.intOrNull("light")?.takeIf { it in LIGHTS })
         }
 
         fun list(a: JSONArray?): List<DeviceAlarm> = a.objects().mapNotNull { from(it) }

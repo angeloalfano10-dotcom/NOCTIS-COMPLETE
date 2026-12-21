@@ -245,6 +245,42 @@ static void build(nx_eyes *E, nx_beh_id id) {
       s->wide = 0; s->lift = -4; s->lidT = .48f; s->gy = 12; s->sq = .12f; s->k = 36; s->c = 11;
       s = add(E, 2400, M_LIFT | M_LT | M_GY | M_SQ | M_K | M_C); s->lift = 0; s->lidT = 0; s->gy = 0; s->sq = 0; s->k = 120; s->c = 18;
       end_at(E, 2950); break;
+    /* ---- Marketing / Comedy Studio emotions ---- */
+    case NX_B_FOCUSED:
+      s = add(E, 0, M_LT | M_LB | M_WIDE | M_GX | M_GY | M_K | M_C);
+      s->lidT = .18f; s->lidB = .14f; s->wide = .16f; s->gx = 0; s->gy = -3; s->k = 180; s->c = 22;
+      s = add(E, 2200, M_LT | M_LB | M_WIDE | M_GY); s->lidT = 0; s->lidB = 0; s->wide = 0; s->gy = 0;
+      end_at(E, 2600); break;
+    case NX_B_JUDGING:
+      s = add(E, 0, M_LT | M_LB | M_GX | M_TILT | M_GK | M_GC | M_K | M_C);
+      s->lidT = .42f; s->lidB = .16f; s->gx = 18; s->tilt = -6; s->gk = 95; s->gc = 17; s->k = 140; s->c = 20;
+      s = add(E, 2100, M_LT | M_LB | M_GX | M_TILT); s->lidT = 0; s->lidB = 0; s->gx = 0; s->tilt = 0;
+      end_at(E, 2550); break;
+    case NX_B_DEADPAN:
+      s = add(E, 0, M_LT | M_LB | M_GX | M_GY | M_K | M_C);
+      s->lidT = .46f; s->lidB = .08f; s->gx = 0; s->gy = 2; s->k = 110; s->c = 24;
+      s = add(E, 1400, M_BLINK); s->blink = 1;
+      s = add(E, 2400, M_LT | M_LB | M_GY); s->lidT = 0; s->lidB = 0; s->gy = 0;
+      end_at(E, 2850); break;
+    case NX_B_SHOCKED:
+      s = add(E, 0, M_WIDE | M_LIFT | M_SQ | M_FN | M_K | M_C);
+      s->wide = .88f; s->lift = 10; s->sq = -.18f; s->fn = FN_SHAKE; s->k = 560; s->c = 24;
+      s = add(E, 360, M_FN); s->fn = FN_OFF;
+      s = add(E, 1800, M_WIDE | M_LIFT | M_SQ | M_K | M_C); s->wide = 0; s->lift = 0; s->sq = 0; s->k = 160; s->c = 20;
+      end_at(E, 2250); break;
+    case NX_B_EYEROLL:
+      s = add(E, 0, M_GX | M_GY | M_LT | M_GK | M_GC); s->gx = -16; s->gy = -12; s->lidT = .18f; s->gk = 130; s->gc = 16;
+      s = add(E, 380, M_GX | M_GY | M_LT); s->gx = 0; s->gy = -22; s->lidT = .28f;
+      s = add(E, 760, M_GX | M_GY | M_LT); s->gx = 16; s->gy = -10; s->lidT = .42f;
+      s = add(E, 1300, M_GX | M_GY | M_LT | M_K | M_C); s->gx = 0; s->gy = 4; s->lidT = .46f; s->k = 70; s->c = 15;
+      s = add(E, 2000, M_GX | M_GY | M_LT); s->gx = 0; s->gy = 0; s->lidT = 0;
+      end_at(E, 2450); break;
+    case NX_B_ANGRY:
+      s = add(E, 0, M_LT | M_LB | M_SQ | M_FN | M_GY | M_K | M_C);
+      s->lidT = .48f; s->lidB = .22f; s->sq = .14f; s->gy = 5; s->fn = FN_SHAKE; s->k = 340; s->c = 18;
+      s = add(E, 600, M_FN); s->fn = FN_OFF;
+      s = add(E, 1950, M_LT | M_LB | M_SQ | M_GY | M_K | M_C); s->lidT = 0; s->lidB = 0; s->sq = 0; s->gy = 0; s->k = 150; s->c = 20;
+      end_at(E, 2400); break;
     default: end_at(E, 0);
   }
 }
@@ -274,6 +310,10 @@ void nx_eyes_run(nx_eyes *E, nx_beh_id id, uint32_t now) {
   /* NOCTIS merge: no two the same: a random pace and a random size of movement each time */
   float pace = nx_eyes_rand(E, .78f, 1.3f), size = nx_eyes_rand(E, .75f, 1.25f);
   for (int i = 0; i < E->nsteps; i++) { E->steps[i].t = (uint16_t)(E->steps[i].t * pace); E->steps[i].gx *= size; E->steps[i].gy *= size; }
+  E->beh_on = true; E->beh_t0 = now; E->si = 0; E->prev_beh = id;
+}
+void nx_eyes_run_exact(nx_eyes *E, nx_beh_id id, uint32_t now) {
+  nx_eyes_end_beh(E); build(E, id);
   E->beh_on = true; E->beh_t0 = now; E->si = 0; E->prev_beh = id;
 }
 uint32_t nx_eyes_beh_len(const nx_eyes *E) { return E->nsteps ? E->steps[E->nsteps - 1].t : 0; }

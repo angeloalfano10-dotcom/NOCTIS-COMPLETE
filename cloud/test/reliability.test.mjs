@@ -45,7 +45,7 @@ const zone = "Europe/Chisinau";
     await bridge.bedReply(dn, { message });
   }
   await notify(9);
-  await notify(11, wallSeconds(zone) - 60);
+  await notify(11, wallSeconds(zone) - 90);
   assert.equal(bridge.snap.get("b")[1].revision, 10);
   await notify(11);
   await notify(11);

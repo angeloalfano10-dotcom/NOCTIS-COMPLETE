@@ -16,6 +16,7 @@ export class Composio {
   async api(method, path, body) {
     const r = await fetch(BASE + path, {
       method,
+      signal: AbortSignal.timeout(20000),
       headers: { "x-api-key": this.key, "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

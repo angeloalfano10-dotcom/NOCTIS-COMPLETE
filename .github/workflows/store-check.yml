@@ -7,6 +7,11 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - "apps/ios/**"
+      - "website/public/privacy.html"
+      - ".github/workflows/store-check.yml"
 
 jobs:
   check:
@@ -17,7 +22,7 @@ jobs:
         working-directory: apps/ios
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
       - name: Add the Firebase file, if the repository keeps one as a secret
         env:

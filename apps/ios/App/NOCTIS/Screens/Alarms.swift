@@ -199,7 +199,7 @@ enum AlarmCoordinator {
     }
 }
 
-/// One alarm row showing time, days/date, window, sunrise glow, tone, and skip-once badge.
+/// One alarm row showing time, days/date, window, tone, and skip-once badge.
 private struct AlarmRow: View {
     let alarm: DeviceAlarm
     let now: Date
@@ -216,8 +216,6 @@ private struct AlarmRow: View {
             : alarm.daysText
         var parts = [dayLabel]
         if alarm.window > 0 { parts.append("window \(alarm.window) min") }
-        let glow = alarm.sunrise ?? 10
-        parts.append(glow > 0 ? "screen glow \(glow) min" : "screen glow off")
         return parts.joined(separator: " · ")
     }
 
@@ -398,18 +396,6 @@ struct AlarmSheet: View {
                 }
             }
 
-            LabeledSection("Screen glow") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Segmented(items: ["Off", "5 min", "10 min", "20 min"], selection: Binding(
-                        get: { DeviceAlarm.lights.firstIndex(of: alarm.sunrise ?? 10) ?? 2 },
-                        set: { alarm.sunrise = DeviceAlarm.lights[$0] }
-                    ), title: "Screen glow")
-                    Footnote((alarm.sunrise ?? 10) == 0
-                             ? "The screen stays dark until it rings."
-                             : "NOCTIS’s screen warms up \(alarm.sunrise ?? 10) min before your latest ring. The sound and vibration do the waking.")
-                }
-            }
-
             LabeledSection("Tone & device controls") {
                 VStack(alignment: .leading, spacing: 12) {
                     AlarmTonePicker(
@@ -560,7 +546,7 @@ struct AlarmSheet: View {
     }
 }
 
-/// Visual timeline placing earliest wake, planned sunrise (when enabled), and latest ring on one axis.
+/// Visual timeline placing earliest wake and latest ring on one axis.
 struct AlarmTimelineView: View {
     let timeline: AlarmTimeline
 
@@ -575,8 +561,8 @@ struct AlarmTimelineView: View {
                             .frame(height: 6)
                             .padding(.horizontal, 8)
 
-                        // Active wake/sunrise span.
-                        let startX = 8 + CGFloat(min(timeline.earliestFraction, timeline.sunriseFraction ?? timeline.earliestFraction)) * w
+                        // Active wake window span.
+                        let startX = 8 + CGFloat(timeline.earliestFraction) * w
                         let endX = 8 + CGFloat(timeline.latestFraction) * w
                         Capsule()
                             .fill(LinearGradient(colors: Ink.sunriseColors, startPoint: .leading, endPoint: .trailing))
@@ -588,14 +574,6 @@ struct AlarmTimelineView: View {
                             .fill(Ink.secondary)
                             .frame(width: 12, height: 12)
                             .offset(x: 2 + CGFloat(timeline.earliestFraction) * w)
-
-                        // Planned sunrise marker (omitted when sunrise is Off).
-                        if let sunriseFrac = timeline.sunriseFraction {
-                            Circle()
-                                .fill(Ink.lamp)
-                                .frame(width: 12, height: 12)
-                                .offset(x: 2 + CGFloat(sunriseFrac) * w)
-                        }
 
                         // Latest ring marker.
                         Circle()
@@ -613,19 +591,6 @@ struct AlarmTimelineView: View {
                         value: timeline.earliestWake.formatted(date: .omitted, time: .shortened),
                         color: Ink.secondary
                     )
-                    if let sunrise = timeline.plannedSunrise {
-                        markerColumn(
-                            title: "Screen glow",
-                            value: sunrise.formatted(date: .omitted, time: .shortened),
-                            color: Ink.lamp
-                        )
-                    } else {
-                        markerColumn(
-                            title: "Screen glow",
-                            value: "Off",
-                            color: Ink.tertiary
-                        )
-                    }
                     markerColumn(
                         title: "Latest ring",
                         value: timeline.latestRing.formatted(date: .omitted, time: .shortened),

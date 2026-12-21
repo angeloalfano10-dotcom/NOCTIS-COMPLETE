@@ -246,7 +246,7 @@ static void open_mic(lv_event_t *e)
              "The assistant uses the microphone, so the test is a real conversation.\n\n"
              "Tap Start, then say something. If the microphone works, your words appear under "
              "the face and NOCTIS answers.\n\n"
-             "Also try saying \"Hey Willow\" from across the room.");
+             "Also try holding the face and speaking from across the room.");
     lv_obj_t *b = ui_button_main(scr, "Start", mic_talk, NULL);
     lv_obj_set_width(b, 412);
     lv_obj_set_pos(b, 34, 400);

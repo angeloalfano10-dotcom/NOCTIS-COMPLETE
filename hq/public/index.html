@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>offhours HQ — NOCTIS JARVIS × XP Control Center</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- WINDOWS XP WELCOME SCREEN × JARVIS AUTH -->
+  <div id="login-screen" class="xp-welcome" role="main">
+    <div class="xp-welcome-band top">
+      <div class="brand-strip">
+        <span class="mini-eyes" aria-hidden="true"><i></i><i></i></span>
+        <span><strong>offhours</strong> HQ &middot; NOCTIS Control Center</span>
+      </div>
+      <div class="welcome-status"><span class="led ok"></span><span id="srv-status">SYS ONLINE</span></div>
+    </div>
+    <div class="xp-welcome-stripe"></div>
+
+    <div class="xp-welcome-center">
+      <div class="welcome-left">
+        <div class="jarvis-core-hero" aria-hidden="true">
+          <div class="core-ring r1"></div>
+          <div class="core-ring r2"></div>
+          <div class="core-ring r3"></div>
+          <div class="core-inner">
+            <span class="core-eyes"><i></i><i></i></span>
+            <span class="core-label">NOCTIS</span>
+          </div>
+        </div>
+        <h1>offhours <span>HQ</span></h1>
+        <p class="welcome-sub">Centralized progress board, hardware Batch&nbsp;1 tracker &amp; company database.</p>
+        <div class="hud-mini-stats">
+          <div><span class="k">COGS</span><span class="v">€52</span></div>
+          <div><span class="k">BATCH 1</span><span class="v amber">€80</span></div>
+          <div><span class="k">REG</span><span class="v cyan">€100</span></div>
+          <div><span class="k">VAT</span><span class="v">0%</span></div>
+        </div>
+        <p class="welcome-hint">To begin, sign in with your team name and password — or join with the team invite code.</p>
+      </div>
+
+      <div class="welcome-divider"></div>
+
+      <div class="welcome-right">
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" data-auth-tab="login">Sign In</button>
+            <button type="button" class="auth-tab" data-auth-tab="register">Join Team</button>
+          </div>
+
+          <form id="login-form" class="auth-form">
+            <label>Team Name
+              <input id="login-name" name="name" type="text" placeholder="e.g. Angelo" autocomplete="username" required>
+            </label>
+            <label>Password
+              <input id="login-pass" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required>
+            </label>
+            <div id="login-err" class="form-err" hidden></div>
+            <button type="submit" class="xp-btn primary full">Log On to Control Center</button>
+          </form>
+
+          <form id="register-form" class="auth-form" hidden>
+            <label>Your Name
+              <input id="reg-name" name="name" type="text" placeholder="e.g. Angelo, Nicholas, Ben" autocomplete="username" required>
+            </label>
+            <label>Role (optional)
+              <input id="reg-role" name="role" type="text" placeholder="e.g. Founder, Firmware, Website">
+            </label>
+            <label>Password (10+ chars)
+              <input id="reg-pass" name="password" type="password" placeholder="Create password" autocomplete="new-password" required>
+            </label>
+            <label>Team Invite Code
+              <input id="reg-invite" name="inviteCode" type="text" placeholder="OFF-XXXX-XXXX" required>
+            </label>
+            <div id="reg-err" class="form-err" hidden></div>
+            <button type="submit" class="xp-btn primary full">Create Team Account</button>
+          </form>
+
+          <p class="auth-note" id="auth-note">First teammate to register with the invite code becomes Admin.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="xp-welcome-stripe bottom"></div>
+    <div class="xp-welcome-band bottom">
+      <span>Internal team console &middot; Keep invite code private</span>
+      <span id="login-clock" class="mono">--:--</span>
+    </div>
+  </div>
+
+  <!-- DESKTOP SHELL -->
+  <div id="desktop-screen" class="xp-desktop" hidden>
+    <!-- Desktop Icons -->
+    <nav class="desktop-icons" aria-label="Control center modules">
+      <button class="desk-icon" data-open-win="overview">
+        <span class="ico ico-jarvis">◎</span>
+        <span>JARVIS<br>Center</span>
+      </button>
+      <button class="desk-icon" data-open-win="board">
+        <span class="ico ico-board">▦</span>
+        <span>Progress<br>Board</span>
+      </button>
+      <button class="desk-icon" data-open-win="vault">
+        <span class="ico ico-vault">📁</span>
+        <span>Offhours<br>Database</span>
+      </button>
+      <button class="desk-icon" data-open-win="batch">
+        <span class="ico ico-batch">⬡</span>
+        <span>Batch 1<br>Tracker</span>
+      </button>
+      <button class="desk-icon" data-open-win="gate">
+        <span class="ico ico-gate">✓</span>
+        <span>Launch<br>Gate</span>
+      </button>
+      <button class="desk-icon" data-open-win="team">
+        <span class="ico ico-team">☺</span>
+        <span>Team &amp;<br>Decisions</span>
+      </button>
+    </nav>
+
+    <!-- Windows Layer -->
+    <div id="windows-layer" class="windows-layer">
+      <!-- 1. JARVIS OVERVIEW -->
+      <section class="xp-window" id="win-overview" data-win="overview" style="top:18px;left:108px;width:980px;height:610px;">
+        <header class="xp-titlebar" data-drag="overview">
+          <div class="title-left"><span class="t-ico">◎</span><span>JARVIS Control Center — offhours // NOCTIS</span></div>
+          <div class="title-btns">
+            <button class="t-btn" data-min="overview" title="Minimize">_</button>
+            <button class="t-btn" data-max="overview" title="Maximize">□</button>
+            <button class="t-btn close" data-close="overview" title="Close">×</button>
+          </div>
+        </header>
+        <div class="xp-menubar">
+          <button type="button" data-open-modal="task">+ New Task</button>
+          <button type="button" data-open-modal="vault">+ Vault Record</button>
+          <button type="button" data-open-modal="decision">+ Log Decision</button>
+          <button type="button" data-open-search="1">Search (Ctrl+K)</button>
+          <button type="button" id="btn-refresh">Refresh</button>
+        </div>
+        <div class="xp-win-body hud-body" id="overview-body"></div>
+      </section>
+
+      <!-- 2. PROGRESS BOARD -->
+      <section class="xp-window" id="win-board" data-win="board" hidden style="top:42px;left:140px;width:1040px;height:610px;">
+        <header class="xp-titlebar" data-drag="board">
+          <div class="title-left"><span class="t-ico">▦</span><span>Progress Board — Shared Team Kanban</span></div>
+          <div class="title-btns">
+            <button class="t-btn" data-min="board" title="Minimize">_</button>
+            <button class="t-btn" data-max="board" title="Maximize">□</button>
+            <button class="t-btn close" data-close="board" title="Close">×</button>
+          </div>
+        </header>
+        <div class="xp-toolbar">
+          <button type="button" class="xp-btn primary" data-open-modal="task">+ Add Task</button>
+          <select id="filter-track" aria-label="Filter by track">
+            <option value="">All Tracks</option>
+            <option>Firmware</option>
+            <option>Hardware</option>
+            <option>Cloud</option>
+            <option>Apps</option>
+            <option>Website</option>
+            <option>Business</option>
+            <option>Marketing</option>
+          </select>
+          <select id="filter-owner" aria-label="Filter by owner">
+            <option value="">All Owners</option>
+          </select>
+          <input id="filter-task-q" type="search" placeholder="Filter tasks..." class="xp-input">
+          <span class="toolbar-meta" id="board-summary">0 tasks</span>
+        </div>
+        <div class="xp-win-body" id="board-body"></div>
+      </section>
+
+      <!-- 3. DATABASE VAULT -->
+      <section class="xp-window" id="win-vault" data-win="vault" hidden style="top:64px;left:168px;width:960px;height:580px;">
+        <header class="xp-titlebar" data-drag="vault">
+          <div class="title-left"><span class="t-ico">📁</span><span>Offhours Database Vault — Specs, Docs &amp; Assets</span></div>
+          <div class="title-btns">
+            <button class="t-btn" data-min="vault" title="Minimize">_</button>
+            <button class="t-btn" data-max="vault" title="Maximize">□</button>
+            <button class="t-btn close" data-close="vault" title="Close">×</button>
+          </div>
+        </header>
+        <div class="xp-toolbar">
+          <button type="button" class="xp-btn primary" data-open-modal="vault">+ Add Record</button>
+          <select id="vault-cat" aria-label="Filter category">
+            <option value="">All Categories</option>
+            <option>Docs</option>
+            <option>Tools</option>
+            <option>Web</option>
+            <option>Cloud</option>
+            <option>Firmware</option>
+            <option>Apps</option>
+            <option>Hardware</option>
+            <option>Design</option>
+            <option>Suppliers</option>
+          </select>
+          <input id="vault-q" type="search" placeholder="Search offhours database..." class="xp-input grow">
+        </div>
+        <div class="xp-win-body" id="vault-body"></div>
+      </section>
+
+      <!-- 4. BATCH 1 TRACKER -->
+      <section class="xp-window" id="win-batch" data-win="batch" hidden style="top:54px;left:156px;width:1000px;height:590px;">
+        <header class="xp-titlebar" data-drag="batch">
+          <div class="title-left"><span class="t-ico">⬡</span><span>Hardware &amp; Batch 1 Tracker — €80 Founder Batch</span></div>
+          <div class="title-btns">
+            <button class="t-btn" data-min="batch" title="Minimize">_</button>
+            <button class="t-btn" data-max="batch" title="Maximize">□</button>
+            <button class="t-btn close" data-close="batch" title="Close">×</button>
+          </div>
+        </header>
+        <div class="xp-toolbar">
+          <button type="button" class="xp-btn primary" id="btn-add-unit">+ Add Unit Slot</button>
+          <span class="toolbar-meta" id="batch-summary">10 units</span>
+        </div>
+        <div class="xp-win-body" id="batch-body"></div>
+      </section>
+
+      <!-- 5. LAUNCH GATE -->
+      <section class="xp-window" id="win-gate" data-win="gate" hidden style="top:70px;left:195px;width:820px;height:560px;">
+        <header class="xp-titlebar" data-drag="gate">
+          <div class="title-left"><span class="t-ico">✓</span><span>Pre-Launch Readiness Gate — Go / No-Go</span></div>
+          <div class="title-btns">
+            <button class="t-btn" data-min="gate" title="Minimize">_</button>
+            <button class="t-btn" data-max="gate" title="Maximize">□</button>
+            <button class="t-btn close" data-close="gate" title="Close">×</button>
+          </div>
+        </header>
+        <div class="xp-toolbar">
+          <form id="gate-add-form" class="inline-form grow">
+            <input id="gate-new-label" type="text" placeholder="Add launch check item..." class="xp-input grow" required>
+            <input id="gate-new-owner" type="text" placeholder="Owner" class="xp-input sm">
+            <button type="submit" class="xp-btn primary">+ Add</button>
+          </form>
+        </div>
+        <div class="xp-win-body" id="gate-body"></div>
+      </section>
+
+      <!-- 6. TEAM & DECISIONS -->
+      <section class="xp-window" id="win-team" data-win="team" hidden style="top:60px;left:180px;width:920px;height:590px;">
+        <header class="xp-titlebar" data-drag="team">
+          <div class="title-left"><span class="t-ico">☺</span><span>Team Roster, Decisions &amp; Account Control</span></div>
+          <div class="title-btns">
+            <button class="t-btn" data-min="team" title="Minimize">_</button>
+            <button class="t-btn" data-max="team" title="Maximize">□</button>
+            <button class="t-btn close" data-close="team" title="Close">×</button>
+          </div>
+        </header>
+        <div class="xp-toolbar">
+          <button type="button" class="xp-btn primary" data-open-modal="decision">+ Log Decision</button>
+          <button type="button" class="xp-btn" id="btn-export-json" hidden>Export DB JSON</button>
+          <span class="toolbar-meta" id="team-summary">Logged in</span>
+        </div>
+        <div class="xp-win-body" id="team-body"></div>
+      </section>
+    </div>
+
+    <!-- START MENU -->
+    <div id="start-menu" class="xp-start-menu" hidden>
+      <div class="start-head">
+        <span class="start-avatar" id="start-avatar">O</span>
+        <div>
+          <div class="start-user" id="start-user-name">Team Member</div>
+          <div class="start-role" id="start-user-role">offhours HQ</div>
+        </div>
+      </div>
+      <div class="start-cols">
+        <div class="start-left">
+          <button type="button" class="sm-item" data-open-win="overview"><span class="sm-ico">◎</span><span><strong>JARVIS Center</strong><small>System telemetry &amp; feed</small></span></button>
+          <button type="button" class="sm-item" data-open-win="board"><span class="sm-ico">▦</span><span><strong>Progress Board</strong><small>Shared Kanban tasks</small></span></button>
+          <button type="button" class="sm-item" data-open-win="vault"><span class="sm-ico">📁</span><span><strong>Offhours Database</strong><small>Docs, specs &amp; links</small></span></button>
+          <button type="button" class="sm-item" data-open-win="batch"><span class="sm-ico">⬡</span><span><strong>Batch 1 Tracker</strong><small>Units #01–#10 &amp; buyers</small></span></button>
+          <button type="button" class="sm-item" data-open-win="gate"><span class="sm-ico">✓</span><span><strong>Launch Gate</strong><small>Go / no-go checklist</small></span></button>
+          <button type="button" class="sm-item" data-open-win="team"><span class="sm-ico">☺</span><span><strong>Team &amp; Decisions</strong><small>Roster, logs &amp; password</small></span></button>
+          <div class="sm-sep"></div>
+          <button type="button" class="sm-item compact" data-open-search="1"><span class="sm-ico">⌕</span><span>JARVIS Search (Ctrl+K)</span></button>
+        </div>
+        <div class="start-right">
+          <button type="button" class="sm-link" data-open-modal="task">+ New Task</button>
+          <button type="button" class="sm-link" data-open-modal="vault">+ Add DB Record</button>
+          <button type="button" class="sm-link" data-open-modal="decision">+ Log Decision</button>
+          <div class="sm-sep-blue"></div>
+          <div class="sm-mini-info">
+            <div><strong>Pricing Canon</strong></div>
+            <div>COGS: €52</div>
+            <div>Batch 1: €80</div>
+            <div>Regular: €100</div>
+            <div>VAT: 0% (JA)</div>
+          </div>
+        </div>
+      </div>
+      <div class="start-foot">
+        <button type="button" id="btn-logout" class="start-foot-btn">⏻ Log Off</button>
+      </div>
+    </div>
+
+    <!-- XP TASKBAR -->
+    <footer class="xp-taskbar">
+      <button type="button" id="start-btn" class="xp-start-btn" aria-expanded="false">
+        <span class="mini-eyes green-bg" aria-hidden="true"><i></i><i></i></span>
+        <span>start</span>
+      </button>
+      <div id="taskbar-wins" class="taskbar-wins"></div>
+      <div class="xp-tray">
+        <button type="button" id="tray-search" class="tray-btn" title="JARVIS Search (Ctrl+K)">⌕</button>
+        <button type="button" id="tray-sound" class="tray-btn" title="Toggle UI chime">🔇</button>
+        <span class="tray-user" id="tray-user">user</span>
+        <span class="tray-clock mono" id="tray-clock">--:--</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODAL (Task / Vault / Decision / Search) -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <section class="xp-window modal-win" role="dialog" aria-modal="true">
+      <header class="xp-titlebar">
+        <div class="title-left"><span id="modal-title">Dialog</span></div>
+        <div class="title-btns"><button type="button" class="t-btn close" id="modal-close">×</button></div>
+      </header>
+      <div class="xp-win-body" id="modal-body"></div>
+    </section>
+  </div>
+
+  <div id="toast" class="xp-toast" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

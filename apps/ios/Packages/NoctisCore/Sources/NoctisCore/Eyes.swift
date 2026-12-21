@@ -381,7 +381,7 @@ public struct SplitMix64: Sendable {
 
 // MARK: - The case
 
-/// The fine speckle of the recycled-filament case: the same points every time, so the device always looks the same.
+/// The fine speckle of the marble-effect case: the same points every time, so the device always looks the same.
 public enum CaseSpeckle {
     public struct Speck: Equatable, Sendable {
         /// Where, from 0 to 1 across and down the case.

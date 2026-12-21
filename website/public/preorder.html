@@ -9,9 +9,9 @@
 <link rel="canonical" href="https://www.offhours.tech/preorder">
 <link rel="preload" href="/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="/img/noctis_bone-900.webp" imagesrcset="/img/noctis_bone-600.webp 600w, /img/noctis_bone-900.webp 900w" imagesizes="(max-width:833px) 80vw, 560px" fetchpriority="high">
-<link rel="stylesheet" href="/css/site.css?v=22">
-<link rel="stylesheet" href="/css/preorder.css?v=3">
-<link rel="modulepreload" href="/js/common.js?v=5"><link rel="modulepreload" href="/js/fx.js?v=2"><link rel="modulepreload" href="/js/nav.js"><link rel="modulepreload" href="/js/preorder.js?v=1">
+<link rel="stylesheet" href="/css/site.css?v=23">
+<link rel="stylesheet" href="/css/preorder.css?v=4">
+<link rel="modulepreload" href="/js/common.js?v=6"><link rel="modulepreload" href="/js/fx.js?v=3"><link rel="modulepreload" href="/js/nav.js?v=2"><link rel="modulepreload" href="/js/preorder.js?v=2">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#0b0a0c">
 <meta name="apple-mobile-web-app-title" content="NOCTIS">
@@ -43,11 +43,12 @@
 
 <main id="main">
 <!-- 1. The order: the device on the left, everything needed to say yes on the right -->
-<section class="sec po-top" data-tone="white" id="order" aria-labelledby="po-h">
+<section class="sec po-top" data-tone="dark" id="order" aria-labelledby="po-h">
   <div class="buy po-buy">
     <div class="buy-visual po-visual">
-      <span class="po-badge">Preorders open</span>
-      <div class="dev"><img class="on" src="/img/noctis_bone-900.webp" srcset="/img/noctis_bone-600.webp 600w, /img/noctis_bone-900.webp 900w" sizes="(max-width:833px) 80vw, 560px" width="900" height="900" alt="NOCTIS: a square alarm clock with a 4-inch screen showing two soft eyes" fetchpriority="high"></div>
+      <span class="po-badge">Batch 1 · Target Q1 2027</span>
+      <div class="dev"><img class="on" src="/img/noctis_bone-900.webp" srcset="/img/noctis_bone-600.webp 600w, /img/noctis_bone-900.webp 900w" sizes="(max-width:833px) 80vw, 560px" width="900" height="900" alt="NOCTIS hardware render: a square white marble-effect alarm clock with a 4-inch screen showing two soft eyes" fetchpriority="high"></div>
+      <p class="po-small" style="position:relative;z-index:2;margin-top:8px;text-align:center">Product render matching our working white marble-effect prototype.</p>
       <ul class="po-facts" aria-label="At a glance">
         <li><b>Wakes you gently</b><span>Soft sound and vibration</span></li>
         <li><b>Talks to you</b><span>Your day, out loud</span></li>
@@ -64,7 +65,8 @@
         <p class="po-amount"><span class="po-cur">€</span>80</p>
         <p class="po-price-note"><b>Launch price</b><span>The regular price after launch is €100.</span></p>
       </div>
-      <p class="po-paynote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>No payment today. We email you to confirm before you pay anything.</p>
+      <p class="po-paynote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>How Batch 1 works: 1. Reserve free today → 2. We email when ready (target Q1 2027) with final VAT/shipping details and payment options → 3. Built by hand and delivered.</p>
+      <p class="po-small" id="poCount" hidden aria-live="polite" style="margin-top:10px"></p>
 
       <form class="form po-form" id="poForm" novalidate aria-label="Preorder NOCTIS">
         <fieldset class="po-group">
@@ -93,7 +95,7 @@
             <input type="checkbox" id="fCable" name="cable">
             <span class="po-extra-box">
               <span class="po-extra-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="6" rx="1.5"/><path d="M10 5.5h4M12 8.5v5c0 3 -2 4.5 -4 5.5s-3 2 -3 3"/></svg></span>
-              <span class="po-extra-t"><b>USB-C cable</b><span>NOCTIS doesn’t come with a cable. Skip this if you have one at home.</span></span>
+              <span class="po-extra-t"><b>USB-C cable</b><span>No cable in the box. Add one if you don’t have a spare 5 V USB-C cable.</span></span>
               <span class="po-extra-p">+€5</span>
               <span class="po-tick" aria-hidden="true"></span>
             </span>
@@ -136,14 +138,14 @@
       <div class="reassure po-reassure">
         <div><b>€0 today</b><span>Pay after we confirm</span></div>
         <div><b>Cancel any time</b><span>Before you pay</span></div>
-        <div><b>Small first batch</b><span>Built by hand by us</span></div>
+        <div><b>First batch</b><span>Built by hand by us</span></div>
       </div>
     </div>
   </div>
 </section>
 
 <!-- 2. What you get -->
-<section class="sec" data-tone="frost" aria-labelledby="get-h">
+<section class="sec" data-tone="surface" aria-labelledby="get-h">
   <div class="sec-head center">
     <p class="eyebrow">What you get</p>
     <h2 class="headline" id="get-h">What you get for €80</h2>
@@ -151,8 +153,8 @@
   </div>
   <div class="points po-points">
     <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M6 26c4 0 4-6 8-6s4 10 8 10 4-16 8-16 4 12 6 12"/></svg></div><h3>Wakes you gently.</h3><p>A calm vibration and soft sound first, then it builds slowly. No sudden beep and no flashing light. You choose the sound.</p></div>
-    <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="17" r="7"/><path d="M20 4v3M20 27v3M7 17h3M30 17h3M10.8 7.8l2.1 2.1M27.1 24.1l2.1 2.1M10.8 26.2l2.1-2.1M27.1 9.9l2.1-2.1M8 35h24"/></svg></div><h3>Tells you your day.</h3><p>Turn off the alarm and it reads out the time, the weather, what’s first on your calendar and roughly how you slept.</p></div>
-    <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="14" y="5" width="12" height="19" rx="6"/><path d="M9 19a11 11 0 0 0 22 0M20 30v5M14 35h12"/></svg></div><h3>Answers out loud.</h3><p>Ask it anything and it answers in one short sentence. Nothing to unlock and no app to open.</p></div>
+    <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M7 9h26a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H17l-7 6v-6H7a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z"/><path d="M12 17h16M12 22h10"/></svg></div><h3>Tells you your day.</h3><p>Turn off the alarm and it reads out the time, the weather, what’s first on your calendar and roughly how you slept.</p></div>
+    <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="14" y="5" width="12" height="19" rx="6"/><path d="M9 19a11 11 0 0 0 22 0M20 30v5M14 35h12"/></svg></div><h3>Never listening until you touch it.</h3><p>Hold it to ask a question and it answers in one short sentence. No wake word and nothing to unlock in the morning. Use the companion app once for setup, then leave your phone outside the bedroom.</p></div>
     <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="7" y="9" width="26" height="24" rx="4"/><path d="M7 16h26M14 5v6M26 5v6M15 25l3.5 3.5L26 21"/></svg></div><h3>Does things for you.</h3><p>“Add dinner on Saturday at eight.” It can add or move calendar events and send a quick email.</p></div>
     <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M24 6a14 14 0 1 0 10 22A12 12 0 0 1 24 6z"/></svg></div><h3>Guesses how you slept.</h3><p>A rough estimate of your night from the sound in the room. Not medical, and nothing to wear.</p></div>
     <div class="point"><div class="ico" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="8" y="8" width="24" height="24" rx="5"/><circle cx="16" cy="20" r="1.8"/><circle cx="24" cy="20" r="1.8"/></svg></div><h3>Nothing to scroll.</h3><p>No feeds, no social apps, no notifications. Just a soft clock and two calm eyes next to your bed.</p></div>
@@ -160,7 +162,7 @@
 </section>
 
 <!-- 3. NOCTIS next to what people already use -->
-<section class="sec" data-tone="white" aria-labelledby="cmp-h">
+<section class="sec" data-tone="dark" aria-labelledby="cmp-h">
   <div class="sec-head center">
     <p class="eyebrow">How it compares</p>
     <h2 class="headline" id="cmp-h">Your phone alarm is fine.<br><span class="sun">NOCTIS does more with your morning.</span></h2>
@@ -181,6 +183,7 @@
       <tr><th scope="row">Adds and moves calendar plans<span>Just by asking</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Phone alarm: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: Yes</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: No</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Loftie Clock: No</span></td></tr>
       <tr><th scope="row">Sends an email for you<span>Say who and what</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Phone alarm: Yes</span></td><td class="vs-p"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: Partly</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: No</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Loftie Clock: No</span></td></tr>
       <tr><th scope="row">Your phone can stay out of bed<span>Nothing to unlock at night</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Phone alarm: No</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Loftie Clock: Yes</span></td></tr>
+      <tr><th scope="row">No wake word<span>Never listening until you touch it</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-p"><i aria-hidden="true"></i><span class="sr">Phone alarm: Partly</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: No</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Loftie Clock: Yes</span></td></tr>
     </tbody>
   </table>
   </div>
@@ -189,20 +192,20 @@
 </section>
 
 <!-- 4. How preordering works -->
-<section class="sec" data-tone="frost" aria-labelledby="how-h">
+<section class="sec" data-tone="surface" aria-labelledby="how-h">
   <div class="sec-head center">
-    <p class="eyebrow">How preordering works</p>
-    <h2 class="headline" id="how-h">How preordering works</h2>
+    <p class="eyebrow">How Batch 1 works</p>
+    <h2 class="headline" id="how-h">How Batch 1 works (3 simple steps)</h2>
   </div>
   <ol class="po-steps">
-    <li><span class="po-n">1</span><h3>Reserve yours</h3><p>Pick how many and any extras, and leave your name and email. It takes a minute and costs nothing.</p></li>
-    <li><span class="po-n">2</span><h3>We confirm by email</h3><p>We send you the final total, the delivery or pickup options and how to pay. Nothing is charged until you say yes.</p></li>
-    <li><span class="po-n">3</span><h3>We build yours</h3><p>Every NOCTIS is 3D-printed, put together and tested by our team, in a small first batch. Then it’s yours.</p></li>
+    <li><span class="po-n">1</span><h3>Reserve free today</h3><p>Pick how many and any extras, and leave your name and email. It takes a minute and costs nothing.</p></li>
+    <li><span class="po-n">2</span><h3>We email when ready</h3><p>When your unit is ready, we send your final total, delivery or pickup options and how to pay. Nothing is charged until you say yes.</p></li>
+    <li><span class="po-n">3</span><h3>Built by hand and delivered</h3><p>Every NOCTIS is 3D-printed, put together and tested by our team, in a small first batch. Then we ship or hand it over.</p></li>
   </ol>
 </section>
 
 <!-- 5. The facts -->
-<section class="sec" data-tone="white" aria-labelledby="box-h">
+<section class="sec" data-tone="dark" aria-labelledby="box-h">
   <div class="po-facts-grid">
     <div>
       <p class="eyebrow">The facts</p>
@@ -231,23 +234,23 @@
 </section>
 
 <!-- 6. Questions buyers ask -->
-<section class="sec" id="faq" data-tone="frost" aria-labelledby="pf-h">
+<section class="sec" id="faq" data-tone="surface" aria-labelledby="pf-h">
   <div class="sec-head center"><h2 class="headline" id="pf-h">Questions before you preorder</h2></div>
   <div class="faq">
     <details><summary>Do I pay anything now?</summary><p>No. Preordering reserves your NOCTIS and costs nothing. We email you to confirm the total, delivery or pickup and how to pay, and you only pay once you say yes.</p></details>
-    <details><summary>When will I get it?</summary><p>Preorders go into our first batch, which we build by hand in small numbers. We’ll give you a delivery date when we confirm your order, before you pay.</p></details>
+    <details><summary>When will I get it?</summary><p>Preorders go into our first batch, which we build by hand in small numbers. Target shipping is Q1 2027, and we’ll confirm your exact delivery or pickup date (and any shipping cost or VAT) before you pay.</p></details>
     <details><summary>Can I change or cancel my preorder?</summary><p>Yes, any time before you pay. Just reply to our email or write to <a href="mailto:hello@offhours.tech">hello@offhours.tech</a>. To change your extras, you can also send this form again with the same email.</p></details>
     <details><summary>Why is it €80?</summary><p>€80 is our launch price for the first batch. After launch, the regular price is €100.</p></details>
     <details><summary>Do I need the USB-C cable?</summary><p>Only if you don’t have one. NOCTIS plugs in with USB-C (5 V) and doesn’t come with a cable or plug. Any USB-C cable and USB plug you already own will do, or add ours for €5.</p></details>
     <details><summary>Does it need Wi-Fi?</summary><p>Yes, for setup, the voice assistant, the weather and your calendar. The voice assistant uses an online voice service to answer your questions.</p></details>
-    <details><summary>Does it work with my phone?</summary><p>There’s an Android app for setup and for changing alarms. The iPhone app is built and coming to the App Store, but we don’t have a date yet. You can also set alarms on NOCTIS itself.</p></details>
+    <details><summary>Does it work with my phone?</summary><p>Use the companion app (Android and iOS, TestFlight/App Store launch dates to be confirmed) for setup, alarms, Google linking, and viewing sleep history. Once set up, you can also set alarms on NOCTIS itself and keep your phone out of reach at night.</p></details>
     <details><summary>Does it track my sleep?</summary><p>It gives a rough estimate of your night from the sound in the room. It’s not a medical device and doesn’t diagnose anything.</p></details>
     <details><summary>Who makes it?</summary><p>offhours, a student company in Cyprus. We design NOCTIS, print every case and put each one together ourselves. <a href="/about">More about us</a>.</p></details>
   </div>
 </section>
 
 <!-- 7. Last call -->
-<section class="sec center po-last" data-tone="white">
+<section class="sec center po-last" data-tone="dark">
   <div class="po-last-dev" aria-hidden="true"><img src="/img/noctis_bone-600.webp" width="600" height="600" loading="lazy" alt=""></div>
   <h2 class="display">Preorder NOCTIS for €80</h2>
   <p class="lead">Reserve yours today. No payment until we confirm.</p>
@@ -277,8 +280,8 @@
     <div class="foot-legal"><p>Copyright © 2026 offhours. All rights reserved.</p><a class="to-top" href="#" data-top>Back to top</a></div>
   </div>
 </footer>
-<script type="module" src="/js/common.js?v=5"></script>
-<script type="module" src="/js/preorder.js?v=1"></script>
+<script type="module" src="/js/common.js?v=6"></script>
+<script type="module" src="/js/preorder.js?v=2"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

@@ -1,11 +1,29 @@
 name: Checks
 
-# The quick, free checks across the whole repo: iPhone copy rules, the store check (without the live website part),
-# and a syntax check of the device's PC bridge. Linux, seconds.
+# The quick, free checks across the whole repo: website, cloud, hq, iPhone copy rules,
+# device bridge syntax, and offline E2E static/unit checks.
 on:
   push:
     branches: [main]
-    paths: ["apps/ios/**", "firmware/server/**", "scripts/**", ".github/workflows/checks.yml"]
+    paths:
+      - "website/**"
+      - "cloud/**"
+      - "hq/**"
+      - "apps/ios/**"
+      - "firmware/server/**"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/checks.yml"
+  pull_request:
+    paths:
+      - "website/**"
+      - "cloud/**"
+      - "hq/**"
+      - "apps/ios/**"
+      - "firmware/server/**"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/checks.yml"
   workflow_dispatch:
 
 jobs:
@@ -13,7 +31,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Website tests
+        working-directory: website
+        run: npm test
+      - name: Cloud tests
+        working-directory: cloud
+        run: npm ci && npm test
+      - name: HQ syntax check
+        run: |
+          node --check hq/api/index.js
+          node --check hq/server.mjs
       - name: iPhone copy rules
         run: python3 apps/ios/Tools/lint/copy_lint.py
       - name: Device PC bridge parses
         run: python3 -c "import ast; ast.parse(open('firmware/server/noctis_bridge.py').read())"
+      - name: E2E unit tests
+        run: python3 -m unittest discover -s tests/e2e -p "test_*.py"
+      - name: E2E CI static checks
+        run: python3 tests/e2e/run_e2e.py --dry-run --ci-static

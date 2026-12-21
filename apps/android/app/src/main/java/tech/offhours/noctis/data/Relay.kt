@@ -35,7 +35,8 @@ object Topics {
     fun pair(code: String) = "noctis-pair-" + sha256hex("noctis-pair-v1:$code").take(24)
     fun up(channel: String) = "noctis-app-$channel-up"
     fun down(channel: String) = "noctis-app-$channel-dn"
-    fun nonce(): String = ByteArray(12).also { rng.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    /** 16 random bytes (128-bit CSPRNG) as 32 lowercase hex characters. */
+    fun nonce(): String = ByteArray(16).also { rng.nextBytes(it) }.joinToString("") { "%02x".format(it) }
     fun isPlausibleChannel(s: String) = s.length in 8..64 && s.all { it in '0'..'9' || it in 'a'..'z' }
 }
 
@@ -53,7 +54,7 @@ interface RelayTransport {
 /** The ntfy API over HTTPS, served by the NOCTIS bridge on Cloudflare. One stream per wait (never polling), a dropped
  *  stream is reopened until the deadline, every message is posted as plain text. */
 class NtfyRelay(
-    private val base: String = "https://noctis-bridge.noctis-bridge.workers.dev/",
+    private val base: String = tech.offhours.noctis.BuildConfig.NOCTIS_RELAY_URL.ifBlank { "https://noctis-bridge.noctis-bridge.workers.dev/" },
     private val retryDelayMs: (Int) -> Long = { minOf(1 + it, 4) * 1000L },
     private val client: OkHttpClient = DEFAULT_CLIENT,
 ) : RelayTransport {
@@ -95,11 +96,12 @@ class NtfyRelay(
         withTimeoutOrNull((timeoutSec * 1000).toLong().coerceAtLeast(0)) { listen(topic, since, match) }
 
     private suspend fun <T : Any> listen(topic: String, since: Long, match: (JSONObject) -> T?): T? = withContext<T?>(Dispatchers.IO) {
-        var from = since - 1
-        val seen = HashSet<String>()
+        var from = maxOf(0L, since - 1)
+        val seen = LinkedHashSet<String>()
         var failures = 0
         while (true) {
             ensureActive()
+            var cleanClose = false
             val call = client.newCall(Request.Builder().url(url(topic, "/json?since=$from")).header("X-Firebase", "no").build())
             val registration = coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
             try {
@@ -112,13 +114,20 @@ class NtfyRelay(
                         val j = try { JSONObject(line) } catch (e: Exception) { continue }
                         if (j.optString("event") != "message") continue
                         val id = j.optString("id")
-                        if (id.isNotEmpty() && !seen.add(id)) continue
-                        if (j.has("time")) from = maxOf(from, j.optLong("time") - 1)
+                        if (id.isNotEmpty()) {
+                            if (!seen.add(id)) continue
+                            if (seen.size > SEEN_LIMIT) {
+                                val iter = seen.iterator()
+                                if (iter.hasNext()) { iter.next(); iter.remove() }
+                            }
+                        }
+                        if (j.has("time")) from = maxOf(from, maxOf(0L, j.optLong("time") - 1))
                         val inner = try { JSONObject(j.optString("message")) } catch (e: Exception) { continue }
                         match(inner)?.let { return@withContext it }
                     }
                 }
-                failures = 0                                   // the relay closed the stream: open it again
+                failures = 0                                   // the relay closed the stream cleanly: reopen promptly
+                cleanClose = true
             } catch (e: BridgeError) {
                 throw e
             } catch (e: IOException) {
@@ -128,12 +137,13 @@ class NtfyRelay(
             } finally {
                 registration.dispose()
             }
-            delay(retryDelayMs(failures))
+            if (!cleanClose) delay(retryDelayMs(failures))
         }
         @Suppress("UNREACHABLE_CODE") null
     }
 
     companion object {
+        private const val SEEN_LIMIT = 500
         val DEFAULT_CLIENT: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(75, TimeUnit.SECONDS)               // ntfy sends a keepalive every 45 seconds

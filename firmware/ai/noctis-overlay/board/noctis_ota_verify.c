@@ -71,6 +71,31 @@ static bool is_lower_hex(const char* s, size_t n) {
     return true;
 }
 
+static bool host_allowed(const char* url) {
+    if (strncmp(url, "https://", 8) != 0) return false;
+    const char* host = url + 8;
+    const char* end = host;
+    while (*end && *end != '/' && *end != ':' && *end != '?' && *end != '#') end++;
+    size_t hlen = (size_t)(end - host);
+    if (hlen == 0 || hlen > 128) return false;
+    static const char* const kAllowed[] = {
+        "www.offhours.tech",
+        "offhours.tech",
+        "noctis-bridge.noctis-bridge.workers.dev",
+#ifdef NOCTIS_OTA_EXTRA_HOST
+        NOCTIS_OTA_EXTRA_HOST,
+#endif
+    };
+    for (size_t i = 0; i < sizeof(kAllowed) / sizeof(kAllowed[0]); i++) {
+        if (strlen(kAllowed[i]) == hlen && strncmp(host, kAllowed[i], hlen) == 0) return true;
+    }
+#ifdef NOCTIS_OTA_ALLOW_ANY_HTTPS_TEST
+    return true;
+#else
+    return false;
+#endif
+}
+
 noctis_ota_err_t noctis_ota_parse(const char* json, size_t len, noctis_ota_manifest_t* m) {
     memset(m, 0, sizeof *m);
     if (!json || len == 0 || len > 4096) return NOCTIS_OTA_ERR_PARSE;
@@ -102,6 +127,7 @@ noctis_ota_err_t noctis_ota_parse(const char* json, size_t len, noctis_ota_manif
     if (!parse_version(m->min_version, v)) goto done;
     if (!is_lower_hex(m->sha256, 64)) goto done;
     if (strncmp(m->url, "https://", 8) != 0 || strlen(m->url) < 12) goto done;
+    if (!host_allowed(m->url)) goto done;
     for (const char* c = m->url; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f) goto done;
     for (const char* c = m->notes; *c; c++) if ((unsigned char)*c < 0x20 || *c == 0x7f) goto done;
     for (const char* c = m->board; *c; c++) if (!(isalnum((unsigned char)*c) || *c == '-' || *c == '_')) goto done;
@@ -124,9 +150,13 @@ done:
 }
 
 // ---------------------------------------------------------------------------------------------- signature
+// Canonical signed message includes url, rollout, and pause so no relay/MITM can tamper with them.
+// Optional TLS pinning hook: define NOCTIS_OTA_CERT_PEM in board build config to pin the OTA server root CA.
 size_t noctis_ota_message(const noctis_ota_manifest_t* m, char* out, size_t out_len) {
-    int n = snprintf(out, out_len, "NOCTIS-OTA-%d\n%s\n%s\n%s\n%s\n%u\n%s\n%s\n", NOCTIS_OTA_FORMAT, m->board, m->channel,
-                     m->version, m->min_version, (unsigned)m->size, m->sha256, m->notes);
+    int n = snprintf(out, out_len, "NOCTIS-OTA-%d\n%s\n%s\n%s\n%s\n%u\n%s\n%s\n%s\n%d\n%d\n",
+                     NOCTIS_OTA_FORMAT, m->board, m->channel,
+                     m->version, m->min_version, (unsigned)m->size, m->sha256, m->notes,
+                     m->url, m->rollout, m->pause ? 1 : 0);
     return n > 0 && (size_t)n < out_len ? (size_t)n : 0;
 }
 

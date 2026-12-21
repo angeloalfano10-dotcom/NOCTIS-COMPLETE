@@ -8,6 +8,7 @@ import NoctisCore
 final class HealthSleepReader: ExternalSleepSource {
     private let healthStore = HKHealthStore()
     private static let requestedKey = "noctis.health.requested.v1"
+    private static let hasDataKey = "noctis.health.hasData.v1"
     private static let deniedKey = "noctis.health.lastDenied.v1"
 
     var access: HealthAccess {
@@ -18,8 +19,12 @@ final class HealthSleepReader: ExternalSleepSource {
         if UserDefaults.standard.bool(forKey: Self.deniedKey) {
             return .denied
         }
-        if UserDefaults.standard.bool(forKey: Self.requestedKey) {
+        if UserDefaults.standard.bool(forKey: Self.hasDataKey) {
             return .allowed
+        }
+        if UserDefaults.standard.bool(forKey: Self.requestedKey) {
+            // Apple intentionally does not reveal whether read access was denied or simply has no data.
+            return .requestedNoData
         }
         return .notAsked
     }
@@ -29,14 +34,14 @@ final class HealthSleepReader: ExternalSleepSource {
               let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
             return false
         }
-        let granted: Bool = await withCheckedContinuation { continuation in
+        let completed: Bool = await withCheckedContinuation { continuation in
             healthStore.requestAuthorization(toShare: Set<HKSampleType>(), read: Set<HKObjectType>([sleepType])) { ok, _ in
                 continuation.resume(returning: ok)
             }
         }
         UserDefaults.standard.set(true, forKey: Self.requestedKey)
-        UserDefaults.standard.set(!granted, forKey: Self.deniedKey)
-        return granted
+        UserDefaults.standard.set(!completed, forKey: Self.deniedKey)
+        return completed
     }
 
     func readSleepSummary(from start: Date, to end: Date) async -> ExternalSleepSummary? {
@@ -72,6 +77,7 @@ final class HealthSleepReader: ExternalSleepSource {
         guard asleepSeconds > 0 || inBedSeconds > 0 else { return nil }
 
         UserDefaults.standard.set(false, forKey: Self.deniedKey)
+        UserDefaults.standard.set(true, forKey: Self.hasDataKey)
         return ExternalSleepSummary(
             sourceLabel: "Apple Health (external)",
             start: start,

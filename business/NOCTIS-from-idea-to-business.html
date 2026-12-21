@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOCTIS — From Idea to Business (Updated Pitch Deck)</title>
+<style>
+  :root{--bg:#f5f2ec;--ink:#121013;--mute:#5f5851;--accent:#b86214;--line:#d8cfc2;--card:#ffffff;--warn:#fff3e0;--warnline:#e0a458}
+  *{box-sizing:border-box}
+  body{margin:0;background:#1a171c;color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .slide{
+    width:297mm;height:210mm;margin:16px auto;background:var(--bg);padding:16mm 18mm;
+    display:flex;flex-direction:column;justify-content:space-between;position:relative;
+    box-shadow:0 18px 48px rgba(0,0,0,.45);page-break-after:always;overflow:hidden;
+  }
+  .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:800;margin-bottom:6px}
+  h1{font-size:48px;line-height:1.05;margin:0 0 12px;letter-spacing:-0.03em}
+  h2{font-size:30px;line-height:1.12;margin:0 0 14px;letter-spacing:-0.02em}
+  h3{font-size:15px;margin:0 0 6px}
+  .lead{font-size:18px;color:var(--mute);max-width:740px;margin:0 0 18px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card.accent{border:2px solid var(--ink)}
+  .callout{background:var(--warn);border:1px solid var(--warnline);border-radius:10px;padding:11px 14px;font-size:13px;margin-top:12px}
+  .big-num{font-size:34px;font-weight:800;line-height:1.1;color:var(--accent);margin:4px 0}
+  ul{margin:0;padding-left:18px}
+  li{margin-bottom:5px}
+  table{width:100%;border-collapse:collapse;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+  th{background:#ece6dc;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  .foot{display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:8px}
+  .badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#121013;color:#f5f2ec;margin-right:6px}
+  @media print{
+    body{background:var(--bg)}
+    .slide{margin:0;box-shadow:none;width:297mm;height:210mm}
+    @page{size:A4 landscape;margin:0}
+  }
+</style>
+</head>
+<body>
+
+<section class="slide">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <span class="eyebrow">offhours &middot; JA Student Company &middot; Limassol, Cyprus</span>
+    <span class="badge">Updated Dec 2026</span>
+  </div>
+  <div>
+    <h1>NOCTIS:<br>From Idea to Business</h1>
+    <p class="lead">A calm bedside alarm clock with gradual <b>sound &amp; gentle vibration</b> wake-up and <b>hold-to-ask</b> voice briefings &mdash; so you can leave your phone outside the bedroom.</p>
+    <div style="display:flex;gap:10px;margin-top:20px">
+      <span class="badge">&euro;80 Batch 1 (10 units)</span>
+      <span class="badge">&euro;100 Regular (Batch 2+)</span>
+      <span class="badge">No Wake Word</span>
+      <span class="badge">No Phone in Bed After Setup</span>
+    </div>
+  </div>
+  <div class="foot"><span>offhours.tech &middot; hello@offhours.tech</span><span>Slide 1 / 8 &middot; Product &amp; Privacy Truth Edition</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">The Problem</div>
+    <h2>Your phone shouldn&rsquo;t be the first thing you touch at 7:00 AM.</h2>
+    <div class="grid2" style="margin-top:18px">
+      <div class="card">
+        <h3>Why phone alarms fail mornings</h3>
+        <ul>
+          <li>Harsh default tones wake you abruptly into stress.</li>
+          <li>Snoozing turns into unlocking, notifications, and 20&ndash;40 minutes of scrolling before getting up.</li>
+          <li>Charging your phone next to your bed pulls attention late at night.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Why smart speakers miss the bedside</h3>
+        <ul>
+          <li>Always-listening wake words aren&rsquo;t welcome next to every pillow.</li>
+          <li>Dedicated sleep clocks like Hatch (&euro;130&ndash;&euro;170) and Loftie (&euro;130&ndash;&euro;150) cost more and lack a hold-to-ask voice briefing.</li>
+          <li>Echo devices (&euro;70&ndash;&euro;90) rely on always-on wake words and push broader smart-home ecosystems.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout"><b>Source note:</b> Earlier deck drafts cited a 2015 Bank of America survey. That outdated statistic has been removed pending fresh primary survey data from our own Cyprus student &amp; buyer waitlist.</div>
+  </div>
+  <div class="foot"><span>NOCTIS &middot; offhours</span><span>Slide 2 / 8</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">The Product (Shipped Hardware Truth)</div>
+    <h2>Built for the nightstand &mdash; nothing invented, nothing hidden.</h2>
+    <div class="grid3" style="margin-top:16px">
+      <div class="card accent">
+        <h3>Wake-Up</h3>
+        <p><b>Gradual sound + gentle vibration.</b> Stored on-device to ring even if Wi-Fi drops.</p>
+        <p style="color:var(--mute);font-size:12.5px">No sunrise light. No wake-up lamp. No screen glow sequence.</p>
+      </div>
+      <div class="card accent">
+        <h3>Voice Briefing</h3>
+        <p><b>Hold-to-ask / double-tap</b> on the screen for time, weather &amp; morning briefing.</p>
+        <p style="color:var(--mute);font-size:12.5px">Wake word is <b>OFF</b>. No &ldquo;Hey NOCTIS&rdquo;. Calendar &amp; email actions are <b>beta / in development</b>.</p>
+      </div>
+      <div class="card accent">
+        <h3>Hardware &amp; Box</h3>
+        <p>White marble-effect 3D-printed case, 4&Prime; touch screen, speaker, mic, USB-C 5 V powered (no battery).</p>
+        <p style="color:var(--mute);font-size:12.5px"><b>No temp/humidity/light sensors.</b> Box has NOCTIS, screen cloth &amp; quick-start card. <b>No cable/adapter included</b> (optional &euro;5 cable / &euro;5 stickers).</p>
+      </div>
+    </div>
+    <div class="callout"><b>Setup clarity:</b> After a <b>one-time setup</b> in the NOCTIS iOS/Android app (pairing, alarms, optional Google link), you do not need your phone in bed.</div>
+  </div>
+  <div class="foot"><span>NOCTIS &middot; offhours</span><span>Slide 3 / 8</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">Privacy &amp; Data Architecture (Honest Disclosures)</div>
+    <h2>Wake word OFF. Online voice disclosed clearly.</h2>
+    <div class="grid2" style="margin-top:14px">
+      <div class="card">
+        <h3>What stays quiet</h3>
+        <ul>
+          <li><b>No wake word:</b> Microphone stays inactive until you physically hold or double-tap the face.</li>
+          <li><b>No snore audio clips:</b> Optional overnight sleep estimate uses only 2-byte relative room-sound slice levels started manually by tapping <i>Start sleep</i>. Not a medical device.</li>
+          <li><b>Local alarms:</b> Scheduled alarms are stored on the device.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What goes online (no false &ldquo;local-only&rdquo; claims)</h3>
+        <ul>
+          <li><b>Hold-to-ask voice:</b> Audio streams online to <b>xiaozhi.me</b> (third-party voice service, China) while you ask; transcripts may be processed by <b>Cloudflare Workers AI</b>.</li>
+          <li><b>Optional Google OAuth (beta):</b> Uses Sensitive scopes (<code>calendar.events</code>, <code>gmail.send</code>), linked per NOCTIS board and shared across paired phones. Revocable anytime in-app or in Google Account settings.</li>
+          <li><b>Weather:</b> Coarse location sent to Open-Meteo (free API, no key required).</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout"><b>Student-company note:</b> offhours is a Junior Achievement student company. Core alarms stay local on the device; online voice uses <code>xiaozhi.me</code> only while you hold to ask.</div>
+  </div>
+  <div class="foot"><span>NOCTIS &middot; offhours</span><span>Slide 4 / 8</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">Market Positioning</div>
+    <h2>Honest bedside value between &euro;80&ndash;&euro;100.</h2>
+    <table style="margin-top:14px">
+      <thead><tr><th>Product</th><th class="num">Price</th><th>Wake Method</th><th>Voice Briefing</th><th>Always Listening?</th><th>Trade-off vs NOCTIS</th></tr></thead>
+      <tbody>
+        <tr><td><b>NOCTIS Batch 1</b></td><td class="num"><b>&euro;80</b></td><td>Sound + vibration</td><td>Hold-to-ask</td><td><b>No (wake word OFF)</b></td><td>No sunrise light, battery, or included cable</td></tr>
+        <tr><td><b>NOCTIS Regular</b></td><td class="num"><b>&euro;100</b></td><td>Sound + vibration</td><td>Hold-to-ask</td><td><b>No (wake word OFF)</b></td><td>Calendar/email in beta</td></tr>
+        <tr><td>Hatch Restore</td><td class="num">&euro;130&ndash;&euro;170</td><td>Light + sound</td><td>No</td><td>No</td><td>Higher price, no bedside voice briefing</td></tr>
+        <tr><td>Loftie Clock</td><td class="num">&euro;130&ndash;&euro;150</td><td>Sound</td><td>No</td><td>No</td><td>Higher price, no bedside voice briefing</td></tr>
+        <tr><td>Amazon Echo</td><td class="num">&euro;70&ndash;&euro;90</td><td>Sound</td><td>Yes</td><td>Yes (wake word)</td><td>Always-listening smart-home ecosystem</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:14px;color:var(--mute)"><b>Why buyers choose NOCTIS:</b> A dedicated calm bedside device combining physical gentle wake-up (sound + haptic vibration), optional calendar-aware briefings (beta), and no wake word &mdash; below Hatch/Loftie prices.</p>
+  </div>
+  <div class="foot"><span>NOCTIS &middot; offhours</span><span>Slide 5 / 8</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">Business Model &amp; Unit Economics</div>
+    <h2>One-time hardware price. Post-rework numbers.</h2>
+    <div class="grid3" style="margin-top:10px">
+      <div class="card"><div style="font-size:12px;color:var(--mute)">Batch 1 (10 units, 0% VAT)</div><div class="big-num">&euro;80</div><div><b>&euro;18.35</b> contribution / unit (22.9%)</div></div>
+      <div class="card"><div style="font-size:12px;color:var(--mute)">Batch 2+ (0% VAT student)</div><div class="big-num">&euro;100</div><div><b>&euro;37.25</b> contribution / unit (37.3%)</div></div>
+      <div class="card"><div style="font-size:12px;color:var(--mute)">Scale target (&euro;40 COGS, 0%)</div><div class="big-num">&euro;100</div><div><b>&euro;50.25</b> contribution / unit (50.2%)</div></div>
+    </div>
+    <table style="margin-top:14px">
+      <thead><tr><th>Per-Unit Bridge (D2C, buyer pays shipping)</th><th class="num">&euro;80 (0% VAT)</th><th class="num">&euro;100 (0% VAT)</th><th class="num">&euro;100 (19% VAT)</th></tr></thead>
+      <tbody>
+        <tr><td>Net revenue</td><td class="num">&euro;80.00</td><td class="num">&euro;100.00</td><td class="num">&euro;84.03</td></tr>
+        <tr><td>Parts COGS + &euro;3 rework + &euro;2 packaging</td><td class="num">&minus;&euro;57.00</td><td class="num">&minus;&euro;57.00</td><td class="num">&minus;&euro;57.00</td></tr>
+        <tr><td>Stripe fee (1.5% + &euro;0.25) + 4% repair/return reserve</td><td class="num">&minus;&euro;4.65</td><td class="num">&minus;&euro;5.75</td><td class="num">&minus;&euro;5.75</td></tr>
+        <tr><td><b>Contribution profit / unit</b></td><td class="num"><b>&euro;18.35</b></td><td class="num"><b>&euro;37.25</b></td><td class="num"><b>&euro;21.28</b></td></tr>
+      </tbody>
+    </table>
+    <div class="callout"><b>Ongoing costs &amp; honesty note:</b> Base annual overhead is <b>&euro;172/yr</b> (CF Paid + Apple Dev + domain). It <b>excludes</b> third-party AI/voice API bills (heavy user @ &euro;1.50/mo erases &euro;18.35 Batch 1 margin in ~12 mo without fair-use limits) and assembly labor. <b>No mandatory subscription today</b> (optional &euro;2.99/mo power-user tier only if future AI bills require it).</div>
+  </div>
+  <div class="foot"><span>NOCTIS &middot; offhours</span><span>Slide 6 / 8</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">Go-to-Market &amp; Batch 1 Plan</div>
+    <h2>&euro;0 paid ads. Ten numbered founder units.</h2>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <h3>Batch 1 Constraints</h3>
+        <ul>
+          <li>Capped at <b>10 numbered units</b> (<code>01/10</code> &ndash; <code>10/10</code>).</li>
+          <li><b>&euro;80</b> launch price, 0% VAT JA student project. Never fake a crossed-out <s>&euro;100</s>.</li>
+          <li>Buyer pays shipping at cost (or free Limassol pickup).</li>
+          <li><b>Add-ons:</b> optional &euro;5 USB-C cable (cost &euro;1.50) &amp; &euro;5 sticker pack (cost &euro;0.60).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Organic Acquisition Loop</h3>
+        <ul>
+          <li>Short-form Reels/TikToks: radar slam, hold-to-ask privacy test, failed prints, exact cost math.</li>
+          <li>Live JA Trade Fair demo table with scannable QR to <code>offhours.tech/preorder</code>.</li>
+          <li>3-email waitlist flow + local Cyprus press + honest Reddit build logs.</li>
+          <li>Referral/UGC thank-you capped at 1 free &euro;5 cable or sticker pack per verified unit.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>NOCTIS &middot; offhours</span><span>Slide 7 / 8</span></div>
+</section>
+
+<section class="slide">
+  <div>
+    <div class="eyebrow">Launch Gates &amp; Next Milestones</div>
+    <h2>What must be true before taking &euro;1 &amp; before scaling.</h2>
+    <div class="grid2" style="margin-top:14px">
+      <div class="card">
+        <h3>Batch 1 Gate (6 items)</h3>
+        <ul>
+          <li>Payment rail live (Stripe / transfer / cash receipt)</li>
+          <li>0% VAT JA student-project invoice format confirmed</li>
+          <li>Return &amp; 1-year student repair policy published</li>
+          <li>Offline alarm + 10-pt QC passed on every unit</li>
+          <li>Honest <code>offhours.tech/privacy</code> notice live</li>
+          <li>Cloudflare Workers Paid + DO scaling plan ready</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Post-Batch 1 Roadmap</h3>
+        <ul>
+          <li>Move price to <b>&euro;100</b> immediately after unit 10 sells.</li>
+          <li>Complete Google OAuth setup &amp; calendar/email beta hardening.</li>
+          <li>Lower COGS toward <b>&euro;40/unit</b> at 50&ndash;100+ unit batch quotes.</li>
+          <li>Add thermal, vibration-damping &amp; CAD tolerance validation for scalable prints.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>offhours &middot; The Heritage Private School, Limassol &middot; hello@offhours.tech</span><span>Slide 8 / 8</span></div>
+</section>
+
+</body>
+</html>

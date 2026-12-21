@@ -30,6 +30,7 @@ typedef enum { NX_B_GLANCE, NX_B_LOOK, NX_B_PEEK, NX_B_FLY, NX_B_HOP, NX_B_UP, N
                NX_B_WINK, NX_B_CURIOUS, NX_B_HAPPY, NX_B_YAWN, NX_B_LOVE, NX_B_THINK, NX_B_SAD,
                NX_B_SUSPICIOUS, NX_B_DOUBLETAKE, NX_B_SHY, NX_B_EXCITED, NX_B_GIGGLE,
                NX_B_DOZE_NOD, NX_B_CONFUSED, NX_B_BOP, NX_B_PROUD, NX_B_SIGH,
+               NX_B_FOCUSED, NX_B_JUDGING, NX_B_DEADPAN, NX_B_SHOCKED, NX_B_EYEROLL, NX_B_ANGRY,
                NX_B_NONE } nx_beh_id;
 
 #define NX_MAX_STEPS 8
@@ -72,6 +73,7 @@ void nx_eyes_pose(const nx_eyes *E, nx_preset p, nx_pose2 *out);
 void nx_eyes_to(nx_eyes *E, const nx_pose2 *p, const nx_goto_opts *o, uint32_t now);
 void nx_eyes_snap(nx_eyes *E, const nx_pose2 *p, float closed, float op);
 void nx_eyes_run(nx_eyes *E, nx_beh_id id, uint32_t now);      /* returns via E->... duration in nx_eyes_beh_len */
+void nx_eyes_run_exact(nx_eyes *E, nx_beh_id id, uint32_t now); /* deterministic pace/size for film sequences */
 uint32_t nx_eyes_beh_len(const nx_eyes *E);
 void nx_eyes_end_beh(nx_eyes *E);
 void nx_eyes_blink(nx_eyes *E, uint32_t now);

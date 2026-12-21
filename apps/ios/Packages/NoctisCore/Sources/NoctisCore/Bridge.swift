@@ -27,6 +27,14 @@ public protocol BridgeAPI: Sendable {
     /// notes, the Google connection and the calendar feed) and to forget this phone's link. Throws `refused` on a service
     /// that doesn't know the request yet.
     func forget() async throws
+    /// Hardware sleep-tracking RPC (`start` / `finish`), matching Android parity.
+    func night(op: String, startSeconds: Int?) async throws -> JSON
+}
+
+extension BridgeAPI {
+    public func night(op: String, startSeconds: Int? = nil) async throws -> JSON {
+        throw BridgeError.refused("This NOCTIS doesn’t support sleep tracking from the phone yet.")
+    }
 }
 
 /// Optional bedside control capability for alarm exceptions (`skip` / `undo skip`), implemented by `SealedBridge` and sample previews.
@@ -174,6 +182,11 @@ public struct SealedBridge: BridgeAPI {
     public func forget() async throws {
         let r = try await call("forget", timeout: 15)
         guard r["forgotten"].boolValue else { throw BridgeError.refused("NOCTIS didn’t confirm.") }
+    }
+
+    public func night(op: String, startSeconds: Int? = nil) async throws -> JSON {
+        let args: JSON = startSeconds.map { ["start": .number(Double($0))] } ?? [:]
+        return try await call(op, args: args)
     }
 }
 

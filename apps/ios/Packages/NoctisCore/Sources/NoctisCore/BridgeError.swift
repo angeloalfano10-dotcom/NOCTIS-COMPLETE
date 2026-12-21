@@ -29,7 +29,7 @@ public enum BridgeError: Error, Equatable, Sendable {
         case .notLinked: return "Link NOCTIS first."
         case .offline: return "No connection. Check this phone is online."
         case .rateLimited: return "Too many tries in a row. Wait a minute, then try again."
-        case .noAnswer: return "NOCTIS isn’t answering right now."
+        case .noAnswer: return "NOCTIS isn’t answering right now. Check that it’s plugged in and on Wi-Fi, then try again."
         case .noAnswerToCode:
             return "No reply to that code. Check the digits, and ask NOCTIS for a new code if it’s more than 10 minutes old. If the code is right, check that NOCTIS is on and online."
         case .refused(let text):

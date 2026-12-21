@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
       - name: Show the toolchain
         run: |
           xcodebuild -version

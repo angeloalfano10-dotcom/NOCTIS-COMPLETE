@@ -64,16 +64,17 @@ bool hal_settings_load(const char *key, void *buf, size_t len)
     return false;
 }
 
-void hal_settings_save(const char *key, const void *buf, size_t len)
+bool hal_settings_save(const char *key, const void *buf, size_t len)
 {
-    if (len > sizeof store[0].data) return;
+    if (len > sizeof store[0].data) return false;
     for (size_t i = 0; i < sizeof store / sizeof store[0]; i++)
         if (store[i].len == 0 || strcmp(store[i].key, key) == 0) {
             snprintf(store[i].key, sizeof store[i].key, "%s", key);
             memcpy(store[i].data, buf, len);
             store[i].len = len;
-            return;
+            return true;
         }
+    return false;
 }
 
 static void back(lv_event_t *e) { (void)e; noctis_go_menu(); }

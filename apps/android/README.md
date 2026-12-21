@@ -65,11 +65,24 @@ add Play's app signing SHA-1 to that Firebase Android app so Google sign-in work
 no emulator) into `screens/`, `store/` (the 2:1 shape Play allows) and `long/` (very tall, whole pages, for checking).
 Sheets are drawn in the page there (`LocalSheetInline`), because a sheet's own window can't be captured.
 
+## Weather & Relay Configuration
+
+- **Relay URL:** Configurable via Gradle property or env var `NOCTIS_RELAY_URL` (defaults to `https://noctis-bridge.noctis-bridge.workers.dev/`).
+- **Weather API (optional override):** Defaults to free Open-Meteo. Optionally set `WEATHER_FORECAST_URL`, `WEATHER_GEOCODING_URL`, and `WEATHER_API_KEY` via Gradle properties or environment variables.
+
+## Platform Integration Roadmap (iOS ↔ Android Parity)
+
+The sealed protocol now supports `wake`, `agenda`, `control`, and `night` RPCs on Android (`data/Bridge.kt` & `AppModel.kt`). The following Android-native UI integrations remain planned:
+- **Health Connect** (read-only sleep comparison, mirroring iOS HealthKit)
+- **Local Calendar (`CalendarContract`)** sync to `AppModel.sendAgenda()`
+- **Glance / App Widgets** for next alarm and tonight status
+
 ## Not checked
 
 Never run on a real phone or an emulator, never against a real NOCTIS, never uploaded to Play. The screens were drawn on
 the JVM only (Light and Dark, one phone size), so the animations were never seen moving. Not seen: TalkBack, largest
 text, tablets, Android 8 to 13 devices, scrolling and the tab bar over real content on a phone.
+See [docs/DEVICE_QA_CHECKLIST.md](docs/DEVICE_QA_CHECKLIST.md) for the pre-launch hardware verification checklist.
 
 ## Where things are
 

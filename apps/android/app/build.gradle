@@ -19,6 +19,14 @@ android {
         versionCode 3
         versionName '3.0.0'
         buildConfigField 'boolean', 'FIREBASE', firebaseConfig.exists() ? 'true' : 'false'
+        def relayUrl = (project.findProperty('NOCTIS_RELAY_URL') ?: System.getenv('NOCTIS_RELAY_URL') ?: 'https://noctis-bridge.noctis-bridge.workers.dev/').toString()
+        def weatherForecastUrl = (project.findProperty('NOCTIS_WEATHER_FORECAST_URL') ?: System.getenv('NOCTIS_WEATHER_FORECAST_URL') ?: '').toString()
+        def weatherGeocodingUrl = (project.findProperty('NOCTIS_WEATHER_GEOCODING_URL') ?: System.getenv('NOCTIS_WEATHER_GEOCODING_URL') ?: '').toString()
+        def weatherApiKey = (project.findProperty('NOCTIS_WEATHER_API_KEY') ?: System.getenv('NOCTIS_WEATHER_API_KEY') ?: '').toString()
+        buildConfigField 'String', 'NOCTIS_RELAY_URL', "\"${relayUrl.replace('"', '\\"')}\""
+        buildConfigField 'String', 'WEATHER_FORECAST_URL', "\"${weatherForecastUrl.replace('"', '\\"')}\""
+        buildConfigField 'String', 'WEATHER_GEOCODING_URL', "\"${weatherGeocodingUrl.replace('"', '\\"')}\""
+        buildConfigField 'String', 'WEATHER_API_KEY', "\"${weatherApiKey.replace('"', '\\"')}\""
     }
     signingConfigs {
         if (uploadKey.exists()) {

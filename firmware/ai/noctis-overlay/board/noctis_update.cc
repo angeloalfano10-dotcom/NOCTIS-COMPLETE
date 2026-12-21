@@ -57,11 +57,13 @@ constexpr int kMaxTries = 3;
 constexpr time_t kQueueRetrySeconds = 15 * 60;
 // Local push intentionally stays off on customer firmware. Internet OTA
 // uses the signed release; a developer may opt into LAN on dev builds.
-#if defined(NOCTIS_LAN_DEV_UPDATES) && NOCTIS_LAN_DEV_UPDATES
+#if defined(NOCTIS_DEV_LAN_OTA) || (defined(NOCTIS_LAN_DEV_UPDATES) && NOCTIS_LAN_DEV_UPDATES)
 constexpr bool kLanDevUpdates = true;
 #else
 constexpr bool kLanDevUpdates = false;
 #endif
+constexpr uint8_t kMaxBadFailures = 3;   // only blacklist ota_bad after N consecutive hash/signature failures
+constexpr size_t kMinInternalHeapForOta = 20480;   // minimum internal SRAM headroom before starting TLS OTA
 
 enum Phase { P_IDLE, P_CHECKING, P_AVAILABLE, P_INSTALLING, P_UPTODATE };
 
@@ -75,7 +77,9 @@ struct State {
     bool eligible = false;    // ... and it is a newer version this board may take
     bool cable = false;       // ... but this board is too old to jump to it by itself
     char current[NOCTIS_OTA_VER_LEN] = "0";
-    char bad[NOCTIS_OTA_VER_LEN] = "";      // newest version that failed on this board
+    char bad[NOCTIS_OTA_VER_LEN] = "";      // newest version that failed repeatedly on this board
+    char bad_cand[NOCTIS_OTA_VER_LEN] = ""; // version currently accumulating consecutive integrity failures
+    uint8_t bad_count = 0;
     Tries tries{};
     char last[96] = "";       // what happened last, in words for the owner
     char why[72] = "";        // why an install can't start right now
@@ -122,10 +126,42 @@ bool save_queue(const noctis_ota_queue::Plan& p) {
     return true;
 }
 
+void record_integrity_failure(const char* version) {
+    // Only permanently blacklist a version after kMaxBadFailures consecutive hash/signature failures.
+    // A newer version resets the counter automatically.
+    if (strcmp(S.bad_cand, version) != 0) {
+        snprintf(S.bad_cand, sizeof S.bad_cand, "%s", version);
+        S.bad_count = 1;
+    } else {
+        S.bad_count++;
+    }
+    if (S.bad_count >= kMaxBadFailures) {
+        if (!S.bad[0] || noctis_ota_version_cmp(version, S.bad) > 0) {
+            snprintf(S.bad, sizeof S.bad, "%s", version);
+            if (!hal_settings_save("ota_bad", S.bad, sizeof S.bad)) {
+                ESP_LOGE(TAG, "failed to persist ota_bad=%s", S.bad);
+            }
+        }
+    } else {
+        ESP_LOGW(TAG, "integrity failure %u/%u for %s (not blacklisting yet)", S.bad_count, kMaxBadFailures, version);
+    }
+}
+
 void block_release(const char* version) {
     if (!S.bad[0] || noctis_ota_version_cmp(version, S.bad) > 0) {
         snprintf(S.bad, sizeof S.bad, "%s", version);
-        hal_settings_save("ota_bad", S.bad, sizeof S.bad);
+        if (!hal_settings_save("ota_bad", S.bad, sizeof S.bad)) {
+            ESP_LOGE(TAG, "failed to persist ota_bad=%s", S.bad);
+        }
+    }
+}
+
+void refund_download_attempt(const noctis_ota_manifest_t& m) {
+    std::lock_guard<std::mutex> l(S.mu);
+    if (noctis_ota_queue::matches(S.queue, m) && S.queue.download_attempts > 0) {
+        auto next = S.queue;
+        --next.download_attempts;
+        if (!save_queue(next)) S.queue.download_attempts = next.download_attempts;
     }
 }
 
@@ -255,12 +291,31 @@ static void lan_status(char* out, size_t n) {
 
 static void lan_reply(const sockaddr_in& to, const char* text) { sendto(g_sock, text, strlen(text), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to); }
 
+static void json_escape(const char* src, char* dst, size_t dst_len) {
+    size_t j = 0;
+    for (size_t i = 0; src && src[i] && j + 2 < dst_len; i++) {
+        unsigned char c = static_cast<unsigned char>(src[i]);
+        if (c == '"' || c == '\\') {
+            if (j + 3 >= dst_len) break;
+            dst[j++] = '\\';
+            dst[j++] = static_cast<char>(c);
+        } else if (c >= 0x20 && c < 0x7f) {
+            dst[j++] = static_cast<char>(c);
+        }
+    }
+    dst[j] = 0;
+}
+
 // "NOCTIS-UPDATE <port> <file>\n<announcement json>"  ->  true if an install is now scheduled
-static bool lan_update(const sockaddr_in& from, char* msg, int len, char* refusal, size_t refusal_len) {
+static bool lan_update(const sockaddr_in& from, char* msg, int len, bool truncated, char* refusal, size_t refusal_len) {
     auto no = [&](const char* s) { snprintf(refusal, refusal_len, "%s", s); return false; };
+    if (truncated) return no("announcement truncated");
     if (!key_set()) return no("updates are off on this NOCTIS");
     if (g_busy || g_scheduled) return no("busy with an update");
-    if (noctis_ota_queue::pending(S.queue)) return no("cancel the scheduled app update first");
+    {
+        std::lock_guard<std::mutex> ql(S.mu);
+        if (noctis_ota_queue::pending(S.queue)) return no("cancel the scheduled app update first");
+    }
     char* nl = static_cast<char*>(memchr(msg, '\n', len));
     if (!nl) return no("malformed");
     *nl = 0;
@@ -277,10 +332,7 @@ static bool lan_update(const sockaddr_in& from, char* msg, int len, char* refusa
         ESP_LOGE(TAG, "LAN update: SIGNATURE CHECK FAILED for version %s", m.version);
         return no("not signed by NOCTIS");
     }
-    // The PC is the owner asking right now, so the web server's "pause" and "rollout" (unsigned, for the internet
-    // path) don't apply. Everything signed still does: board, channel, newer version, oldest version allowed.
-    m.pause = false;
-    m.rollout = 100;
+    // Preserve signed pause/rollout policy even on dev LAN pushes.
     char ip[16];
     inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
     snprintf(m.url, sizeof m.url, "http://%s:%u/%s", ip, port, file);
@@ -325,22 +377,27 @@ static void lan_poll() {
         g_sock = s;
         ESP_LOGI(TAG, "listening for the update tool on UDP %u", kLanPort);
     }
-    static char buf[1400];
+    static char buf[2048];
     for (int i = 0; i < 3; i++) {                                         // a few packets per tick, never more
         sockaddr_in from{};
         socklen_t fl = sizeof from;
-        int n = recvfrom(g_sock, buf, sizeof buf - 1, 0, reinterpret_cast<sockaddr*>(&from), &fl);
+        int n = recvfrom(g_sock, buf, sizeof buf - 1, MSG_TRUNC, reinterpret_cast<sockaddr*>(&from), &fl);
         if (n <= 0) return;
-        buf[n] = 0;
-        char text[260];
-        if (n >= 7 && !strncmp(buf, "NOCTIS?", 7)) {
+        bool truncated = n >= static_cast<int>(sizeof buf);
+        int safe_n = truncated ? static_cast<int>(sizeof buf - 1) : n;
+        buf[safe_n] = 0;
+        char text[280];
+        if (safe_n >= 7 && !strncmp(buf, "NOCTIS?", 7)) {
             lan_status(text, sizeof text);
             lan_reply(from, text);
-        } else if (n > 14 && !strncmp(buf, "NOCTIS-UPDATE ", 14)) {
-            char refusal[72] = "";
-            bool ok = lan_update(from, buf, n, refusal, sizeof refusal);
+        } else if (safe_n > 14 && !strncmp(buf, "NOCTIS-UPDATE ", 14)) {
+            char refusal[72] = "", esc[144] = "";
+            bool ok = lan_update(from, buf, safe_n, truncated, refusal, sizeof refusal);
             if (ok) snprintf(text, sizeof text, "{\"noctis\":1,\"accepted\":true}");
-            else snprintf(text, sizeof text, "{\"noctis\":1,\"accepted\":false,\"why\":\"%s\"}", refusal);
+            else {
+                json_escape(refusal, esc, sizeof esc);
+                snprintf(text, sizeof text, "{\"noctis\":1,\"accepted\":false,\"why\":\"%s\"}", esc);
+            }
             lan_reply(from, text);
         }
     }
@@ -558,17 +615,22 @@ extern "C" bool noctis_update_fetch(noctis_update_mode_t mode, char* url, size_t
     http->SetHeader("User-Agent", std::string("NOCTIS/") + S.current);       // the version only: no MAC, no serial
     http->SetHeader("Cache-Control", "no-cache");
     auto opened = http->Open("GET", NOCTIS_UPDATE_MANIFEST_URL);
-    if (!opened) return failed("can't connect");
+    if (!opened) { http->Close(); return failed("can't connect"); }
     auto code = http->GetStatusCode();
     if (!code || *code != 200) { http->Close(); return failed("server said no"); }
     std::string body;
     char chunk[512];
-    while (body.size() <= 4096) {
-        auto n = http->Read(chunk, sizeof chunk);
+    bool oversized = false;
+    while (true) {
+        size_t want = sizeof chunk;
+        if (body.size() >= 4096) want = 1;   // detect overflow instead of silently truncating
+        auto n = http->Read(chunk, want);
         if (!n || *n <= 0) break;
+        if (body.size() + static_cast<size_t>(*n) > 4096) { oversized = true; break; }
         body.append(chunk, *n);
     }
     http->Close();
+    if (oversized) return failed("announcement too large");
 
     noctis_ota_manifest_t m;
     if (noctis_ota_parse(body.data(), body.size(), &m) != NOCTIS_OTA_OK) return failed("unreadable announcement");
@@ -637,37 +699,50 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
         }
         m = S.m;
     }
-    auto fail = [&](const char* text, bool invalid_image = false) {
+    auto fail = [&](const char* text, bool invalid_image = false, bool refund = false) {
         ESP_LOGE(TAG, "update failed: %s", text);
+        if (refund) refund_download_attempt(m);
         std::lock_guard<std::mutex> l(S.mu);
         snprintf(S.last, sizeof S.last, "Update %s failed (%s)", m.version, text);
         if (invalid_image) {
-            // Do not have a clock repeatedly download an image which failed its
-            // signed content/target checks. Developer must publish a new version.
-            block_release(m.version);
-            S.eligible = false;
-            if (noctis_ota_queue::matches(S.queue, m) && !save_queue({})) S.queue = {};
+            record_integrity_failure(m.version);
+            if (S.bad[0] && noctis_ota_version_cmp(m.version, S.bad) <= 0) {
+                S.eligible = false;
+                if (noctis_ota_queue::matches(S.queue, m) && !save_queue({})) S.queue = {};
+            }
         }
-        S.phase = P_AVAILABLE;
+        if (S.eligible) S.phase = P_AVAILABLE;
         return false;
     };
+
+    const size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const size_t max_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    ESP_LOGI(TAG, "OTA SRAM headroom before TLS: free=%u B, largest=%u B",
+             static_cast<unsigned>(free_internal), static_cast<unsigned>(max_internal));
+    if (free_internal < kMinInternalHeapForOta) return fail("low memory", false, true);
 
     const esp_partition_t* slot = esp_ota_get_next_update_partition(nullptr);
     if (!slot || m.size > slot->size) return fail("no room");
     auto network = Board::GetInstance().GetNetwork();
     auto http = network ? network->CreateHttp(0) : nullptr;
-    if (!http) return fail("no network");
+    if (!http) return fail("no network", false, true);
     http->SetTimeout(15000);
-    if (!http->Open("GET", url)) return fail("can't connect");
+    if (!http->Open("GET", url)) { http->Close(); return fail("can't connect", false, true); }
     auto code = http->GetStatusCode();
-    if (!code || *code != 200) return fail("download refused");
-    if (http->GetBodyLength() != m.size) return fail("wrong size announced");
+    if (!code || *code != 200) { http->Close(); return fail("download refused", false, true); }
+    // Support chunked transfers (GetBodyLength() == 0) while enforcing exact signed m.size during/after read.
+    size_t body_len = http->GetBodyLength();
+    if (body_len != 0 && body_len != m.size) { http->Close(); return fail("wrong size announced"); }
 
-    constexpr size_t kPage = 4096;
-    char* buf = static_cast<char*>(heap_caps_malloc(kPage, MALLOC_CAP_INTERNAL));
-    if (!buf) return fail("out of memory");
+    size_t buf_cap = 4096;
+    char* buf = static_cast<char*>(heap_caps_malloc(buf_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buf) {
+        buf_cap = 1024;
+        buf = static_cast<char*>(heap_caps_malloc(buf_cap, MALLOC_CAP_INTERNAL));
+    }
+    if (!buf) { http->Close(); return fail("out of memory", false, true); }
     noctis_ota_hash_t hash;
-    if (!noctis_ota_hash_start(&hash)) { heap_caps_free(buf); return fail("crypto"); }
+    if (!noctis_ota_hash_start(&hash)) { heap_caps_free(buf); http->Close(); return fail("crypto", false, true); }
     esp_ota_handle_t handle = 0;
     bool begun = false;
     auto cleanup = [&]() {
@@ -678,13 +753,16 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
     };
 
     size_t fill = 0, total = 0, recent = 0;
+    size_t min_free_during = free_internal;
     int64_t tick = esp_timer_get_time();
     for (;;) {
-        if (g_abort) { cleanup(); return fail("stopped, an alarm or the night is near"); }
-        auto r = http->Read(buf + fill, kPage - fill);
-        if (!r || *r < 0 || static_cast<size_t>(*r) > kPage - fill) {
-            cleanup(); return fail("connection lost");
+        if (g_abort) { cleanup(); return fail("stopped, an alarm or the night is near", false, true); }
+        auto r = http->Read(buf + fill, buf_cap - fill);
+        if (!r || *r < 0 || static_cast<size_t>(*r) > buf_cap - fill) {
+            cleanup(); return fail("connection lost", false, true);
         }
+        size_t cur_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+        if (cur_free < min_free_during) min_free_during = cur_free;
         size_t n = static_cast<size_t>(*r);
         fill += n;
         total += n;
@@ -706,7 +784,7 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
             begun = true;
         }
         bool last = n == 0;
-        if (fill == kPage || (last && fill > 0)) {
+        if (fill == buf_cap || (last && fill > 0)) {
             if (!begun) { cleanup(); return fail("image too short"); }
             noctis_ota_hash_add(&hash, buf, fill);
             if (esp_ota_write(handle, buf, fill) != ESP_OK) { cleanup(); return fail("flash write"); }
@@ -722,12 +800,14 @@ bool noctis_update_download(const std::string& url, const std::function<void(int
         }
         if (last) break;
     }
+    ESP_LOGI(TAG, "OTA SRAM peak usage: min_free_internal=%u B (buf_cap=%u B)",
+             static_cast<unsigned>(min_free_during), static_cast<unsigned>(buf_cap));
     heap_caps_free(buf);
     http->Close();
-    if (total != m.size) { if (begun) esp_ota_abort(handle); noctis_ota_hash_abort(&hash); return fail("short download"); }
+    if (total != m.size) { if (begun) esp_ota_abort(handle); noctis_ota_hash_abort(&hash); return fail("short download", false, true); }
     if (!noctis_ota_hash_matches(&hash, m.sha256)) { if (begun) esp_ota_abort(handle); return fail("checksum differs from the announcement", true); }
     if (esp_ota_end(handle) != ESP_OK) return fail("image not valid", true);
-    if (g_abort) return fail("stopped, an alarm or the night is near");
+    if (g_abort) return fail("stopped, an alarm or the night is near", false, true);
     {   // count the try BEFORE switching, so a version that keeps failing is given up on
         std::lock_guard<std::mutex> l(S.mu);
         if (strcmp(S.tries.version, m.version) != 0) { memset(&S.tries, 0, sizeof S.tries); snprintf(S.tries.version, sizeof S.tries.version, "%s", m.version); }

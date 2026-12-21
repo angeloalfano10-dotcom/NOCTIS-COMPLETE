@@ -14,7 +14,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.0.0"
+    MARKETING_VERSION: "3.0.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
@@ -87,6 +87,10 @@ targets:
         # Apple requires this key whenever the app has the HealthKit entitlement, even though the app only reads.
         NSHealthUpdateUsageDescription: "NOCTIS only reads sleep from Apple Health. It never adds, changes or deletes anything in Health."
         NoctisSignInWithApple: $(SIGN_IN_WITH_APPLE)
+        NoctisRelayURL: $(NOCTIS_RELAY_URL)
+        NoctisWeatherForecastURL: $(NOCTIS_WEATHER_FORECAST_URL)
+        NoctisWeatherGeocodingURL: $(NOCTIS_WEATHER_GEOCODING_URL)
+        NoctisWeatherAPIKey: $(NOCTIS_WEATHER_API_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tech.offhours.noctis

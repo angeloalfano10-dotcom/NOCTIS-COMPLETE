@@ -30,6 +30,8 @@ public protocol RelayTransport: Sendable {
 /// second); a shared URLSession keeps HTTP/2 and TLS warm across calls; a dropped stream is reopened until the
 /// deadline; every message is posted as plain text.
 public final class NtfyRelay: RelayTransport, @unchecked Sendable {
+    public static let defaultBaseURLString = "https://noctis-bridge.noctis-bridge.workers.dev/"
+    private static let seenLimit = 500
     public let baseURL: URL
     private let configuration: URLSessionConfiguration
     private let postSession: URLSession
@@ -37,8 +39,24 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
     private let streamSession: URLSession
     private let retryDelay: @Sendable (Int) -> Duration
 
+    /// Resolves the configured relay URL from environment (`NOCTIS_RELAY_URL`), Info.plist (`NoctisRelayURL`), or the default Worker.
+    public static func configuredBaseURL(env: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        let info = Bundle.main.infoDictionary ?? [:]
+        if let raw = env["NOCTIS_RELAY_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+           let parsed = URL(string: raw), parsed.scheme?.lowercased() == "https" {
+            return parsed
+        }
+        if let raw = (info["NoctisRelayURL"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty, !raw.hasPrefix("$("),
+           let parsed = URL(string: raw), parsed.scheme?.lowercased() == "https" {
+            return parsed
+        }
+        if let fallback = URL(string: defaultBaseURLString) { return fallback }
+        preconditionFailure("Invalid default relay URL")
+    }
+
     /// `retryDelay` is how long to wait before opening a dropped stream again, given how many times in a row it dropped.
-    public init(baseURL: URL = URL(string: "https://noctis-bridge.noctis-bridge.workers.dev/")!, configuration: URLSessionConfiguration = .ephemeral,
+    public init(baseURL: URL = NtfyRelay.configuredBaseURL(), configuration: URLSessionConfiguration = .ephemeral,
                 retryDelay: @escaping @Sendable (Int) -> Duration = { .milliseconds(min(250 + $0 * 500, 3000)) }) {
         self.baseURL = baseURL
         self.retryDelay = retryDelay
@@ -54,16 +72,17 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
         postSession.invalidateAndCancel()
     }
 
-    private func url(_ topic: String, _ suffix: String = "") -> URL {
+    private func url(_ topic: String, _ suffix: String = "") throws -> URL {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         let safe = topic.addingPercentEncoding(withAllowedCharacters: allowed) ?? topic
         var base = baseURL.absoluteString
         if !base.hasSuffix("/") { base += "/" }
-        return URL(string: base + safe + suffix)!
+        guard let built = URL(string: base + safe + suffix) else { throw RelayError.badReply }
+        return built
     }
 
     public func post(topic: String, body: String) async throws -> Int {
-        var request = URLRequest(url: url(topic))
+        var request = URLRequest(url: try url(topic))
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("no", forHTTPHeaderField: "X-Firebase")
@@ -109,20 +128,31 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
     }
 
     private func listen<T: Sendable>(topic: String, since: Int, match: @Sendable (JSON) -> T?) async throws -> T? {
-        var from = since - 1
+        var from = max(0, since - 1)
         var seen = Set<String>()
+        var seenOrder: [String] = []
         var failures = 0
         while true {
             try Task.checkCancellation()
+            var cleanClose = false
             do {
-                for try await line in lines(for: url(topic, "/json?since=\(from)")) {
+                let targetURL = try url(topic, "/json?since=\(from)")
+                for try await line in lines(for: targetURL) {
                     guard let j = JSON.parse(line), j["event"].string == "message" else { continue }
-                    if let id = j["id"].string, !seen.insert(id).inserted { continue }
-                    if let t = j["time"].int { from = max(from, t - 1) }
+                    if let id = j["id"].string {
+                        if !seen.insert(id).inserted { continue }
+                        seenOrder.append(id)
+                        if seenOrder.count > Self.seenLimit {
+                            let oldest = seenOrder.removeFirst()
+                            seen.remove(oldest)
+                        }
+                    }
+                    if let t = j["time"].int { from = max(from, max(0, t - 1)) }
                     guard let inner = JSON.parse(j["message"].stringValue), let hit = match(inner) else { continue }
                     return hit
                 }
-                failures = 0                                  // the relay closed the stream: open it again
+                failures = 0                                  // the relay closed the stream cleanly: reopen promptly
+                cleanClose = true
             } catch is CancellationError {
                 throw CancellationError()
             } catch RelayError.rateLimited {
@@ -131,7 +161,9 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
                 failures += 1
                 if failures >= 4 { throw (error as? RelayError) ?? RelayError.unreachable }
             }
-            try await Task.sleep(for: retryDelay(failures))
+            if !cleanClose {
+                try await Task.sleep(for: retryDelay(failures))
+            }
         }
     }
 

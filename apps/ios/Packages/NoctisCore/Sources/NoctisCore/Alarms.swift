@@ -61,7 +61,10 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         self.hour = min(max(hour, 0), 23)
         self.minute = min(max(minute, 0), 59)
         self.days = Array(Set(days.filter { (1...7).contains($0) })).sorted()
-        self.window = min(max(window, 0), 60)
+        let clampedWindow = min(max(window, 0), 45)
+        self.window = Self.windows.contains(clampedWindow)
+            ? clampedWindow
+            : (Self.windows.min(by: { abs($0 - clampedWindow) < abs($1 - clampedWindow) }) ?? 0)
         self.on = on
         self.date = date
         self.omit = omit
@@ -90,7 +93,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
             on: j["on"].bool ?? true,
             date: j["date"].string,
             omit: j["omit"].string,
-            zone: nil,
+            zone: j["zone"].string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             tone: toneVal,
             melodyTone: melodyVal,
             sunrise: sunriseVal,
@@ -111,6 +114,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
             if let intDate = Int(date) { fields["targetDate"] = .number(Double(intDate)) }
         }
         if let omit, omit.count == 8 { fields["omit"] = .string(omit) }
+        if let zone, !zone.isEmpty { fields["zone"] = .string(zone) }
         if let tone { fields["tone"] = .number(Double(tone)) }
         else if let melodyTone, explicitMelody { fields["tone"] = .number(Double(melodyTone)) }
         if let sunrise { fields["light"] = .number(Double(sunrise)) }
@@ -119,11 +123,31 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
     }
 
     /// True only when the user explicitly chose a composed melody (4...12) in the app editor.
-    /// Keeps `json["tone"]` omitted for clock-only sounds during pure time edits, and stays excluded from Codable.
+    /// Keeps `json["tone"]` omitted for clock-only sounds during pure time edits.
     public var explicitMelody: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, hour, minute, days, window, on, date, omit, zone, tone, melodyTone, sunrise, volume
+        case id, hour, minute, days, window, on, date, omit, zone, tone, melodyTone, sunrise, volume, explicitMelody
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            hour: try c.decode(Int.self, forKey: .hour),
+            minute: try c.decode(Int.self, forKey: .minute),
+            days: try c.decodeIfPresent([Int].self, forKey: .days) ?? [],
+            window: try c.decodeIfPresent(Int.self, forKey: .window) ?? 0,
+            on: try c.decodeIfPresent(Bool.self, forKey: .on) ?? true,
+            date: try c.decodeIfPresent(String.self, forKey: .date),
+            omit: try c.decodeIfPresent(String.self, forKey: .omit),
+            zone: try c.decodeIfPresent(String.self, forKey: .zone),
+            tone: try c.decodeIfPresent(Int.self, forKey: .tone),
+            melodyTone: try c.decodeIfPresent(Int.self, forKey: .melodyTone),
+            sunrise: try c.decodeIfPresent(Int.self, forKey: .sunrise),
+            volume: try c.decodeIfPresent(Int.self, forKey: .volume)
+        )
+        self.explicitMelody = try c.decodeIfPresent(Bool.self, forKey: .explicitMelody) ?? false
     }
 
     public static func == (lhs: DeviceAlarm, rhs: DeviceAlarm) -> Bool {
@@ -131,7 +155,8 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         lhs.days == rhs.days && lhs.window == rhs.window && lhs.on == rhs.on &&
         lhs.date == rhs.date && lhs.omit == rhs.omit && lhs.zone == rhs.zone &&
         lhs.tone == rhs.tone && lhs.melodyTone == rhs.melodyTone &&
-        lhs.sunrise == rhs.sunrise && lhs.volume == rhs.volume
+        lhs.sunrise == rhs.sunrise && lhs.volume == rhs.volume &&
+        lhs.explicitMelody == rhs.explicitMelody
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -140,6 +165,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         hasher.combine(date); hasher.combine(omit); hasher.combine(zone)
         hasher.combine(tone); hasher.combine(melodyTone)
         hasher.combine(sunrise); hasher.combine(volume)
+        hasher.combine(explicitMelody)
     }
 
     public static func list(_ j: JSON) -> [DeviceAlarm] {
@@ -316,10 +342,14 @@ public struct AlarmTimeline: Equatable, Sendable {
         return build(
             ringAt: ringAt,
             windowMinutes: alarm.window,
-            sunriseMinutes: alarm.sunrise ?? 10,
+            sunriseMinutes: nil,
             calendar: resolvedCal
         )
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 public enum SmartWake {

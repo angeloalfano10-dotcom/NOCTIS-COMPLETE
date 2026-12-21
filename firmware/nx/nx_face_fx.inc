@@ -220,6 +220,7 @@ static void fx_build(void) {
 
 static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2], bool active_idle) {
   if (!fx_layer) return;
+  if (emo_playing) active_idle = false;
 
   if (E.rare_req && active_idle) {
     int r = E.rare_req;

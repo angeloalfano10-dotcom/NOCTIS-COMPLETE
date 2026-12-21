@@ -25,9 +25,8 @@ Digital levels cannot predict sound pressure in the enclosure. Test each sound i
 
 ## Studio music on NOCTIS
 
-Open Settings > Alarm defaults > Sound or edit an alarm and tap the tile
-beside Sunrise, then Sound. Tap any title to preview it. Defaults save
-immediately. A single alarm changes only after Save.
+Open Settings > Alarm defaults > Sound or edit an alarm and tap Sound.
+Tap any title to preview it. Defaults save immediately. A single alarm changes only after Save.
 
 IDs 0 through 3 remain the field recordings. IDs 4 through 12 follow the
 numbered Studio masters. The six mono Opus phrases per song are under
@@ -38,9 +37,9 @@ Missing songs fall back to embedded Chimes.
 For the 1 minute fade, all six phrases play in order. The 15 second option
 plays phrases 1 and 3 before the final pair. The 2 minute option repeats
 each of the first two pairs three times. All modes loop the last two phrases
-until dismissal or timeout. Audio starts when the alarm rings. The sunrise
-light still runs before the scheduled time. Legacy phone sync omits music
-IDs to preserve compatibility with the four-sound bridge.
+until dismissal or timeout. Audio and vibration start when the alarm rings.
+(NOCTIS wakes with sound and vibration; there is no sunrise light.)
+Legacy phone sync omits music IDs to preserve compatibility with the four-sound bridge.
 
 Open [the listening gallery](music/Studio/index.html) locally to compare
 the nine full tracks. See [instrument credits](music/Studio/Credits.txt)

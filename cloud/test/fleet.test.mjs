@@ -62,7 +62,7 @@ assert.equal(offer.hash,latest.hash);
 await fleetProgress(bridge,"demo-out",await seal(unhex(key),JSON.stringify({wall:wallSeconds("UTC"),progress:55}),"demo-out"));
 assert.equal(db.get("unit:demo").percent,55);
 assert.deepEqual(new Uint8Array(await (await call(offer.url)).arrayBuffer()),file);
-assert.equal((await call(offer.url)).status,404);
+assert.equal((await call(offer.url)).status,200,"ticket stays valid until confirmed or expired");
 await ping({progress:-2});
 assert.equal((await ownerRelease(bridge,"A")).state,"failed");
 assert.equal(await ownerRelease(bridge,"B",latest.hash),undefined);

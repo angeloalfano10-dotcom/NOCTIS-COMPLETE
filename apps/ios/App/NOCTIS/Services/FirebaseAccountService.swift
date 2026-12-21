@@ -290,7 +290,17 @@ final class AppleAuthorizer: NSObject, ASAuthorizationControllerDelegate, ASAuth
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        Presenter.top?.view.window ?? ASPresentationAnchor()
+        if let window = Presenter.top?.view.window { return window }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
+            if let key = active.windows.first(where: \.isKeyWindow) { return key }
+            return ASPresentationAnchor(windowScene: active)
+        }
+        if let anyScene = scenes.first {
+            if let key = anyScene.windows.first(where: \.isKeyWindow) { return key }
+            return ASPresentationAnchor(windowScene: anyScene)
+        }
+        return ASPresentationAnchor()
     }
 
     private func finish() {

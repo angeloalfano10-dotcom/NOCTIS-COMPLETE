@@ -40,13 +40,13 @@ details.help pre{margin:10px 0 8px;padding:10px 12px;background:#0d1018;border:1
 <main>
 <section id="login" class="sky"><h1>NOCTIS updates</h1><p>Sign in once to check your clock and push wireless updates. Your key stays saved on this browser.</p>
 <form id="auth"><label>Admin key<input id="token" type="password" autocomplete="current-password" placeholder="Paste your release key" required></label>
-<label class="remember"><input type="checkbox" id="remember" checked> Keep me signed in on this browser</label>
+<label class="remember"><input type="checkbox" id="remember"> Keep me signed in for this browser tab</label>
 <button class="primary">Sign in</button></form>
 <details class="help"><summary>Forgot your key?</summary>
-<p style="margin-top:8px">Double-click <code>cloud\reset-token.bat</code> on your PC (or run the command below). It sets a new key, copies it to your clipboard, and opens GitHub Secrets for you.</p>
-<pre id="resetcmd">cd cloud &amp;&amp; npm run reset-token</pre>
-<div class="copyrow"><button type="button" id="copycmd">Copy command</button><a href="https://github.com/angeloalfano10-dotcom/NOCTIS-COMPLETE/settings/secrets/actions" target="_blank" rel="noopener" style="color:#ffcca0;font-weight:600">Open GitHub Secrets</a></div>
-<small style="display:block;margin-top:8px">Paste the new key into <code>NOCTIS_RELEASE_TOKEN</code> on GitHub, then sign in above.</small>
+<p style="margin-top:8px">Run <code>cloud\reset-token.bat</code> on your PC (or the command below) to rotate your key and update GitHub Secrets.</p>
+<pre id="resetcmd">npm --prefix cloud run reset-token</pre>
+<div class="copyrow"><button type="button" id="copycmd">Copy command</button></div>
+<small style="display:block;margin-top:8px">Paste the new key into <code>NOCTIS_RELEASE_TOKEN</code> in your repository secrets, then sign in above.</small>
 </details></section>
 <div id="dash" hidden>
 
@@ -102,7 +102,7 @@ details.help pre{margin:10px 0 8px;padding:10px 12px;background:#0d1018;border:1
 <script>
 const $=id=>document.getElementById(id), chosen=new Set();
 const STYLES=["Original","Playful","Sleepy","Curious","Minimal","Energetic"],DISPLAYS=["Eyes","Dim clock","Dark"],BRIEFS=["Full","Brief","Calendar only"],
- TONES=["Chimes","Birds","Rain","Waves"],LIGHTS=[0,5,10,20],WINDOWS=[0,10,20,30,45],DAYS=["M","T","W","T","F","S","S"],
+ TONES=["Chimes","Birds","Rain","Waves"],WINDOWS=[0,10,20,30,45],DAYS=["M","T","W","T","F","S","S"],
  DAYN=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 let token="",ov=null,state={devices:[],latest:null,paused:false},timer,busy=false,tab="home",draft=null,draftRev=null,dirty=false;
 function el(tag,attrs,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(k==="class")e.className=v;else if(k.startsWith("on"))e[k]=v;else if(v===true)e.setAttribute(k,"");else if(v!==false&&v!=null)e.setAttribute(k,v)}e.append(...kids.flat().filter(x=>x!=null&&x!==false));return e}
@@ -172,7 +172,6 @@ function renderAlarms(){
   el("div",{class:"opts"},
    el("label",{},"Wake window",pick(WINDOWS,a.window,v=>v?v+" min":"Exact",v=>{a.window=+v;edit()})),
    el("label",{},"Sound",pick(TONES.map((_,n)=>n),a.tone,v=>TONES[v],v=>{a.tone=v===""?undefined:+v;edit()},true)),
-   el("label",{},"Sunrise glow",pick(LIGHTS,a.light,v=>v?v+" min":"Off",v=>{a.light=v===""?undefined:+v;edit()},true)),
    el("span",{},daysText(a)+(a.omit?"  ·  skipping one day":"")),
    el("button",{type:"button",onclick:()=>{draft.splice(i,1);edit()}},"Delete")))));
 }
@@ -183,13 +182,23 @@ function pick(values,current,label,change,blank){
  return s;
 }
 function edit(){dirty=true;renderAlarms()}
-$("aadd").onclick=()=>{if(!draft)return;if(draft.length>=8)return note("NOCTIS holds up to eight alarms.");draft.push({id:"w"+Math.random().toString(36).slice(2,10),time:"07:30",days:[1,2,3,4,5],window:20,on:true,tone:0,light:10});edit()};
+$("aadd").onclick=()=>{if(!draft)return;if(draft.length>=8)return note("NOCTIS holds up to eight alarms.");draft.push({id:"w"+Math.random().toString(36).slice(2,10),time:"07:30",days:[1,2,3,4,5],window:20,on:true,tone:0});edit()};
 $("adiscard").onclick=()=>{dirty=false;copyAlarms();note("Changes discarded.")};
 $("asave").onclick=async()=>{
  if(!draft||!dirty)return note("Nothing to save.");if(busy)return;busy=true;$("asave").disabled=true;note("Saving to NOCTIS…");
  try{
-  const list=draft.map(a=>{const r={id:a.id,time:a.time,days:a.date?[]:a.days,window:a.window,on:!!a.on};if(a.tone!==undefined)r.tone=a.tone;if(a.light!==undefined)r.light=a.light;return r});
-  const r=await con("alarms",{list,revision:draftRev});ov.device=r.device;dirty=false;copyAlarms();renderHome();note("Saved. NOCTIS confirmed the alarms.");
+  const list=draft.map(a=>{
+   const r={id:a.id,time:a.time,days:a.date?[]:a.days,window:a.window,on:!!a.on};
+   if(a.tone!==undefined)r.tone=a.tone;
+   if(a.date!==undefined&&a.date!=="")r.date=String(a.date);
+   if(a.targetDate!==undefined&&a.targetDate!=="")r.targetDate=a.targetDate;
+   if(a.omit!==undefined&&a.omit!=null&&a.omit!=="")r.omit=String(a.omit);
+   if(a.zone!==undefined)r.zone=a.zone;
+   return r;
+  });
+  const payload={list,revision:draftRev};
+  if(ov&&ov.device&&ov.device.zone)payload.boardZone=ov.device.zone;
+  const r=await con("alarms",payload);ov.device=r.device;dirty=false;copyAlarms();renderHome();note("Saved. NOCTIS confirmed the alarms.");
  }catch(e){note(e.message)}finally{busy=false;$("asave").disabled=false}
 };
 async function send(key,value,msg){
@@ -264,7 +273,7 @@ async function refresh(){
  const bad=[o,r].find(x=>x.status==="rejected"&&/Sign in|Too many/.test(x.reason.message));
  if(bad){
   note(bad.reason.message==="Sign in with the release token."?"That key didn’t work. Check it or reset it below.":bad.reason.message);
-  token="";try{localStorage.removeItem(STORAGE_KEY)}catch{}
+  token="";try{sessionStorage.removeItem(STORAGE_KEY);localStorage.removeItem(STORAGE_KEY)}catch{}
   $("login").hidden=false;$("dash").hidden=$("tabs").hidden=$("logout").hidden=true;
   clearInterval(timer);return;
  }
@@ -274,12 +283,13 @@ async function refresh(){
 }
 $("auth").onsubmit=async e=>{
  e.preventDefault();token=$("token").value.trim();$("token").value="";note("");
- if($("remember").checked){try{localStorage.setItem(STORAGE_KEY,token)}catch{}}else{try{localStorage.removeItem(STORAGE_KEY)}catch{}}
+ try{localStorage.removeItem(STORAGE_KEY)}catch{}
+ if($("remember").checked){try{sessionStorage.setItem(STORAGE_KEY,token)}catch{}}else{try{sessionStorage.removeItem(STORAGE_KEY)}catch{}}
  await refresh();clearInterval(timer);
  if($("login").hidden){timer=setInterval(refresh,15000);note("Signed in.");}
 };
 $("copycmd").onclick=async()=>{try{await navigator.clipboard.writeText($("resetcmd").textContent);note("Command copied.")}catch{note("Select and copy the command above.")}};
-$("logout").onclick=()=>{try{localStorage.removeItem(STORAGE_KEY)}catch{}token="";clearInterval(timer);location.reload()};
+$("logout").onclick=()=>{try{sessionStorage.removeItem(STORAGE_KEY);localStorage.removeItem(STORAGE_KEY)}catch{}token="";clearInterval(timer);location.reload()};
 $("reload").onclick=refresh;
 for(const b of $("tabs").querySelectorAll("button"))b.onclick=()=>showTab(b.dataset.tab);
 $("upload").onclick=()=>{$("error").textContent="";$("modal").showModal()};$("back").onclick=()=>$("modal").close();
@@ -299,5 +309,5 @@ async function act(action,all=false){
 $("pause").onclick=()=>act(state.paused?"resume":"pause");$("everyone").onclick=()=>act("queue",true);
 const defaultTab=location.pathname==="/releases"?"updates":"home";
 showTab(["home","alarms","controls","updates"].includes(location.hash.slice(1))?location.hash.slice(1):defaultTab);
-try{const saved=localStorage.getItem(STORAGE_KEY);if(saved){token=saved;refresh().then(()=>{if($("login").hidden)timer=setInterval(refresh,15000)})}}catch{}
+try{localStorage.removeItem(STORAGE_KEY);const saved=sessionStorage.getItem(STORAGE_KEY);if(saved){token=saved;refresh().then(()=>{if($("login").hidden)timer=setInterval(refresh,15000)})}}catch{}
 </script></html>`;

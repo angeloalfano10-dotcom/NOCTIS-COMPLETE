@@ -1,9 +1,10 @@
-# Cloud Worker patches (not applied by this repo)
+# Cloud Worker patches (historical reference)
 
-The live NOCTIS cloud Worker (`cloud/`) is not stored in this repository, so these two patches are kept here until they are applied to the real Worker checkout.
+These patches were originally staged before `cloud/src/` was consolidated into this monorepo.
+Both patchsets (`relay/` and `software/`) are now integrated directly into `cloud/src/relay.js`, `cloud/src/firmware.js`, and `cloud/src/index.js` — treat `cloud/src/` as the single source of truth.
 
-- `relay/`: cursor paging and cancelled polls fix. Apply `cloud-relay.patch`, then `node --test cloud/test/relay.test.mjs`.
-- `software/`: the bridge for the app's Software screen (fwcheck, fwinstall, fwcancel, fwauto). Apply `cloud-software.patch`, then `npm test` in `cloud/`.
+- `relay/`: integrated into `cloud/src/relay.js` (covered by `cloud/test/relay.test.mjs`).
+- `software/`: integrated into `cloud/src/firmware.js` (covered by `cloud/test/firmware.test.mjs` and `cloud/test/firmware.integration.mjs`).
 
-Each folder has its own README and an `offline/` test that runs with Node 22+ and no packages: `node --test offline/test/*.test.mjs`.
+Each folder retains its own README and `offline/` tests (`node --test offline/test/*.test.mjs`).
 Nothing here deploys the Worker. Never push a release without approval.

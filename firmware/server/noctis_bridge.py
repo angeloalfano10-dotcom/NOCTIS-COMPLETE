@@ -26,7 +26,10 @@ Setup: copy .env.example to .env and boards.example.json to boards.json, fill th
     python noctis_bridge.py
 """
 import asyncio
+import base64
 import datetime
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -39,6 +42,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import websockets
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from dotenv import load_dotenv
 from tzlocal import get_localzone_name
 
@@ -67,15 +71,13 @@ DEFAULT_TZ = get_localzone_name()
 
 # ---------------------------------------------------------------- Google Calendar (Composio)
 def wall_time(text):
-    """'2026-10-25 18:30' or '2026-10-25T18:30:00+03:00' -> naive datetime of the wall-clock time
-    (any offset the model added is dropped: it means the board's local time)."""
-    t = str(text).strip().replace(" ", "T")
-    for cut_at in ("Z", "+"):
-        if cut_at in t[10:]:
-            t = t[:10] + t[10:].split(cut_at)[0]
-    if t.count("-") > 2:                      # a negative offset
-        t = t[:t.rindex("-")]
-    return datetime.datetime.fromisoformat(t)
+    """Parse ISO-8601 date/time strings into a naive local wall-clock datetime.
+    Properly handles trailing 'Z' and explicit '+HH:MM'/'-HH:MM' timezone offsets."""
+    t = str(text).strip()
+    if t.endswith("Z"):
+        t = t[:-1] + "+00:00"
+    dt = datetime.datetime.fromisoformat(t)
+    return dt.replace(tzinfo=None)
 
 
 def day(text, tz):
@@ -150,18 +152,26 @@ class Calendar:
         """unlink every Google Calendar connection of this owner (and revoke NOCTIS's access at Google)"""
         accs = self.composio.connected_accounts.list(user_ids=[user_id], toolkit_slugs=["googlecalendar"])
         gone = 0
+        revoke_failed = 0
         for a in accs.items:
             try:
                 self.composio.connected_accounts.delete(a.id, revoke_on_delete=True)
-            except Exception:
-                self.composio.connected_accounts.delete(a.id)   # Google refused the revoke: unlink anyway
+            except Exception as exc:
+                revoke_failed += 1
+                log.warning("Google revoke failed for %s (%s): %s; deleting local link anyway", user_id, a.id, exc)
+                try:
+                    self.composio.connected_accounts.delete(a.id)
+                except Exception as exc2:
+                    log.error("Failed to delete Composio connection %s for %s: %s", a.id, user_id, exc2)
+                    continue
             gone += 1
         self.sessions.pop(user_id, None)
         _links.pop(user_id, None)
         _watched.discard(user_id)
         mark_dirty(user_id)          # the board's settings show the QR code again
-        log.info("Google Calendar disconnected for %s (%d connection(s) removed)", user_id, gone)
+        log.info("Google Calendar disconnected for %s (%d connection(s) removed, %d revoke failure(s))", user_id, gone, revoke_failed)
         return {"disconnected": True,
+                "revoke_failed": revoke_failed,
                 "message": "Google Calendar is disconnected. NOCTIS can't see or change it any more. "
                            "To link it again, call calendar.connect."}
 
@@ -450,25 +460,88 @@ def board_events(board, cal):
     return out
 
 
-FEED_SALT = "noctis-calendar-feed-v1"   # the same in the board's firmware (noctis_board.cc)
+RELAY_BASE = os.environ.get("NOCTIS_RELAY_BASE", "https://noctis-bridge.noctis-bridge.workers.dev").rstrip("/")
 
 
-def feed_topic(mac):
-    """the board's private ntfy.sh topic: hard to guess, but worked out the same way on the board from its MAC"""
-    import hashlib
+def board_secret_bytes(board):
+    raw = board.get("secret", "")
+    if isinstance(raw, list) and len(raw) == 32:
+        return bytes(int(x) & 0xFF for x in raw)
+    if isinstance(raw, str):
+        s = raw.strip()
+        if len(s) == 64:
+            try:
+                return bytes.fromhex(s)
+            except ValueError:
+                pass
+        try:
+            b = base64.b64decode(s, validate=True)
+            if len(b) == 32:
+                return b
+        except Exception:
+            pass
+    return b""
+
+
+def feed_topic(mac, secret=None):
+    """Derive the board's private topic via HMAC-SHA256(board_secret, mac)."""
+    if not secret or len(secret) != 32 or not any(secret):
+        raise ValueError("Board secret (32 non-zero bytes) is required to derive feed_topic")
     m = "".join(ch for ch in str(mac).lower() if ch in "0123456789abcdef")
-    return "noctis-" + hashlib.sha256((FEED_SALT + m).encode()).hexdigest()[:24]
+    digest = hmac.new(secret, m.encode("ascii"), hashlib.sha256).hexdigest()
+    return "noctis-" + digest[:24]
+
+
+def encrypt_feed_payload(secret, topic, payload_bytes):
+    """AES-256-GCM encrypt payload using 12-byte random nonce + topic as AAD, returning base64."""
+    if not secret or len(secret) != 32 or not any(secret):
+        raise ValueError("Valid 32-byte board secret required")
+    nonce = os.urandom(12)
+    ct = AESGCM(secret).encrypt(nonce, payload_bytes, topic.encode("utf-8"))
+    return base64.b64encode(nonce + ct).decode("ascii")
+
+
+def decrypt_feed_payload(secret, topic, b64_text):
+    """Decrypt AES-256-GCM payload encrypted with encrypt_feed_payload."""
+    if not secret or len(secret) != 32 or not any(secret):
+        raise ValueError("Valid 32-byte board secret required")
+    raw = base64.b64decode(b64_text, validate=True)
+    if len(raw) < 28:
+        raise ValueError("Ciphertext too short")
+    return AESGCM(secret).decrypt(raw[:12], raw[12:], topic.encode("utf-8"))
+
+
+def verify_signed_cmd(secret, raw_msg, max_age_s=120):
+    """Verify HMAC-SHA256 authenticated command envelope: {'cmd': ..., 'ts': ..., 'sig': ...}."""
+    try:
+        obj = json.loads(raw_msg)
+        cmd = str(obj.get("cmd", ""))
+        ts = int(obj.get("ts", 0))
+        sig = str(obj.get("sig", "")).lower()
+    except Exception:
+        return None
+    if not cmd or not sig or abs(int(time.time()) - ts) > max_age_s:
+        return None
+    expected = hmac.new(secret, f"{cmd}:{ts}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    return cmd
 
 
 def push_feeds(boards, cal):
-    """keep each board's events fresh and publish them when they change (and every 6 hours, as ntfy.sh keeps a
-    message for 12); re-read every 30 minutes as the day moves on"""
+    """keep each board's events fresh and publish them when they change (and every 6 hours);
+    re-read every 30 minutes as the day moves on. All payloads are AES-256-GCM encrypted over HTTPS."""
     def send(board):
         ev = _events.get(board["user_id"])
         if ev is None or not board.get("mac"):
             return
-        req = urllib.request.Request("http://ntfy.sh/" + feed_topic(board["mac"]), method="POST",
-                                     data=json.dumps(ev, separators=(",", ":")).encode())
+        secret = board_secret_bytes(board)
+        if not secret or not any(secret):
+            log.warning("[%s] missing 32-byte board secret; refusing to publish plaintext calendar feed", board["name"])
+            return
+        topic = feed_topic(board["mac"], secret)
+        sealed = encrypt_feed_payload(secret, topic, json.dumps(ev, separators=(",", ":")).encode("utf-8"))
+        req = urllib.request.Request(f"{RELAY_BASE}/{topic}", method="POST", data=sealed.encode("ascii"))
         try:
             urllib.request.urlopen(req, timeout=10).read()
         except Exception as e:
@@ -529,13 +602,19 @@ def push_feeds(boards, cal):
 
 
 def board_commands(board, cal):
-    """the board's Settings > Google Calendar > Disconnect posts "calendar_disconnect" to its topic + "-cmd"
-    (the board can't reach this PC directly). Held open here; ntfy sends a keepalive every 45 s."""
-    base = "https://ntfy.sh/" + feed_topic(board["mac"]) + "-cmd/json"
+    """the board's Settings > Google Calendar > Disconnect posts an HMAC-SHA256-authenticated JSON envelope
+    to its topic + "-cmd" over HTTPS. Uses exponential backoff on reconnect."""
+    secret = board_secret_bytes(board)
+    if not secret or not any(secret):
+        log.warning("[%s] missing 32-byte board secret; command listener disabled", board["name"])
+        return
+    base = f"{RELAY_BASE}/{feed_topic(board['mac'], secret)}-cmd/json"
     last_id = None
+    delay = 1
     while True:
         try:
             with urllib.request.urlopen(base + (f"?since={last_id}" if last_id else ""), timeout=120) as r:
+                delay = 1
                 for raw in r:
                     try:
                         j = json.loads(raw)
@@ -544,15 +623,20 @@ def board_commands(board, cal):
                     if j.get("event") != "message":
                         continue
                     last_id = j.get("id") or last_id
-                    if str(j.get("message", "")).strip() == "calendar_disconnect":
+                    cmd = verify_signed_cmd(secret, j.get("message", ""))
+                    if cmd is None:
+                        log.warning("[%s] rejected unauthenticated or expired command on cmd topic", board["name"])
+                        continue
+                    if cmd == "calendar_disconnect":
                         log.info("[%s] Settings on the board: disconnect Google Calendar", board["name"])
                         try:
                             cal.disconnect(board["user_id"])
                         except Exception as e:
                             log.warning("[%s] disconnecting failed: %s", board["name"], e)
         except Exception as e:
-            log.debug("[%s] command topic: %s", board["name"], e)
-            time.sleep(5)
+            log.warning("[%s] command topic disconnected (%s), retrying in %ds", board["name"], e, delay)
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
 
 
 async def main():

@@ -6,7 +6,7 @@ hard-won constraints that break things if you ignore them.
 ## What NOCTIS is
 A bedside companion (school JA company project). Hardware: Waveshare **ESP32-S3-Touch-LCD-4B**, 480x480
 RGB565 touch screen, 16 MB flash, 8 MB PSRAM, mic + speaker. It shows animated eyes, a clock, weather,
-calendar, alarms with a sunrise light, and talks (voice assistant) when you say **"Hey Willow"** or double-tap it.
+calendar, alarms with gentle sound and vibration, and talks (voice assistant) when you hold or double-tap it.
 
 The shipping firmware = **Xiaozhi** (open-source ESP32 voice assistant, github.com/78/xiaozhi-esp32, pinned
 commit) + our **NOCTIS board** + the **NX UI** (teammate's UI) + our **SleepOS** pages (onboarding, alarms).
@@ -55,10 +55,8 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
   carry `now` and so does `self.noctis.get_preferences`.
 - **Board -> bridge**: More > Google Calendar > Disconnect posts `calendar_disconnect` to the feed topic + `-cmd`;
   the bridge listens there and publishes the unlinked state (with a new connect link) back on the feed.
-- **Bridge -> board**: calendar changes come from a Composio trigger; the bridge publishes to an ntfy.sh topic
-  derived from the board's MAC (`noctis-` + sha256("noctis-calendar-feed-v1"+mac)[:24]). The board polls it in
-  short requests (on change hints, after a conversation, every 30 min). LAN/mDNS don't work because the board is
-  usually on a phone hotspot.
+- **Bridge -> board**: calendar changes come from a Composio trigger; the bridge publishes AES-256-GCM encrypted payloads over HTTPS to a topic derived via HMAC-SHA256(board_secret, mac). The board polls it in short requests (on change hints, after a conversation, every 30 min). Commands like `calendar_disconnect` are authenticated with HMAC-SHA256(board_secret, cmd:ts).
+- **Offline fallback architecture**: Local clock, alarms, snooze, sound/vibration wake-up, and the touch UI run 100% locally on the ESP32-S3 with zero network dependency. If `xiaozhi.me` (voice) or `noctis_bridge.py` (calendar/voice-change bridge) is unreachable, background network tasks fail/back off cleanly without blocking the LVGL thread or delaying alarms.
 - **Weather**: ip-api (location) + open-meteo, every 30 min when idle.
 - **UI layering**: NX owns the main screen. SleepOS pages load their own screens; `ui_keep_scr` keeps NX's screen
   alive and NX pauses while it isn't active. `nx_hal` (in `nx_bridge.c`) is how NX calls our features.
@@ -92,15 +90,18 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
    pending/sync areas cleared. Check with devcon `cmp` (screen buffer vs a fresh drawing; must be 0) and `cap N` +
    `snapcap` (one real slide frame as sent to the panel). Users: SleepOS page
    loads (`ui_slide_hook`), NX sheets (`hal.sheet_slide`) and NX pages (`hal.page_slide`: face <-> clock, clock pages),
-   which run the new state ~0.7 s ahead (`page_slide` in `nx_os.c`) before the snapshot. The PERF log line reports
-   the longest row fill: it must stay under 650 us (one bounce buffer on the wire).
+   which run the new state ~0.7 s ahead (`page_slide` in `nx_os.c`) before the snapshot. Actual panel config is
+   **12 MHz pixel clock / 45.2 Hz refresh / 867 µs bounce-buffer wire budget** (see `config.h:DISPLAY_PCLK_HZ` and `BOUNCE_BUDGET_US`).
+   The PERF log line reports the longest row fill and emits `PERF REGRESSION` warnings when any fill exceeds 867 µs or render avg exceeds 45 ms.
 6. **Fonts**: TinyTTF renders glyphs on first use; `warm_voice_fonts` pre-renders the voice-screen sizes.
 7. The eye RNG is seeded from `esp_random()`; animations are randomised (pace, size, sequences) on purpose.
-8. Wake word is Espressif's "Hey Willow" WakeNet. Custom "Hey Noctis" via MultiNet was tried and froze the audio core.
+8. Hold-to-ask / double-tap only (`CONFIG_WAKE_WORD_DISABLED=y` in `sdkconfig.noctis`) — NOCTIS never listens for a wake word until you touch it. (Both WakeNet "Hey Willow" and custom MultiNet "Hey Noctis" are disabled for privacy and internal RAM headroom.)
 9. **Boot history**: `BOOTLOG` lines at every boot give the last 8 start reasons, run times and the AXP2101's
    power-off source. "power on" also means an EN-pin reset (the USB serial chip's reset line, flashing).
-10. **One speaker output**: the Waveshare board's 2-pin speaker plug H4 (NS4150B mono amp from 3.3 V, enabled by
-    TCA9554 EXIO3). Firmware can't pick between speakers; whatever is plugged into H4 plays.
+10. **One speaker output & hardware revisions**:
+    - The Waveshare board's 2-pin speaker plug H4 (NS4150B mono amp from 3.3 V, enabled by TCA9554 EXIO3). Firmware can't pick between speakers; whatever is plugged into H4 plays.
+    - **Hub v9 vs v10**: Hub v10 drives the vibration motor from a PCA9536 (`0x41` IO0), freeing `GPIO19`/`GPIO20` for native USB-C. Hub v9 drives the motor from `GPIO19` (native USB D- pin), which breaks native USB CDC/JTAG when enabled — use CH343 UART on Hub v9.
+    - **RTC backup**: PCF85063 has no onboard backup battery/supercap by default; power loss resets wall time until Wi-Fi/SNTP or phone sync restores it (unless a coin cell/supercap is fitted).
 11. **Audio outranks the screen** (2026-11-10): LVGL's task and draw threads run at priority 1, the Opus codec and
     the wake word's encoder at 2 and not pinned; the Opus codec's 24 KB stack is in PSRAM (it uses ~20 KB). Before,
     internal RAM was down to ~13 KB with a 4 KB largest block and the audio channel's `udp_receive` task (3 KB

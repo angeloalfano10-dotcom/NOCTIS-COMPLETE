@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { redis } from './waitlist.js';
+import {
+  checkRateLimit,
+  csvCell,
+  hscanAll,
+  isTurnstileEnabled,
+  isValidEmail,
+  readAdminKey,
+  redis,
+  safeEqual,
+  turnstileSiteKey,
+  verifyTurnstile,
+} from './waitlist.js';
 
 // POST /api/preorder saves a preorder request: no payment is taken here. One entry per email, so a second
 // request from the same address updates the order but keeps its original place in the queue.
@@ -7,11 +18,36 @@ import { redis } from './waitlist.js';
 export const PRICES = { noctis: 80, stickers: 5, cable: 5 };
 export const MAX_QTY = 3;
 const SOURCES = new Set(['', 'instagram', 'friend', 'school', 'fair', 'search', 'other']);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function priceOrder({ qty, stickers, cable }) {
   return qty * PRICES.noctis + (stickers ? PRICES.stickers : 0) + (cable ? PRICES.cable : 0);
 }
+
+const PREORDER_UPSERT_LUA = `
+local added = redis.call('HSETNX', KEYS[1], ARGV[1], ARGV[2])
+if added == 1 then
+  return {1, ARGV[2]}
+end
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+local ok_new, incoming = pcall(cjson.decode, ARGV[2])
+if not ok_new or type(incoming) ~= 'table' then
+  return nil
+end
+if raw then
+  local ok_old, existing = pcall(cjson.decode, raw)
+  if ok_old and type(existing) == 'table' and existing[1] == nil then
+    if type(existing['at']) == 'string' and existing['at'] ~= '' then
+      incoming['at'] = existing['at']
+    end
+    if (incoming['source'] == nil or incoming['source'] == '') and type(existing['source']) == 'string' then
+      incoming['source'] = existing['source']
+    end
+  end
+end
+local encoded = cjson.encode(incoming)
+redis.call('HSET', KEYS[1], ARGV[1], encoded)
+return {0, encoded}
+`;
 
 const euro = n => `€${n}`;
 // The confirmation email: fixed text. Nothing the visitor typed goes into it except their own order choices,
@@ -67,24 +103,47 @@ async function resend(order) {
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const csvCell = value => {
-  const text = String(value ?? '');
-  const safe = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
-  return '"' + safe.replace(/"/g, '""') + '"';
-};
 
-export function createPreorderHandler({ execute = redis, adminKey = () => process.env.ADMIN_KEY, email = resend, now = () => new Date() } = {}) {
+export function createPreorderHandler({
+  execute = redis,
+  adminKey = () => process.env.ADMIN_KEY,
+  email = resend,
+  now = () => new Date(),
+  turnstile = verifyTurnstile,
+  rateLimit = checkRateLimit,
+} = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method === 'GET') {
+      if (req.query?.public === 'config') {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.status(200).json({ turnstileSiteKey: turnstileSiteKey() || null });
+      }
+      if (req.query?.public === 'count') {
+        try {
+          const count = await execute(['HLEN', 'preorders']);
+          if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) {
+            throw new Error('Invalid count response');
+          }
+          res.setHeader('Cache-Control', 'public, max-age=60');
+          return res.status(200).json({ count });
+        } catch {
+          return res.status(503).json({ error: 'store' });
+        }
+      }
+      res.setHeader('Referrer-Policy', 'no-referrer');
       const key = adminKey();
-      if (!key || req.query?.key !== key) return res.status(404).end();
+      const provided = readAdminKey(req);
+      if (!key || !safeEqual(provided, key)) return res.status(404).end();
       try {
-        const stored = await execute(['HGETALL', 'preorders']);
-        if (!Array.isArray(stored)) throw new Error('Invalid preorder response');
+        const stored = await hscanAll(execute, 'preorders');
+        if (stored.truncated) res.setHeader('X-Export-Truncated', 'true');
         const rows = [];
         for (let i = 1; i < stored.length; i += 2) {
-          try { const row = JSON.parse(stored[i]); if (row && typeof row.email === 'string') rows.push(row); } catch { /* skip a bad row */ }
+          try {
+            const row = JSON.parse(stored[i]);
+            if (row && typeof row === 'object' && !Array.isArray(row) && typeof row.email === 'string') rows.push(row);
+          } catch { /* skip a bad row */ }
         }
         rows.sort((a, b) => String(a.at).localeCompare(String(b.at)));
         const units = rows.reduce((n, r) => n + (Number(r.qty) || 0), 0);
@@ -95,8 +154,7 @@ export function createPreorderHandler({ execute = redis, adminKey = () => proces
           return res.send([cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n'));
         }
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('Referrer-Policy', 'no-referrer');
-        return res.send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>NOCTIS preorders</title><style>body{font:15px system-ui;background:#0e0c0b;color:#f1ebe2;padding:24px}table{border-collapse:collapse;width:100%}td,th{padding:10px;border-bottom:1px solid #2a2420;text-align:left}th{color:#a99}a{color:#e2bb8c}</style><h1>NOCTIS preorders: ${rows.length} people, ${units} units</h1><p>Requests only: nobody has paid yet. <a href="?key=${encodeURIComponent(key)}&format=csv">Download CSV</a></p><table><tr><th>#</th><th>Requested</th><th>Name</th><th>Email</th><th>Units</th><th>Stickers</th><th>Cable</th><th>Total</th><th>Heard from</th></tr>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(String(r.at || '').slice(0, 16).replace('T', ' '))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.email)}</td><td>${escapeHtml(r.qty)}</td><td>${r.stickers ? 'yes' : ''}</td><td>${r.cable ? 'yes' : ''}</td><td>€${escapeHtml(r.total)}</td><td>${escapeHtml(r.source)}</td></tr>`).join('')}</table>`);
+        return res.send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>NOCTIS preorders</title><style>body{font:15px system-ui;background:#0e0c0b;color:#f1ebe2;padding:24px}table{border-collapse:collapse;width:100%}td,th{padding:10px;border-bottom:1px solid #2a2420;text-align:left}th{color:#a99}code{background:#1b171d;padding:2px 6px;border-radius:4px}</style><h1>NOCTIS preorders: ${rows.length} people, ${units} units</h1><p>Requests only: nobody has paid yet. CSV export requires header auth: <code>curl -H "Authorization: Bearer $ADMIN_KEY" "https://www.offhours.tech/api/preorder?format=csv"</code></p><table><tr><th>#</th><th>Requested</th><th>Name</th><th>Email</th><th>Units</th><th>Stickers</th><th>Cable</th><th>Total</th><th>Heard from</th></tr>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(String(r.at || '').slice(0, 16).replace('T', ' '))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.email)}</td><td>${escapeHtml(r.qty)}</td><td>${r.stickers ? 'yes' : ''}</td><td>${r.cable ? 'yes' : ''}</td><td>€${escapeHtml(r.total)}</td><td>${escapeHtml(r.source)}</td></tr>`).join('')}</table>`);
       } catch {
         return res.status(503).json({ error: 'store' });
       }
@@ -105,46 +163,81 @@ export function createPreorderHandler({ execute = redis, adminKey = () => proces
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ error: 'method' });
     }
+    if (rateLimit) {
+      try {
+        const rl = await rateLimit(execute, 'preorder', req);
+        if (!rl.allowed) {
+          res.setHeader('Retry-After', String(rl.retryAfter || 60));
+          return res.status(429).json({ error: 'rate_limit' });
+        }
+      } catch {
+        return res.status(503).json({ error: 'store' });
+      }
+    }
     let body = req.body;
     if (typeof body === 'string') {
       if (Buffer.byteLength(body, 'utf8') > 8192) return res.status(413).json({ error: 'body' });
       try { body = JSON.parse(body); } catch { return res.status(400).json({ error: 'body' }); }
+    } else if (body !== undefined && body !== null) {
+      let encoded = '';
+      try { encoded = JSON.stringify(body); } catch { return res.status(400).json({ error: 'body' }); }
+      if (Buffer.byteLength(encoded, 'utf8') > 8192) return res.status(413).json({ error: 'body' });
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'body' });
     if (body.company) return res.status(200).json({ ok: true }); // honeypot
     const address = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    if (address.length > 254 || !EMAIL.test(address)) return res.status(400).json({ error: 'email' });
+    if (!isValidEmail(address)) return res.status(400).json({ error: 'email' });
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
     if (!name) return res.status(400).json({ error: 'name' });
     const qty = Number(body.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return res.status(400).json({ error: 'qty' });
     const stickers = body.stickers === true, cable = body.cable === true;
     const source = SOURCES.has(body.source) ? body.source : '';
+
+    if (turnstile && (turnstile !== verifyTurnstile || isTurnstileEnabled())) {
+      const token = body['cf-turnstile-response'] ?? body.turnstileToken;
+      const check = await turnstile(token, req);
+      if (!check.ok) return res.status(400).json({ error: 'captcha' });
+    }
+
     const at = now().toISOString();
     const order = { name, email: address, qty, stickers, cable, total: priceOrder({ qty, stickers, cable }), source, at, updated: at };
 
     let already = false, saved = order;
     try {
-      const added = await execute(['HSETNX', 'preorders', address, JSON.stringify(order)]);
-      if (added !== 0 && added !== 1) throw new Error('Storage did not confirm the preorder');
-      if (added === 0) {
-        already = true;
-        let existing = null;
-        try { existing = JSON.parse(await execute(['HGET', 'preorders', address])); } catch { /* unreadable row */ }
-        // keep the original place in the queue; the new choices replace the old ones
-        saved = { ...order, at: existing && typeof existing.at === 'string' ? existing.at : at, source: source || existing?.source || '' };
-        await execute(['HSET', 'preorders', address, JSON.stringify(saved)]);
+      const result = await execute(['EVAL', PREORDER_UPSERT_LUA, '1', 'preorders', address, JSON.stringify(order)]);
+      if (!Array.isArray(result) || (result[0] !== 0 && result[0] !== 1)) {
+        throw new Error('Storage did not confirm the preorder');
+      }
+      already = result[0] === 0;
+      if (typeof result[1] === 'string' && result[1]) {
+        const parsed = JSON.parse(result[1]);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed;
       }
     } catch {
       return res.status(503).json({ error: 'store' });
     }
     // One email a minute per address at most, so the form can't be used to flood someone's inbox.
+    // Release the lock if sending fails so a retry works right away.
+    const lockKey = `preorders:mail:${createHash('sha256').update(address).digest('hex')}`;
     let confirmation = 'unavailable';
+    let locked = false;
     try {
-      const lock = await execute(['SET', `preorders:mail:${createHash('sha256').update(address).digest('hex')}`, '1', 'NX', 'EX', 60]);
-      if (lock === 'OK') confirmation = (await email(saved)) ? 'sent' : 'unavailable';
-      else confirmation = 'recent';
+      const lock = await execute(['SET', lockKey, '1', 'NX', 'EX', 60]);
+      if (lock === 'OK') {
+        locked = true;
+        const sent = await email(saved);
+        confirmation = sent ? 'sent' : 'unavailable';
+        if (!sent) {
+          try { await execute(['DEL', lockKey]); } catch { /* expires in 60s */ }
+        }
+      } else {
+        confirmation = 'recent';
+      }
     } catch (error) {
+      if (locked) {
+        try { await execute(['DEL', lockKey]); } catch { /* expires in 60s */ }
+      }
       console.error('Preorder email was not sent:', error.message);
       confirmation = 'failed';
     }

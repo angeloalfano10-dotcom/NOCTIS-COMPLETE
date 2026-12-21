@@ -36,15 +36,27 @@
 #include <sys/time.h>
 #include "esp_io_expander_tca9554.h"
 #include "wifi_manager.h"
+#include "ssid_manager.h"
 
 // NOCTIS: where the bridge, the offhours app and this board meet: the NOCTIS bridge on Cloudflare (cloud/ in the repo),
-// which answers the same requests ntfy.sh did. It replaced ntfy.sh on 2026-12-13: ntfy.sh's free tier allows 250 messages
-// a day per internet connection, and the board, the PC bridge and a phone on home Wi-Fi share one. Plain HTTP on purpose:
-// everything private is sealed (AES-GCM) already, and TLS would cost internal RAM the audio needs (AGENTS.md).
-#define NOCTIS_RELAY "http://noctis-bridge.noctis-bridge.workers.dev/"
+// which answers the same requests ntfy.sh did. Uses HTTPS so feed metadata and commands are transport-encrypted,
+// in addition to AES-256-GCM payload encryption using the per-board secret.
+#ifndef NOCTIS_RELAY
+#define NOCTIS_RELAY "https://noctis-bridge.noctis-bridge.workers.dev/"
+#endif
+#ifndef NOCTIS_GEOIP_URL
+#define NOCTIS_GEOIP_URL "https://ipwho.is/?fields=success,city,latitude,longitude,timezone"
+#endif
+#ifndef NOCTIS_WEATHER_BASE_URL
+#define NOCTIS_WEATHER_BASE_URL "https://api.open-meteo.com/v1/forecast"
+#endif
+#ifndef NOCTIS_WEATHER_API_KEY
+#define NOCTIS_WEATHER_API_KEY ""
+#endif
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <mutex>
 #include <psa/crypto.h>
 #include <cJSON.h>
@@ -76,10 +88,18 @@ public:
         WriteReg(0x82, (3300 - 1500) / 100);   // DC1 3.3 V
         WriteReg(0x92, (3300 - 500) / 100);    // ALDO1 3.3 V
         WriteReg(0x90, 0x01);  // ALDO1 on (microphones)
-        WriteReg(0x64, 0x02);  // charge to 4.1 V
-        WriteReg(0x61, 0x02);  // precharge 50 mA
-        WriteReg(0x62, 0x08);  // charge 200 mA
-        WriteReg(0x63, 0x01);  // termination 25 mA
+        // Only enable 4.1 V battery charging when a battery is actually detected (status reg 0x00 bit 3).
+        uint8_t st0 = ReadReg(0x00);
+        if (st0 & 0x08) {
+            WriteReg(0x64, 0x02);  // charge to 4.1 V
+            WriteReg(0x61, 0x02);  // precharge 50 mA
+            WriteReg(0x62, 0x08);  // charge 200 mA
+            WriteReg(0x63, 0x01);  // termination 25 mA
+            ESP_LOGI("Noctis", "PMIC: battery detected (st0=0x%02X), 4.1 V charging enabled", st0);
+        } else {
+            WriteReg(0x62, 0x00);  // disable charge current when no battery is present
+            ESP_LOGI("Noctis", "PMIC: no battery detected (st0=0x%02X), charging left disabled", st0);
+        }
     }
 };
 
@@ -174,6 +194,7 @@ static bool rtc_read(struct tm* t) {
     t->tm_mday = bcd2bin(d[3] & 0x3F);
     t->tm_mon = bcd2bin(d[5] & 0x1F) - 1;
     t->tm_year = bcd2bin(d[6]) + 100;
+    t->tm_isdst = -1;                                    // let POSIX TZ/DST rules determine daylight saving
     // Reject invalid BCD and impossible dates instead of normalising them into a false time.
     for (int i : {0, 1, 2, 3, 5, 6}) if ((d[i] & 15) > 9) return false;
     struct tm check = *t;
@@ -193,36 +214,39 @@ static void rtc_write(const struct tm* t) {
 // Hub v10: a PCA9536 at HUB_MOTOR_EXP_ADDR switches the motor from its IO0, leaving IO19/IO20 to the back USB-C.
 // Hub v9: the motor transistor hangs straight off IO19 (needs gpio_reset_pin to detach from USB PHY).
 static esp_timer_handle_t s_motor_timer;
+static std::mutex s_motor_mu;
 static i2c_master_dev_handle_t s_motor_exp;   // set only when PCA9536 init fully succeeded
 static bool s_motor_gpio_ready;
 
 static bool motor_init_v10(void) {
+    std::lock_guard<std::mutex> lock(s_motor_mu);
     if (s_motor_exp) return true;
     if (!s_i2c || i2c_master_probe(s_i2c, HUB_MOTOR_EXP_ADDR, 80) != ESP_OK) return false;
     i2c_device_config_t cfg = {};
     cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     cfg.device_address = HUB_MOTOR_EXP_ADDR;
     cfg.scl_speed_hz = 100000;   // 100 kHz is reliable over hub cables/connectors
-    if (i2c_master_bus_add_device(s_i2c, &cfg, &s_motor_exp) != ESP_OK) {
-        s_motor_exp = nullptr;
+    i2c_master_dev_handle_t dev = nullptr;
+    if (i2c_master_bus_add_device(s_i2c, &cfg, &dev) != ESP_OK) {
         return false;
     }
     uint8_t out[2] = {0x01, 0xFE};   // IO0 low before making it an output
     uint8_t pol[2] = {0x02, 0x00};   // normal polarity
     uint8_t dir[2] = {0x03, 0xFE};   // IO0 output, IO1-3 inputs
-    if (i2c_master_transmit(s_motor_exp, out, 2, 80) != ESP_OK ||
-        i2c_master_transmit(s_motor_exp, pol, 2, 80) != ESP_OK ||
-        i2c_master_transmit(s_motor_exp, dir, 2, 80) != ESP_OK) {
+    if (i2c_master_transmit(dev, out, 2, 80) != ESP_OK ||
+        i2c_master_transmit(dev, pol, 2, 80) != ESP_OK ||
+        i2c_master_transmit(dev, dir, 2, 80) != ESP_OK) {
         ESP_LOGW(TAG, "hub v10 PCA9536 setup failed; will retry on next pulse");
-        i2c_master_bus_rm_device(s_motor_exp);
-        s_motor_exp = nullptr;
+        i2c_master_bus_rm_device(dev);
         return false;
     }
+    s_motor_exp = dev;
     ESP_LOGI(TAG, "hub v10 motor ready (PCA9536 @ 0x%02x)", HUB_MOTOR_EXP_ADDR);
     return true;
 }
 
 static void motor_set(bool on) {
+    std::lock_guard<std::mutex> lock(s_motor_mu);
     if (s_motor_exp) {
         uint8_t d[2] = {0x01, static_cast<uint8_t>(on ? 0xFF : 0xFE)};   // output port, bit 0 = IO0 = motor
         esp_err_t err = i2c_master_transmit(s_motor_exp, d, sizeof d, 80);
@@ -253,7 +277,13 @@ extern "C" bool bedside_session(bool on) { return bedside::session(on); }
 extern "C" bool bedside_room_summary(int* observed, int* total, int* quiet) {
     return bedside::room_summary(time(nullptr), observed, total, quiet);
 }
-extern "C" void bedside_tick(time_t now, bool editable) { bedside::tick(now, editable); }
+static std::mutex s_tz_mu;
+static void boots_flush_if_dirty(void);
+
+extern "C" void bedside_tick(time_t now, bool editable) {
+    boots_flush_if_dirty();
+    bedside::tick(now, editable);
+}
 
 class NoctisAudioCodec : public BoxAudioCodec {
 public:
@@ -266,8 +296,12 @@ public:
             int v = data[i] < 0 ? -data[i] : data[i];
             if (v > peak) peak = v;
         }
-        // the room's usual level, followed slowly; a sound has to be loud and far above it
-        background_ += (peak - background_) / 64;
+        // the room's usual level, followed slowly (avoid integer truncation stall when |delta| < 64)
+        int delta = peak - background_;
+        int step = delta / 64;
+        if (step == 0 && delta != 0) step = delta > 0 ? 1 : -1;
+        background_ += step;
+        if (background_ < 0) background_ = 0;
         int64_t now = esp_timer_get_time();
         uint32_t now_ms = static_cast<uint32_t>(now / 1000);
         bool own_output = noctis_night::own_speaker_active(now_ms, quiet_until_ms_.load(std::memory_order_relaxed));
@@ -357,17 +391,28 @@ private:
     }
 
     void InitializeTca9554() {
-        esp_io_expander_new_i2c_tca9554(i2c_bus_, I2C_ADDRESS, &io_expander_);
+        esp_err_t err = esp_io_expander_new_i2c_tca9554(i2c_bus_, I2C_ADDRESS, &io_expander_);
+        if (err != ESP_OK || !io_expander_) {
+            ESP_LOGE(TAG, "TCA9554 init failed (%s); speaker amp and panel reset unavailable", esp_err_to_name(err));
+            s_ioexp = io_expander_ = nullptr;
+            return;
+        }
         s_ioexp = io_expander_;
-        esp_io_expander_set_dir(io_expander_, IO_EXPANDER_PIN_NUM_3 | IO_EXPANDER_PIN_NUM_5 | IO_EXPANDER_PIN_NUM_6, IO_EXPANDER_OUTPUT);
-        esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_3, 1);   // speaker amp on
-        esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_6, 0);
+        err = esp_io_expander_set_dir(io_expander_, IO_EXPANDER_PIN_NUM_3 | IO_EXPANDER_PIN_NUM_5 | IO_EXPANDER_PIN_NUM_6, IO_EXPANDER_OUTPUT);
+        if (err != ESP_OK) ESP_LOGE(TAG, "TCA9554 set_dir failed: %s", esp_err_to_name(err));
+        err = esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_3, 1);   // speaker amp on
+        if (err != ESP_OK) ESP_LOGE(TAG, "TCA9554 amp enable failed: %s", esp_err_to_name(err));
+        err = esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_6, 0);
+        if (err != ESP_OK) ESP_LOGW(TAG, "TCA9554 EXIO6 low failed: %s", esp_err_to_name(err));
         vTaskDelay(pdMS_TO_TICKS(200));
-        esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_5, 0);   // panel reset
+        err = esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_5, 0);   // panel reset
+        if (err != ESP_OK) ESP_LOGE(TAG, "TCA9554 panel reset assert failed: %s", esp_err_to_name(err));
         vTaskDelay(pdMS_TO_TICKS(200));
-        esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_5, 1);
+        err = esp_io_expander_set_level(io_expander_, IO_EXPANDER_PIN_NUM_5, 1);
+        if (err != ESP_OK) ESP_LOGE(TAG, "TCA9554 panel reset release failed: %s", esp_err_to_name(err));
         vTaskDelay(pdMS_TO_TICKS(200));
-        esp_io_expander_set_dir(io_expander_, IO_EXPANDER_PIN_NUM_4 | IO_EXPANDER_PIN_NUM_6, IO_EXPANDER_INPUT);
+        err = esp_io_expander_set_dir(io_expander_, IO_EXPANDER_PIN_NUM_4 | IO_EXPANDER_PIN_NUM_6, IO_EXPANDER_INPUT);
+        if (err != ESP_OK) ESP_LOGW(TAG, "TCA9554 input dir restore failed: %s", esp_err_to_name(err));
     }
 
     void InitializeClock() {
@@ -410,7 +455,7 @@ private:
                 .vsync_pulse_width = 10,
                 .vsync_back_porch = 10,
                 .vsync_front_porch = 10,
-                .flags = {.pclk_active_neg = false},
+                .flags = {.pclk_active_neg = true},
             },
             .data_width = 16,
             .in_color_format = LCD_COLOR_FMT_RGB565,
@@ -507,7 +552,10 @@ private:
                 cJSON_AddBoolToObject(j, "voice_pending", noctis_voice_pending());
                 time_t now = time(nullptr);                     // the board keeps local time as its clock
                 struct tm tm;
-                localtime_r(&now, &tm);
+                {
+                    std::lock_guard<std::mutex> tz_lock(s_tz_mu);
+                    localtime_r(&now, &tm);
+                }
                 if (tm.tm_year >= 125) {
                     char b[48];
                     strftime(b, sizeof b, "%A %d %B %Y, %H:%M", &tm);
@@ -568,10 +616,31 @@ private:
                 std::string url = p["url"].value<std::string>();
                 std::string cap = p["caption"].value<std::string>();
                 // only real connect links from the NOCTIS bridge: the model must not invent a link
-                std::string host = url.rfind("https://", 0) == 0 ? url.substr(8, url.find('/', 8) - 8) : "";
-                bool composio = host == "composio.dev" ||
-                                (host.size() > 13 && host.compare(host.size() - 13, 13, ".composio.dev") == 0);
-                if (!composio || url.size() > 400)
+                bool allowed = false;
+                if (url.size() <= 400 && url.rfind("https://", 0) == 0) {
+                    size_t auth_end = url.find_first_of("/?#", 8);
+                    std::string auth = url.substr(8, auth_end == std::string::npos ? std::string::npos : auth_end - 8);
+                    if (!auth.empty() && auth.find('@') == std::string::npos) {
+                        std::string host = auth;
+                        size_t colon = auth.rfind(':');
+                        bool port_ok = true;
+                        if (colon != std::string::npos) {
+                            std::string port = auth.substr(colon + 1);
+                            port_ok = !port.empty() && std::all_of(port.begin(), port.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+                            host = auth.substr(0, colon);
+                        }
+                        if (port_ok && !host.empty()) {
+                            std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+                            bool composio = host == "composio.dev" ||
+                                            (host.size() > 13 && host.compare(host.size() - 13, 13, ".composio.dev") == 0);
+                            bool bridge = host == "noctis-bridge.noctis-bridge.workers.dev";
+                            bool offhours = host == "offhours.tech" ||
+                                            (host.size() > 14 && host.compare(host.size() - 14, 14, ".offhours.tech") == 0);
+                            allowed = composio || bridge || offhours;
+                        }
+                    }
+                }
+                if (!allowed)
                     return std::string("Refused: only a link returned by calendar.connect can be shown. If "
                                        "calendar.connect is not available, say Google Calendar isn't set up yet.");
                 lvgl_port_lock(0);
@@ -581,7 +650,7 @@ private:
             });
         mcp.AddTool("self.alarm.list",
             "List the NOCTIS alarms. Each has an id, the time (24-hour), when it rings (a date for a "
-            "one-off, or repeating days), whether it is on, its sunrise minutes and an optional label.",
+            "one-off, or repeating days), whether it is on, and an optional label.",
             PropertyList(), [](const PropertyList&) -> ReturnValue {
                 cJSON* arr = cJSON_CreateArray();
                 lvgl_port_lock(0);
@@ -611,13 +680,11 @@ private:
             "Add a NOCTIS alarm. time is 24-hour HH:MM local time. when is one of: today, tomorrow, a "
             "weekday name (the next one, e.g. wednesday), a date YYYY-MM-DD, or repeating: every day, "
             "weekdays, weekends, mondays, mon,wed,fri. For an alarm before a calendar event, work out "
-            "the time from the event and pass its date. label is optional (e.g. Dentist). Before the "
-            "alarm a sunrise light brightens for sunrise_minutes (0, 5, 10 or 20). Say back the day "
-            "and time from the reply.",
+            "the time from the event and pass its date. label is optional (e.g. Dentist). NOCTIS wakes "
+            "the user with sound and vibration. Say back the day and time from the reply.",
             PropertyList({Property("time", kPropertyTypeString),
                           Property("when", kPropertyTypeString, std::string("today")),
-                          Property("label", kPropertyTypeString, std::string("")),
-                          Property("sunrise_minutes", kPropertyTypeInteger, 10, 0, 20)}),
+                          Property("label", kPropertyTypeString, std::string(""))}),
             [](const PropertyList& p) -> ReturnValue {
                 std::string t = p["time"].value<std::string>();
                 int h = -1, m = -1;
@@ -626,7 +693,7 @@ private:
                 noctis_alarm_t a = {};
                 a.hour = static_cast<uint8_t>(h);
                 a.minute = static_cast<uint8_t>(m);
-                a.sunrise_min = static_cast<uint8_t>(p["sunrise_minutes"].value<int>());
+                a.sunrise_min = 0;
                 a.enabled = 1;
                 snprintf(a.label, sizeof a.label, "%s", p["label"].value<std::string>().c_str());
                 if (!noctis_alarm_set_when(&a, p["when"].value<std::string>().c_str(), time(nullptr)))
@@ -734,6 +801,7 @@ public:
         // Reads the device-ID revision from NVS once and caches it (see NoctisIdRev in system_info.cc). It must happen
         // here, on the main task: later callers (events_task, the network tasks) have PSRAM stacks and may not read flash.
         (void)SystemInfo::GetMacAddress();
+        bedside::init_creds();  // Eagerly load sync credentials on the internal-RAM main task (never from PSRAM events_task).
         reclaimLegacyAlarms();
         InitializeI2c();
         InitializeTca9554();
@@ -788,7 +856,10 @@ extern "C" const char* board_setup_code(void) {
 // Once set, both ESP system time and the PCF85063 tick without the network.
 void NoctisSyncClock(const struct timeval& tv) {
     struct tm t;
-    localtime_r(&tv.tv_sec, &t);
+    {
+        std::lock_guard<std::mutex> tz_lock(s_tz_mu);
+        localtime_r(&tv.tv_sec, &t);
+    }
     if (t.tm_year < 125 || t.tm_year > 199) return;
     if (settimeofday(&tv, nullptr) == 0) rtc_write(&t);
 }
@@ -819,12 +890,18 @@ extern "C" {
 
 void hal_get_time(struct tm* out) {
     time_t now = time(nullptr);
+    std::lock_guard<std::mutex> tz_lock(s_tz_mu);
     localtime_r(&now, out);
 }
 
 void hal_set_time(const struct tm* t) {
     struct tm c = *t;
-    struct timeval tv = {.tv_sec = mktime(&c), .tv_usec = 0};
+    time_t sec;
+    {
+        std::lock_guard<std::mutex> tz_lock(s_tz_mu);
+        sec = mktime(&c);
+    }
+    struct timeval tv = {.tv_sec = sec, .tv_usec = 0};
     NoctisSyncClock(tv);
 }
 
@@ -879,8 +956,31 @@ void hal_wake_sound(uint8_t motif, uint8_t level) {
     if (xTaskCreatePinnedToCoreWithCaps(play_wake, "wake", 6144, nullptr, 2, nullptr,
                                       tskNO_AFFINITY, MALLOC_CAP_SPIRAM) != pdPASS) {
         wake_busy.store(false);
-        // This short recorded cue fits the decoder queue even when task creation fails.
+        ESP_LOGE(TAG, "alarm wake task alloc failed (OOM); starting repeating beep + vibration fallback");
+        // Repeat a short cue and vibrate so a missed task allocation never turns into a silent alarm.
+        static esp_timer_handle_t s_oom_timer = nullptr;
+        static int s_oom_count = 0;
+        s_oom_count = 0;
         Application::GetInstance().PlaySound(OGG_EXCLAMATION);
+        hal_vibrate(600);
+        if (!s_oom_timer) {
+            esp_timer_create_args_t ta = {};
+            ta.callback = [](void*) {
+                if (++s_oom_count > 12 || strcmp(nx_os_mode_name(), "alarm") != 0) {
+                    if (s_oom_timer) esp_timer_stop(s_oom_timer);
+                    return;
+                }
+                Application::GetInstance().PlaySound(OGG_EXCLAMATION);
+                hal_vibrate(500);
+            };
+            ta.name = "alarm_oom";
+            if (esp_timer_create(&ta, &s_oom_timer) == ESP_OK) {
+                esp_timer_start_periodic(s_oom_timer, 2500000ULL);
+            }
+        } else {
+            esp_timer_stop(s_oom_timer);
+            esp_timer_start_periodic(s_oom_timer, 2500000ULL);
+        }
     }
 }
 
@@ -921,8 +1021,10 @@ void hal_vibrate(uint16_t ms) {
         }
     }
     motor_set(true);
-    esp_timer_stop(s_motor_timer);
-    esp_timer_start_once(s_motor_timer, static_cast<uint64_t>(ms) * 1000);
+    if (s_motor_timer) {
+        esp_timer_stop(s_motor_timer);
+        esp_timer_start_once(s_motor_timer, static_cast<uint64_t>(ms) * 1000);
+    }
 }
 
 bool hal_settings_load(const char* key, void* buf, size_t len) {
@@ -934,12 +1036,26 @@ bool hal_settings_load(const char* key, void* buf, size_t len) {
     return ok;
 }
 
-void hal_settings_save(const char* key, const void* buf, size_t len) {
+bool hal_settings_save(const char* key, const void* buf, size_t len) {
     nvs_handle_t h;
-    if (nvs_open("sleepos", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_blob(h, key, buf, len);
-    nvs_commit(h);
+    esp_err_t err = nvs_open("sleepos", NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "hal_settings_save(%s): nvs_open failed: %s", key ? key : "?", esp_err_to_name(err));
+        return false;
+    }
+    err = nvs_set_blob(h, key, buf, len);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "hal_settings_save(%s): nvs_set_blob failed: %s", key ? key : "?", esp_err_to_name(err));
+        nvs_close(h);
+        return false;
+    }
+    err = nvs_commit(h);
     nvs_close(h);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "hal_settings_save(%s): nvs_commit failed: %s", key ? key : "?", esp_err_to_name(err));
+        return false;
+    }
+    return true;
 }
 
 // The board test (noctis_test.c) and its hardware helpers.
@@ -1022,16 +1138,28 @@ static bool setup_http(const char* method, const char* path, const char* body, c
     b += 4;
     if (strcasestr(out, "transfer-encoding: chunked")) {
         char* w = out;
-        while (*b) {
-            unsigned long len = strtoul(b, &b, 16);
-            b = strstr(b, "\r\n");
-            if (!len || !b) break;
-            b += 2;
-            if (len > strlen(b)) len = strlen(b);
+        char* out_end = out + out_len - 1;
+        while (*b && w < out_end) {
+            char* endp = nullptr;
+            errno = 0;
+            unsigned long len = strtoul(b, &endp, 16);
+            if (endp == b || errno == ERANGE) return false;
+            // Reject trailing garbage on the chunk-size line (only optional spaces/extensions ';' allowed before CRLF).
+            while (*endp == ' ' || *endp == '\t') endp++;
+            if (*endp != '\r' && *endp != ';') return false;
+            char* crlf = strstr(endp, "\r\n");
+            if (!crlf) return false;
+            if (len == 0) break;
+            b = crlf + 2;
+            size_t avail = strlen(b);
+            if (len > avail) return false;
+            size_t room = static_cast<size_t>(out_end - w);
+            if (len > room) len = room;
             memmove(w, b, len);
             w += len;
             b += len;
-            if (b[0] == '\r') b += 2;
+            if (b[0] == '\r' && b[1] == '\n') b += 2;
+            else return false;
         }
         *w = 0;
     } else {
@@ -1281,7 +1409,23 @@ static void nx_scan_task(void* arg) {
     }
     heap_caps_free(body);
     picker_radio.unlock();
-    if (cnt > 1) std::sort(ap, ap + cnt, [](const nx_ap& x, const nx_ap& y) { return x.rssi > y.rssi; });
+    // Annotate which networks are currently connected or already saved in NVS so the picker never
+    // asks the user to re-type a known password, and sorts Connected -> Saved -> strongest signal.
+    const bool is_online = WifiManager::GetInstance().IsConnected();
+    const std::string cur_ssid = is_online ? WifiManager::GetInstance().GetSsid() : std::string();
+    const auto saved_list = SsidManager::GetInstance().GetSsidList();
+    for (int i = 0; i < cnt; ++i) {
+        ap[i].connected = (is_online && cur_ssid == ap[i].ssid) ? 1 : 0;
+        ap[i].saved = 0;
+        for (const auto& item : saved_list) {
+            if (item.ssid == ap[i].ssid) { ap[i].saved = 1; break; }
+        }
+    }
+    if (cnt > 1) std::sort(ap, ap + cnt, [](const nx_ap& x, const nx_ap& y) {
+        if (x.connected != y.connected) return x.connected > y.connected;
+        if (x.saved != y.saved) return x.saved > y.saved;
+        return x.rssi > y.rssi;
+    });
     lvgl_port_lock(0);
     if (generation == picker_generation.load()) nx_os_wifi_scan_result(ap, cnt);
     lvgl_port_unlock();
@@ -1289,7 +1433,21 @@ static void nx_scan_task(void* arg) {
     vTaskDeleteWithCaps(nullptr);
 }
 
+static std::atomic<bool> s_nx_join_busy{false};
 static void nx_join_task(void*) {
+    lvgl_port_lock(0);
+    nx_os_wifi_status("connecting", s_nx_join_ssid);
+    lvgl_port_unlock();
+    // Auto-fill password for networks already saved in SsidManager so tapping a saved network
+    // jumps straight to connecting without forcing the user to re-enter the password.
+    if (!s_nx_join_pass[0]) {
+        for (const auto& item : SsidManager::GetInstance().GetSsidList()) {
+            if (item.ssid == s_nx_join_ssid && !item.password.empty()) {
+                snprintf(s_nx_join_pass, sizeof s_nx_join_pass, "%s", item.password.c_str());
+                break;
+            }
+        }
+    }
     picker_radio.lock();
     bool ready = ensure_config_mode(picker_generation.load());
     cJSON* j = cJSON_CreateObject();
@@ -1309,6 +1467,7 @@ static void nx_join_task(void*) {
         vTaskDelay(pdMS_TO_TICKS(2500));
         Application::GetInstance().Schedule([]() { esp_restart(); });
     }
+    s_nx_join_busy = false;
     vTaskDeleteWithCaps(nullptr);
 }
 
@@ -1327,7 +1486,7 @@ static void close_picker(uint32_t generation) {
 
 static void close_picker_task(void* arg) {
     close_picker(reinterpret_cast<uintptr_t>(arg));
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 
 extern "C" {
@@ -1338,11 +1497,13 @@ void nxb_wifi_scan(void) {
         nx_os_wifi_scan_result(nullptr, 0);
 }
 void nxb_wifi_join(const char* ssid, const char* pass) {
+    if (s_nx_join_busy.exchange(true)) return;
     snprintf(s_nx_join_ssid, sizeof s_nx_join_ssid, "%s", ssid ? ssid : "");
     snprintf(s_nx_join_pass, sizeof s_nx_join_pass, "%s", pass ? pass : "");
     if (xTaskCreatePinnedToCoreWithCaps(nx_join_task, "nx_join", 6144, nullptr, 2, nullptr,
                                         0, MALLOC_CAP_SPIRAM) != pdPASS) {
         memset(s_nx_join_pass, 0, sizeof s_nx_join_pass);
+        s_nx_join_busy = false;
         nx_os_wifi_status("failed", s_nx_join_ssid);
     }
 }
@@ -1350,8 +1511,8 @@ void nxb_wifi_join(const char* ssid, const char* pass) {
 void nxb_wifi_closed(void) {
     auto generation = ++picker_generation;
     if (!s_cfg_by_picker.load()) return;
-    if (xTaskCreatePinnedToCore(close_picker_task, "nx_close", 6144, reinterpret_cast<void*>(generation),
-                                2, nullptr, 0) != pdPASS)
+    if (xTaskCreatePinnedToCoreWithCaps(close_picker_task, "nx_close", 6144, reinterpret_cast<void*>(generation),
+                                        2, nullptr, 0, MALLOC_CAP_SPIRAM) != pdPASS)
         Application::GetInstance().Schedule([generation]() { close_picker(generation); });
 }
 bool nxb_wifi_connected(void) { return WifiManager::GetInstance().IsConnected(); }
@@ -1365,16 +1526,99 @@ bool nxb_wifi_connected(void) { return WifiManager::GetInstance().IsConnected();
 // whenever they change. The board reads the latest list with one short request when the clock pages are opened, after
 // a conversation (the assistant may have changed the calendar) and every 30 minutes. A connection held open to wait
 // for changes cost more internal RAM than the assistant could spare (its MQTT task then couldn't start).
+// Serialize short background HTTP requests so events_task and feeds_task never hold two sockets
+// open at once (which dropped internal SRAM from ~16 KB to <1 KB during concurrent fetches).
+static std::mutex s_feed_http_mu;
+
+static std::string feed_auth_header(const std::string& topic) {
+    if (topic.empty() || !bedside::secret_is_valid()) return {};
+    int64_t ts = static_cast<int64_t>(time(nullptr));
+    char msg[160];
+    int n = snprintf(msg, sizeof msg, "feed:%s:%lld", topic.c_str(), static_cast<long long>(ts));
+    if (n <= 0 || n >= static_cast<int>(sizeof msg)) return {};
+    uint8_t mac[32] = {};
+    size_t ml = 0;
+    psa_crypto_init();
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+    psa_key_id_t key = 0;
+    if (psa_import_key(&attr, bedside::secret_bytes(), 32, &key) != PSA_SUCCESS) return {};
+    psa_status_t st = psa_mac_compute(key, PSA_ALG_HMAC(PSA_ALG_SHA_256),
+                                      reinterpret_cast<const uint8_t*>(msg), static_cast<size_t>(n),
+                                      mac, sizeof mac, &ml);
+    psa_destroy_key(key);
+    if (st != PSA_SUCCESS || ml != 32) return {};
+    char sig_hex[65];
+    for (int i = 0; i < 32; i++) snprintf(sig_hex + i * 2, 3, "%02x", mac[i]);
+    char hdr[96];
+    snprintf(hdr, sizeof hdr, "%lld.%s", static_cast<long long>(ts), sig_hex);
+    return std::string(hdr);
+}
+
 static int feed_get(const std::string& url, std::string& body) {
+    std::lock_guard<std::mutex> lock(s_feed_http_mu);
     auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
     if (!http) return -1;
-    http->SetTimeout(8000);
+    http->SetTimeout(30000);
+    // Attach per-board HMAC auth ONLY for our relay URLs, never third-party weather/geoip URLs.
+    static constexpr const char* kRelayPrefix = NOCTIS_RELAY;
+    const size_t prefix_len = strlen(kRelayPrefix);
+    if (url.rfind(kRelayPrefix, 0) == 0 && bedside::secret_is_valid()) {
+        size_t end = url.find_first_of("/?#", prefix_len);
+        std::string topic = url.substr(prefix_len, end == std::string::npos ? std::string::npos : end - prefix_len);
+        std::string auth = feed_auth_header(topic);
+        if (!auth.empty()) http->SetHeader("X-Board-Auth", auth.c_str());
+    }
     if (!http->Open("GET", url)) return -1;
     auto status = http->GetStatusCode();
     int code = status ? *status : -1;
     body = http->ReadAll();
     http->Close();
     return code;
+}
+
+static const char* posix_tz_for_iana(const char* iana) {
+    if (!iana || !*iana) return nullptr;
+    struct Entry { const char* iana; const char* posix; };
+    static const Entry kZones[] = {
+        {"UTC", "UTC0"}, {"Etc/UTC", "UTC0"}, {"GMT", "GMT0"},
+        {"Europe/London", "GMT0BST,M3.5.0/1,M10.5.0"},
+        {"Europe/Dublin", "IST-1GMT0,M10.5.0,M3.5.0/1"},
+        {"Europe/Lisbon", "WET0WEST,M3.5.0/1,M10.5.0"},
+        {"Europe/Paris", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Madrid", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Rome", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Amsterdam", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Brussels", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Vienna", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Zurich", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Stockholm", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3"},
+        {"Europe/Athens", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+        {"Europe/Nicosia", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+        {"Asia/Nicosia", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+        {"Europe/Bucharest", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+        {"Europe/Helsinki", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+        {"Europe/Sofia", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+        {"Europe/Istanbul", "<+03>-3"},
+        {"America/New_York", "EST5EDT,M3.2.0,M11.1.0"},
+        {"America/Chicago", "CST6CDT,M3.2.0,M11.1.0"},
+        {"America/Denver", "MST7MDT,M3.2.0,M11.1.0"},
+        {"America/Los_Angeles", "PST8PDT,M3.2.0,M11.1.0"},
+        {"America/Toronto", "EST5EDT,M3.2.0,M11.1.0"},
+        {"America/Vancouver", "PST8PDT,M3.2.0,M11.1.0"},
+        {"Asia/Dubai", "<+04>-4"},
+        {"Asia/Tokyo", "JST-9"},
+        {"Australia/Sydney", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    };
+    for (const auto& z : kZones) {
+        if (strcmp(iana, z.iana) == 0) return z.posix;
+    }
+    return nullptr;
 }
 
 static const char* wmo_text(int c) {
@@ -1405,19 +1649,31 @@ static void feeds_task(void*) {
             if (!settled) { settled = true; vTaskDelay(pdMS_TO_TICKS(30000)); round = -1; continue; }
         }
         std::string body;
-        if (!city[0] || round % 36 == 0) {                 // where we are: at start, then every 3 hours
-            if (feed_get("http://ip-api.com/json/?fields=status,city,lat,lon,offset,timezone", body) == 200) {
+        if (!city[0] || round % 36 == 0) {                 // where we are: at start, then every 3 hours (HTTPS)
+            if (feed_get(NOCTIS_GEOIP_URL, body) == 200) {
                 cJSON* j = cJSON_Parse(body.c_str());
                 const char* c = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "city")) : nullptr;
-                cJSON* off_item = j ? cJSON_GetObjectItem(j, "offset") : nullptr;
-                const char* tz_name = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "timezone")) : nullptr;
-                if (cJSON_IsNumber(off_item)) {
+                cJSON* tz_obj = j ? cJSON_GetObjectItem(j, "timezone") : nullptr;
+                const char* tz_name = cJSON_IsString(tz_obj) ? tz_obj->valuestring
+                                      : (cJSON_IsObject(tz_obj) ? cJSON_GetStringValue(cJSON_GetObjectItem(tz_obj, "id")) : nullptr);
+                cJSON* off_item = cJSON_IsObject(tz_obj) ? cJSON_GetObjectItem(tz_obj, "offset")
+                                  : (j ? cJSON_GetObjectItem(j, "offset") : nullptr);
+                char tz_buf[48] = "";
+                const char* posix_rule = posix_tz_for_iana(tz_name);
+                if (posix_rule) {
+                    snprintf(tz_buf, sizeof tz_buf, "%s", posix_rule);
+                } else if (cJSON_IsNumber(off_item)) {
                     int off = static_cast<int>(off_item->valuedouble);
                     if (off >= -43200 && off <= 50400) {
                         int a = off < 0 ? -off : off;
-                        char tz_buf[24];
-                        // ip-api returns east-positive seconds; POSIX TZ uses west-positive offset.
+                        // Fallback fixed offset only when no DST rule is known; east-positive -> POSIX west-positive.
                         snprintf(tz_buf, sizeof tz_buf, "LOC%c%d:%02d", off >= 0 ? '-' : '+', a / 3600, (a % 3600) / 60);
+                    }
+                }
+                if (tz_buf[0]) {
+                    std::lock_guard<std::mutex> tz_lock(s_tz_mu);
+                    const char* cur_tz = getenv("TZ");
+                    if (!cur_tz || strcmp(cur_tz, tz_buf) != 0) {
                         setenv("TZ", tz_buf, 1);
                         tzset();
                         ESP_LOGI(TAG, "location tz: %s (%s)", tz_name ? tz_name : "unknown", tz_buf);
@@ -1425,8 +1681,12 @@ static void feeds_task(void*) {
                 }
                 if (c) {
                     snprintf(city, sizeof city, "%s", c);
-                    lat = static_cast<float>(cJSON_GetNumberValue(cJSON_GetObjectItem(j, "lat")));
-                    lon = static_cast<float>(cJSON_GetNumberValue(cJSON_GetObjectItem(j, "lon")));
+                    cJSON* lat_j = cJSON_GetObjectItem(j, "latitude");
+                    if (!lat_j) lat_j = cJSON_GetObjectItem(j, "lat");
+                    cJSON* lon_j = cJSON_GetObjectItem(j, "longitude");
+                    if (!lon_j) lon_j = cJSON_GetObjectItem(j, "lon");
+                    lat = static_cast<float>(cJSON_GetNumberValue(lat_j));
+                    lon = static_cast<float>(cJSON_GetNumberValue(lon_j));
                     lvgl_port_lock(0);
                     nx_settings* st = nx_os_settings();
                     if (strcmp(st->city, city)) { snprintf(st->city, sizeof st->city, "%s", city); st->lat = lat; st->lon = lon; nx_os_settings_changed(false); }
@@ -1435,10 +1695,17 @@ static void feeds_task(void*) {
                 cJSON_Delete(j);
             }
         }
-        if (city[0] && round % 6 == 0) {                  // the weather: every 30 minutes (rounds are 5 minutes)
-            char url[256];
-            snprintf(url, sizeof url, "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
-                     "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1", lat, lon);
+        if (city[0] && round % 6 == 0) {                  // the weather: every 30 minutes (HTTPS, optional base/key override)
+            char url[320];
+            if (NOCTIS_WEATHER_API_KEY[0]) {
+                snprintf(url, sizeof url, "%s?latitude=%.3f&longitude=%.3f"
+                         "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1&apikey=%s",
+                         NOCTIS_WEATHER_BASE_URL, lat, lon, NOCTIS_WEATHER_API_KEY);
+            } else {
+                snprintf(url, sizeof url, "%s?latitude=%.3f&longitude=%.3f"
+                         "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
+                         NOCTIS_WEATHER_BASE_URL, lat, lon);
+            }
             if (feed_get(url, body) == 200) {
                 cJSON* j = cJSON_Parse(body.c_str());
                 cJSON* cur = j ? cJSON_GetObjectItem(j, "current") : nullptr;
@@ -1498,18 +1765,50 @@ static void apply_events(const char* json) {
     ESP_LOGI(TAG, "calendar: %d upcoming events", n);
 }
 
-// the board's ntfy.sh topic, worked out from its MAC like the bridge does (feed_topic in noctis_bridge.py)
+// Derive calendar feed topic via HMAC-SHA256(board_secret, mac) so bare MAC never reveals or grants access to the topic.
 static std::string feed_topic() {
+    if (!bedside::secret_is_valid()) return {};
     std::string m;
     for (char c : SystemInfo::GetMacAddress()) if (isxdigit(static_cast<unsigned char>(c))) m += static_cast<char>(tolower(static_cast<unsigned char>(c)));
-    std::string in = "noctis-calendar-feed-v1" + m;
-    uint8_t h[32];
+    uint8_t h[32] = {};
     size_t hl = 0;
     psa_crypto_init();
-    psa_hash_compute(PSA_ALG_SHA_256, reinterpret_cast<const uint8_t*>(in.data()), in.size(), h, sizeof h, &hl);
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+    psa_key_id_t key = 0;
+    if (psa_import_key(&attr, bedside::secret_bytes(), 32, &key) != PSA_SUCCESS) return {};
+    psa_mac_compute(key, PSA_ALG_HMAC(PSA_ALG_SHA_256), reinterpret_cast<const uint8_t*>(m.data()), m.size(), h, sizeof h, &hl);
+    psa_destroy_key(key);
     char hex[25];
     for (int i = 0; i < 12; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
     return std::string("noctis-") + hex;
+}
+
+static std::string feed_sign_cmd(const char* cmd, int64_t ts) {
+    if (!bedside::secret_is_valid()) return {};
+    char msg[128];
+    int n = snprintf(msg, sizeof msg, "%s:%lld", cmd, static_cast<long long>(ts));
+    if (n <= 0 || n >= static_cast<int>(sizeof msg)) return {};
+    uint8_t mac[32] = {};
+    size_t ml = 0;
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+    psa_key_id_t key = 0;
+    if (psa_import_key(&attr, bedside::secret_bytes(), 32, &key) != PSA_SUCCESS) return {};
+    psa_status_t st = psa_mac_compute(key, PSA_ALG_HMAC(PSA_ALG_SHA_256), reinterpret_cast<const uint8_t*>(msg), static_cast<size_t>(n), mac, sizeof mac, &ml);
+    psa_destroy_key(key);
+    if (st != PSA_SUCCESS || ml != 32) return {};
+    char sig_hex[65];
+    for (int i = 0; i < 32; i++) snprintf(sig_hex + i * 2, 3, "%02x", mac[i]);
+    char out[224];
+    snprintf(out, sizeof out, "{\"cmd\":\"%s\",\"ts\":%lld,\"sig\":\"%s\"}", cmd, static_cast<long long>(ts), sig_hex);
+    return std::string(out);
 }
 
 static TaskHandle_t s_events_task;
@@ -1544,6 +1843,7 @@ extern "C" void hal_calendar_disconnect(void) {
 }
 
 static bool feed_post(const std::string& url, const char* body) {
+    std::lock_guard<std::mutex> lock(s_feed_http_mu);
     auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
     if (!http) return false;
     http->SetTimeout(8000);
@@ -1567,8 +1867,9 @@ static void events_task(void*) {
         // online and the assistant connected (its own TLS start-up needs the memory first), not in a conversation
         if (!WifiManager::GetInstance().IsConnected() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
         if (!assistant_idle()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
-        if (s_cal_unlink) {
-            if (feed_post(std::string(NOCTIS_RELAY) + topic + "-cmd", "calendar_disconnect")) s_cal_unlink = false;
+        if (s_cal_unlink && !topic.empty()) {
+            std::string cmd_body = feed_sign_cmd("calendar_disconnect", static_cast<int64_t>(time(nullptr)));
+            if (!cmd_body.empty() && feed_post(std::string(NOCTIS_RELAY) + topic + "-cmd", cmd_body.c_str())) s_cal_unlink = false;
             ESP_LOGI(TAG, "calendar: disconnect %s", s_cal_unlink ? "not sent (retrying)" : "sent to the bridge");
         }
         if (!settled) { settled = true; if (!s_cal_watch) { vTaskDelay(pdMS_TO_TICKS(4000)); continue; } }
@@ -1580,7 +1881,7 @@ static void events_task(void*) {
         }
         next_calendar = esp_timer_get_time() + 1800000000LL;
         std::string body;
-        if (feed_get(url, body) == 200) {
+        if (!topic.empty() && feed_get(url, body) == 200) {
             size_t pos = 0;
             while (pos < body.size()) {                     // one JSON object per line; the last message wins
                 size_t nl = body.find('\n', pos);
@@ -1589,7 +1890,12 @@ static void events_task(void*) {
                 cJSON* j = cJSON_Parse(line.c_str());
                 const char* ev = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "event")) : nullptr;
                 const char* msg = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "message")) : nullptr;
-                if (ev && msg && !strcmp(ev, "message")) apply_events(msg);
+                if (ev && msg && !strcmp(ev, "message")) {
+                    // Decrypt AES-256-GCM calendar feed payload using board secret + topic AAD.
+                    std::string plain = bedside::crypt(false, topic, msg);
+                    if (!plain.empty()) apply_events(plain.c_str());
+                    else ESP_LOGW(TAG, "calendar: dropped unauthenticated or corrupt feed payload");
+                }
                 cJSON_Delete(j);
             }
         }
@@ -1611,12 +1917,20 @@ static void pmic_bits(uint8_t v, const char* const* names, int n, char* out, siz
     if (!out[0]) snprintf(out, len, "nothing recorded");
 }
 
+static std::atomic<bool> s_boots_dirty{false};
+
 static void boots_save(void) {
     nvs_handle_t h;
     if (nvs_open("noctis_diag", NVS_READWRITE, &h) != ESP_OK) return;
     nvs_set_blob(h, "boots", s_boots, sizeof s_boots);
     nvs_commit(h);
     nvs_close(h);
+}
+
+static void boots_flush_if_dirty(void) {
+    if (s_boots_dirty.exchange(false, std::memory_order_acq_rel)) {
+        boots_save();
+    }
 }
 
 static void boots_start(void) {
@@ -1630,9 +1944,12 @@ static void boots_start(void) {
     static const char* const OFF[] = {"power key held", "software", "power key (EN mode)", "VSYS too low",
                                       "USB voltage too high", "3.3 V rail too low (overload)", "3.3 V rail too high", "overheating"};
     uint8_t st0 = 0, on = 0, off = 0;
-    board_i2c_read_reg(0x34, 0x00, &st0, 1);
-    board_i2c_read_reg(0x34, 0x20, &on, 1);
-    board_i2c_read_reg(0x34, 0x21, &off, 1);
+    esp_err_t e_st0 = board_i2c_read_reg(0x34, 0x00, &st0, 1);
+    esp_err_t e_on = board_i2c_read_reg(0x34, 0x20, &on, 1);
+    esp_err_t e_off = board_i2c_read_reg(0x34, 0x21, &off, 1);
+    if (e_st0 != ESP_OK) { st0 = 0; ESP_LOGW("BOOTLOG", "AXP2101 reg 0x00 read failed: %s", esp_err_to_name(e_st0)); }
+    if (e_on != ESP_OK)  { on = 0;  ESP_LOGW("BOOTLOG", "AXP2101 reg 0x20 read failed: %s", esp_err_to_name(e_on)); }
+    if (e_off != ESP_OK) { off = 0; ESP_LOGW("BOOTLOG", "AXP2101 reg 0x21 read failed: %s", esp_err_to_name(e_off)); }
     memmove(&s_boots[1], &s_boots[0], sizeof s_boots - sizeof s_boots[0]);
     s_boots[0] = {static_cast<uint8_t>(esp_reset_reason()), off, 0};
     boots_save();
@@ -1649,8 +1966,9 @@ static void boots_start(void) {
              (st0 & 0x08) ? "present" : "none");
     pmic_bits(off, OFF, 8, b1, sizeof b1);
     ESP_LOGW("BOOTLOG", "power chip: last switched off by %s", b1);
-    // header check: the screen's setup lines (EXIO0 CS, EXIO1 SDA, EXIO2 SCK) come out on H3 pins 6/8/10.
-    // Drive SDA/SCK (CS stays high, so the panel ignores it) and read the real pin levels back.
+#ifdef NOCTIS_DIAG_HDRCHK
+    // Header check: the screen's setup lines (EXIO0 CS, EXIO1 SDA, EXIO2 SCK) come out on H3 pins 6/8/10.
+    // Gated behind NOCTIS_DIAG_HDRCHK so customer boots never toggle live LCD SPI pins.
     {
         uint8_t reg = 0x01, out = 0, cfg = 0, in = 0;
         board_i2c_read_reg(0x20, 0x01, &out, 1);
@@ -1673,15 +1991,27 @@ static void boots_start(void) {
         c2[1] = cfg;
         board_i2c_write(0x20, c2, 2);
     }
-    // minutes up so far, every 2 min; from the esp_timer task (internal stack): flash writes from a PSRAM-stack task crash
-    esp_timer_create_args_t a = {};
-    a.callback = [](void*) {
+#endif
+    // Track uptime in RAM to avoid NVS flash wear (~262,800 writes/yr at 2 min).
+    // Persist only on boot (above), graceful shutdown, and hourly threshold crossings.
+    esp_register_shutdown_handler([]() {
         s_boots[0].up_min = static_cast<uint16_t>(std::min<int64_t>(esp_timer_get_time() / 60000000, 65535));
         boots_save();
+    });
+    esp_timer_create_args_t a = {};
+    a.callback = [](void*) {
+        static uint16_t s_last_saved_min = 0;
+        uint16_t cur_min = static_cast<uint16_t>(std::min<int64_t>(esp_timer_get_time() / 60000000, 65535));
+        s_boots[0].up_min = cur_min;
+        if (cur_min - s_last_saved_min >= 60) {
+            s_last_saved_min = cur_min;
+            // Never block the shared esp_timer task with NVS I/O; flush on the internal-RAM LVGL task.
+            s_boots_dirty.store(true, std::memory_order_release);
+        }
     };
     a.name = "bootlog";
     esp_timer_handle_t t;
-    if (esp_timer_create(&a, &t) == ESP_OK) esp_timer_start_periodic(t, 120ULL * 1000000);
+    if (esp_timer_create(&a, &t) == ESP_OK) esp_timer_start_periodic(t, 60ULL * 60ULL * 1000000ULL);
 }
 
 // the hub's SHT40 (0x44) feeds the Bedroom page; no sensor, no page

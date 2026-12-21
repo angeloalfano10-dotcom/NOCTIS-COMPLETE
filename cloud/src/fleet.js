@@ -1,19 +1,107 @@
-import { hex, randomHex, safeEqual, seal, unhex, unseal } from "./crypto.js";
-import { wallSeconds } from "./time.js";
+import { b64, hex, randomHex, safeEqual, seal, streamReadLimited, unb64, unhex, unseal } from "./crypto.js";
+import { BOARD_WALL_DRIFT_S, wallSeconds } from "./time.js";
 import { consolePage } from "./release-page.js";
 
 const pageSize = 64000;
+const MAX_IMAGE_BYTES = 0x3f0000;
+const FAIL_WINDOW_MS = 60000;
+const FAIL_MAX = 10;
+const FLEET_MARKER = new TextEncoder().encode("NOCTIS-FLEET-S3-4B-NVS-V1");
 const response = (data, status=200) => Response.json(data, {status, headers:{"cache-control":"no-store"}});
 const hash = async data => hex(await crypto.subtle.digest("SHA-256", data));
 const model = "ESP32-S3 · 4B";
 const active = s => ["downloading","verifying"].includes(s);
 const field = (b, i, count) => new TextDecoder().decode(b.slice(i,i+count)).split("\0")[0];
+const safeJson = (text, fallback = null) => { try { return JSON.parse(text); } catch { return fallback; } };
+
+function findBytes(haystack, needle) {
+  if (needle.length === 0 || haystack.length < needle.length) return -1;
+  const first = needle[0];
+  const lastStart = haystack.length - needle.length;
+  for (let i = 0; i <= lastStart; i++) {
+    if (haystack[i] !== first) continue;
+    let match = true;
+    for (let j = 1; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) { match = false; break; }
+    }
+    if (match) return i;
+  }
+  return -1;
+}
+
+function clientIp(request) {
+  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+}
+
+async function isAuthLocked(store, scope, ip, now = Date.now()) {
+  const key = `authfail:${scope}:${ip}`;
+  const list = ((await store?.get?.(key)) || []).filter((t) => typeof t === "number" && t > now - FAIL_WINDOW_MS);
+  return list.length >= FAIL_MAX;
+}
+
+async function recordAuthFail(store, scope, ip, now = Date.now()) {
+  const key = `authfail:${scope}:${ip}`;
+  const list = ((await store?.get?.(key)) || []).filter((t) => typeof t === "number" && t > now - FAIL_WINDOW_MS);
+  list.push(now);
+  await store?.put?.(key, list);
+}
+
+async function clearAuthFail(store, scope, ip) {
+  await store?.delete?.(`authfail:${scope}:${ip}`);
+}
+
+export async function verifyOtaManifestSignature(env, manifest, sigB64) {
+  const pubRaw = String(env?.NOCTIS_OTA_PUBLIC_KEY || "").trim();
+  if (!pubRaw) return { verified: false, required: false };
+  if (!sigB64 || typeof sigB64 !== "string") throw new Error("Missing ECDSA P-256 manifest signature.");
+  let sigBytes;
+  try { sigBytes = unb64(sigB64); } catch { throw new Error("Invalid ECDSA P-256 manifest signature encoding."); }
+  if (sigBytes.byteLength !== 64) throw new Error("Invalid ECDSA P-256 signature length (expected 64-byte IEEE P1363).");
+  let key;
+  if (/^04[0-9a-fA-F]{128}$/.test(pubRaw)) {
+    key = await crypto.subtle.importKey("raw", unhex(pubRaw), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  } else if (pubRaw.includes("BEGIN PUBLIC KEY")) {
+    const pemBody = pubRaw.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s+/g, "");
+    key = await crypto.subtle.importKey("spki", unb64(pemBody), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  } else {
+    let rawBytes;
+    try { rawBytes = unb64(pubRaw); } catch { throw new Error("Invalid NOCTIS_OTA_PUBLIC_KEY format."); }
+    if (rawBytes.byteLength === 65 && rawBytes[0] === 0x04) {
+      key = await crypto.subtle.importKey("raw", rawBytes, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    } else {
+      key = await crypto.subtle.importKey("spki", rawBytes, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    }
+  }
+  const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, sigBytes, new TextEncoder().encode(manifest));
+  if (!ok) throw new Error("Invalid ECDSA P-256 manifest signature.");
+  return { verified: true, required: true };
+}
+
+export function canonicalManifest(fieldsOrVersion, sha256, size, url, rollout = 100, pause = false) {
+  if (fieldsOrVersion && typeof fieldsOrVersion === "object") {
+    const m = fieldsOrVersion;
+    const board = String(m.board ?? "noctis");
+    const channel = String(m.channel ?? "stable");
+    const version = String(m.version ?? "");
+    const minVersion = String(m.min_version ?? m.minVersion ?? "0.0.0");
+    const mSize = m.size ?? 0;
+    const mSha = String(m.sha256 ?? "");
+    const notes = String(m.notes ?? "");
+    const mUrl = String(m.url ?? "");
+    const mRollout = m.rollout ?? 100;
+    const mPause = m.pause ? 1 : 0;
+    return `NOCTIS-OTA-1\n${board}\n${channel}\n${version}\n${minVersion}\n${mSize}\n${mSha}\n${notes}\n${mUrl}\n${mRollout}\n${mPause}\n`;
+  }
+  const version = String(fieldsOrVersion ?? "");
+  return `NOCTIS-OTA-1\nnoctis\nstable\n${version}\n0.0.0\n${size}\n${sha256}\n\n${url}\n${rollout}\n${pause ? 1 : 0}\n`;
+}
+
 export async function inspectImage(bytes) {
-  if (bytes.length<65536 || bytes.length>0x3f0000) throw Error("Select an app image that fits the 4B slot.");
+  if (bytes.length<65536 || bytes.length>MAX_IMAGE_BYTES) throw Error("Select an app image that fits the 4B slot.");
   const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   if (bytes[0]!==233 || view.getUint16(12,true)!==9 || view.getUint32(32,true)!==0xabcd5432 ||
       field(bytes,80,32)!=="xiaozhi" || bytes[23]!==1 ||
-      !new TextDecoder().decode(bytes).includes("NOCTIS-FLEET-S3-4B-NVS-V1"))
+      findBytes(bytes, FLEET_MARKER) < 0)
     throw Error("Expected an unprovisioned NOCTIS 4B fleet app. Private builds and merged flash images are rejected.");
   if (await hash(bytes.subarray(0,-32))!==hex(bytes.subarray(-32))) throw Error("The ESP image digest is invalid.");
   const build=hex(bytes.slice(176,208));
@@ -43,8 +131,10 @@ export async function releaseRoute(bridge, request, url) {
     if (!/^[a-f0-9]{48}$/.test(grant)) return response({},404);
     const ticket=await store.get("ticket:"+grant);
     if (!ticket) return response({},404);
-    await store.delete("ticket:"+grant);
-    if(ticket.until<Date.now()) return response({},404);
+    if(ticket.until<Date.now()) {
+      await store.delete("ticket:"+grant);
+      return response({},404);
+    }
     const bytes=new Uint8Array(ticket.size);
     for(let i=0;i<ticket.size;i+=pageSize) {
       const part=await store.get("os:"+ticket.hash+":"+i);
@@ -56,15 +146,15 @@ export async function releaseRoute(bridge, request, url) {
   const check=path.startsWith("/fleet/check/");
   const token=String(bridge.env.RELEASE_TOKEN || "").trim();
   if (!check) {
-    const now=Date.now();
-    bridge.releaseFails=(bridge.releaseFails || []).filter(t=>t>now-60000);
-    if (bridge.releaseFails.length>=10) return response({error:"Too many wrong tokens. Wait a minute."},429);
+    const ip=clientIp(request);
+    if (await isAuthLocked(store,"release",ip)) return response({error:"Too many wrong tokens. Wait a minute."},429);
     const given=(request.headers.get("authorization") || "").replace(/^Bearer /,"");
     const secure=url.protocol==="https:" || ["localhost","127.0.0.1"].includes(url.hostname);
     if (!token || !secure || !(await safeEqual(given,token))) {
-      bridge.releaseFails.push(now);
+      await recordAuthFail(store,"release",ip);
       return response({error:"Sign in with the release token."},401);
     }
+    await clearAuthFail(store,"release",ip);
   }
   const roster=members(bridge);
   const record=async d=> (await store.get("unit:"+d.topic)) || {state:"unseen"};
@@ -75,12 +165,12 @@ export async function releaseRoute(bridge, request, url) {
     const device=roster.find(d=>d.topic===path.slice(13));
     if (!device || request.method!=="POST") return response({},404);
     const key=unhex(device.key);
-    if (+request.headers.get("content-length")>1200) return response({},400);
-    const box=await request.text();
-    if (box.length>1200) return response({},400);
-    const ping=JSON.parse(await unseal(key,box,"fleet/check") || "null");
+    let rawBox;
+    try { rawBox=await streamReadLimited(request,1200); } catch { return response({},400); }
+    const box=new TextDecoder().decode(rawBox);
+    const ping=safeJson(await unseal(key,box,"fleet/check") || "null");
     if (!ping || !/^[a-f0-9]{24}$/.test(ping.nonce) || !/^[a-f0-9]{64}$/.test(ping.build) ||
-        !Number.isInteger(ping.wall) || Math.abs(wallSeconds(device.timezone || "UTC")-ping.wall)>25) return response({},403);
+        !Number.isInteger(ping.wall) || Math.abs(wallSeconds(device.timezone || "UTC")-ping.wall)>BOARD_WALL_DRIFT_S) return response({},403);
     const row=await record(device);
     row.recent=(row.recent || []).filter(r=>r.time>Date.now()-60000);
     if(row.recent.some(r=>r.nonce===ping.nonce)) return response({},409);
@@ -103,8 +193,11 @@ export async function releaseRoute(bridge, request, url) {
       const grant=randomHex(24);
       row.ticket=grant;
       await store.put("ticket:"+grant,{hash:latest.hash,size:latest.size,until:Date.now()+180000});
-      const base=bridge.env.FLEET_BASE || "https://noctis-bridge.noctis-bridge.workers.dev";
-      Object.assign(reply,{hash:latest.hash,size:latest.size,url:base+"/fleet/image/"+grant,seq:Date.now()*1000});
+      const base=bridge.env.FLEET_BASE || bridge.env.PUBLIC_URL || "https://noctis-bridge.noctis-bridge.workers.dev";
+      const seq=Math.max(Date.now()*1000,(bridge.lastFleetSeq || 0)+1);
+      bridge.lastFleetSeq=seq;
+      Object.assign(reply,{hash:latest.hash,size:latest.size,url:base+"/fleet/image/"+grant,seq});
+      if (latest.sig) reply.sig=latest.sig;
       row.state="downloading"; row.began=Date.now(); row.percent=0;
     }
     await save(device,row);
@@ -125,16 +218,50 @@ export async function releaseRoute(bridge, request, url) {
   if (request.method!=="POST") return response({},405);
   if (path==="/admin/releases/upload") {
     if (rows.some(r=>active(r.state)||r.state==="queued")) throw Error("Finish or cancel pending work first.");
-    const notes=decodeURIComponent(request.headers.get("x-release-notes") || "").trim();
+    let notes="";
+    try { notes=decodeURIComponent(request.headers.get("x-release-notes") || "").trim(); } catch { throw Error("Invalid release notes."); }
     if (!notes || notes.length>240) throw Error("Add release notes up to 240 characters.");
-    if (+request.headers.get("content-length")>0x3f0000) throw Error("Image too large.");
-    const bytes=new Uint8Array(await request.arrayBuffer());
-    const release={...await inspectImage(bytes),notes,created:Date.now()};
+    let bytes;
+    try { bytes=await streamReadLimited(request,MAX_IMAGE_BYTES); } catch { throw Error("Image too large."); }
+    const meta=await inspectImage(bytes);
+    const sig=request.headers.get("x-ota-signature") || request.headers.get("x-release-signature") || "";
+    const rawRollout=request.headers.get("x-ota-rollout");
+    const rollout=rawRollout!==null && rawRollout!=="" ? Math.min(100,Math.max(0,parseInt(rawRollout,10)||0)) : 100;
+    const rawPause=request.headers.get("x-ota-pause");
+    const pauseFlag=rawPause!==null && rawPause!=="" ? (rawPause==="1" || rawPause.toLowerCase()==="true") : paused;
+    let manifestUrl=request.headers.get("x-manifest-url") || "";
+    let decodedManifest=null;
+    const mB64=request.headers.get("x-ota-manifest");
+    if (mB64) {
+      decodedManifest=safeJson(new TextDecoder().decode(unb64(mB64)));
+      if (!manifestUrl && decodedManifest && typeof decodedManifest.url==="string" && decodedManifest.url) manifestUrl=decodedManifest.url;
+    }
+    const baseUrl=(bridge.env.FLEET_BASE || bridge.env.PUBLIC_URL || "https://noctis-bridge.noctis-bridge.workers.dev").replace(/\/+$/,"");
+    if (!manifestUrl) manifestUrl=`${baseUrl}/ota/noctis-${meta.version}.bin`;
+    const manifestFields={
+      board:decodedManifest?.board || "noctis",
+      channel:decodedManifest?.channel || "stable",
+      version:decodedManifest?.version || meta.version,
+      min_version:decodedManifest?.min_version ?? decodedManifest?.minVersion ?? "0.0.0",
+      size:meta.size,
+      sha256:meta.hash,
+      notes:decodedManifest && decodedManifest.notes!==undefined ? String(decodedManifest.notes) : notes,
+      url:manifestUrl,
+      rollout,
+      pause:pauseFlag,
+    };
+    const manifestText=canonicalManifest(manifestFields);
+    const sigCheck=await verifyOtaManifestSignature(bridge.env,manifestText,sig);
+    const release={...meta,notes,created:Date.now(),rollout,pause:pauseFlag,...(sigCheck.verified?{sig,manifest:manifestText,manifestUrl}:{})};
     for(let start=0;start<bytes.length;start+=pageSize*8) {
       const chunk={};
       for(let i=start;i<Math.min(start+pageSize*8,bytes.length);i+=pageSize)
         chunk["os:"+release.hash+":"+i]=bytes.slice(i,i+pageSize);
       await store.put(chunk);
+    }
+    const prev=await store.get("fleet:prev");
+    if(latest && latest.hash!==release.hash) {
+      await store.put("fleet:prev",latest);
     }
     await store.put("fleet:release",release);
     for (const [i,row] of rows.entries()) {
@@ -142,9 +269,26 @@ export async function releaseRoute(bridge, request, url) {
       else if(row.build && row.target!==release.hash)
         await save(roster[i],{...row,state:"verifying",target:release.hash,began:Date.now(),percent:99});
     }
-    if(latest && latest.hash!==release.hash)
-      await store.delete(Array.from({length:Math.ceil(latest.size/pageSize)},(_,i)=>"os:"+latest.hash+":"+i*pageSize));
-    return response({latest:release});
+    // Retain previous release ("fleet:prev") for rollback; only delete firmware older than prev.
+    if(prev && prev.hash!==release.hash && prev.hash!==latest?.hash)
+      await store.delete(Array.from({length:Math.ceil(prev.size/pageSize)},(_,i)=>"os:"+prev.hash+":"+i*pageSize));
+    return response({latest:release,previous:latest && latest.hash!==release.hash ? latest : prev || null});
+  }
+  if (path==="/admin/releases/rollback") {
+    if (rows.some(r=>active(r.state)||r.state==="queued")) throw Error("Finish or cancel pending work first.");
+    const prev=await store.get("fleet:prev");
+    if (!prev || !prev.hash || !prev.size) return response({error:"No previous release available to roll back to."},404);
+    if (!(await store.get("os:"+prev.hash+":0"))) return response({error:"Previous release image is missing."},404);
+    const oldLatest=latest || null;
+    await store.put("fleet:release",prev);
+    if (oldLatest && oldLatest.hash!==prev.hash) await store.put("fleet:prev",oldLatest);
+    else await store.delete("fleet:prev");
+    for (const [i,row] of rows.entries()) {
+      if (row.build && row.build!==prev.build) await save(roster[i],{...row,state:"available",target:null,percent:0});
+      else if (row.build && row.target!==prev.hash)
+        await save(roster[i],{...row,state:"verifying",target:prev.hash,began:Date.now(),percent:99});
+    }
+    return response({latest:prev,previous:oldLatest && oldLatest.hash!==prev.hash ? oldLatest : null,rolledBack:true});
   }
   if(path!=="/admin/releases/queue") return response({},404);
   const {action,hash:target,names}=await request.json();
@@ -202,9 +346,9 @@ export function fleetProgress(bridge,topic,box) {
     if(!device) return;
     const message=await unseal(unhex(device.key),box,topic);
     if(!message) return;
-    const ping=JSON.parse(message);
-    if(!Number.isInteger(ping.progress) || ping.progress<0 || ping.progress>100 ||
-       !Number.isInteger(ping.wall) || Math.abs(wallSeconds(device.timezone || "UTC")-ping.wall)>20) return;
+    const ping=safeJson(message);
+    if(!ping || !Number.isInteger(ping.progress) || ping.progress<0 || ping.progress>100 ||
+       !Number.isInteger(ping.wall) || Math.abs(wallSeconds(device.timezone || "UTC")-ping.wall)>BOARD_WALL_DRIFT_S) return;
     const id="unit:"+device.topic;
     const row=await bridge.store.get(id);
     if(row?.state!=="downloading" || ping.progress<=row.percent) return;

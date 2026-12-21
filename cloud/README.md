@@ -36,9 +36,16 @@ Secrets (never in git; `.secrets/` and `.dev.vars` are ignored): `COMPOSIO_API_K
 
 ## Admin (Authorization: Bearer ADMIN_TOKEN)
 - `GET /admin/status`: agent line, links (and which is the alarm owner), NOCTIS's last answer, recent log
-- `POST /admin/owner {"linked": "2026-12-13T12:50:11"}`: make that phone link the alarm owner
+- `GET /admin/backup`: redacted disaster-recovery snapshot (boards, link metadata, owner counts, no secrets)
+- `POST /admin/owner {"id": "..."}` (or legacy unique `{"linked": "2026-12-13T12:50:11"}`): make that phone link the alarm owner
 - `POST /admin/code`: a phone link code without asking NOCTIS
-- `POST /admin/import {"app_state": ..., "bedside": ...}`
+- `POST /admin/import {"app_state": ..., "bedside": ...}`: schema-validated state import
+- `POST /admin/restart`: abort/reload the DO to pick up newly deployed code
+
+## Scaling, Sharding & Disaster Recovery
+The Worker currently runs in one Durable Object (`"noctis"`), comfortable up to ~80–100 active units on the free plan.
+Before scaling past that, shard `env.BRIDGE` by board/tenant ID (`idFromName(board.name)`), configure
+`STORAGE_ENCRYPTION_KEY` for AES-256-GCM envelope encryption at rest, and schedule periodic `GET /admin/backup` exports.
 
 ## Free-plan budget (checked 13 Dec 2026)
 100,000 requests/day (NOCTIS polling every 4 s is ~21,600), 13,000 GB-s/day of Durable Object time (one object kept

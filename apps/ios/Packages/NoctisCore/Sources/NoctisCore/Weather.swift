@@ -42,17 +42,56 @@ extension WeatherServing {
     public func now(at place: Place) async throws -> CurrentWeather { throw WeatherError.unavailable }
 }
 
-/// Open-Meteo: no key and no account. Only the place's name or coordinates leave the phone.
+/// Optional endpoint and API key overrides for weather requests.
+/// Defaults to free Open-Meteo endpoints with no API key required.
+public struct WeatherConfig: Equatable, Sendable {
+    public var forecastURL: String
+    public var geocodingURL: String
+    public var apiKey: String?
+
+    public static let standard = WeatherConfig.fromEnvironment()
+
+    public init(forecastURL: String = "https://api.open-meteo.com/v1/forecast",
+                geocodingURL: String = "https://geocoding-api.open-meteo.com/v1/search",
+                apiKey: String? = nil) {
+        self.forecastURL = forecastURL
+        self.geocodingURL = geocodingURL
+        let trimmed = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.apiKey = trimmed.isEmpty ? nil : trimmed
+    }
+
+    public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> WeatherConfig {
+        let info = Bundle.main.infoDictionary ?? [:]
+        func setting(_ envKey: String, _ plistKey: String) -> String? {
+            if let v = env[envKey]?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { return v }
+            if let v = (info[plistKey] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty, !v.hasPrefix("$(") { return v }
+            return nil
+        }
+        return WeatherConfig(
+            forecastURL: setting("NOCTIS_WEATHER_FORECAST_URL", "NoctisWeatherForecastURL") ?? "https://api.open-meteo.com/v1/forecast",
+            geocodingURL: setting("NOCTIS_WEATHER_GEOCODING_URL", "NoctisWeatherGeocodingURL") ?? "https://geocoding-api.open-meteo.com/v1/search",
+            apiKey: setting("NOCTIS_WEATHER_API_KEY", "NoctisWeatherAPIKey")
+        )
+    }
+}
+
+/// Configurable Open-Meteo client. Only the place's name or coordinates leave the phone.
 public struct OpenMeteo: WeatherServing {
     private let http: any HTTPFetching
+    private let config: WeatherConfig
 
-    public init(http: any HTTPFetching = URLSessionFetcher()) {
+    public init(http: any HTTPFetching = URLSessionFetcher(), config: WeatherConfig = .standard) {
         self.http = http
+        self.config = config
     }
 
     private func get(_ base: String, _ items: [(String, String)]) async throws -> JSON {
-        var parts = URLComponents(string: base)!
-        parts.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard var parts = URLComponents(string: base) else { throw WeatherError.unavailable }
+        var query = items.map { URLQueryItem(name: $0.0, value: $0.1) }
+        if let apiKey = config.apiKey {
+            query.append(URLQueryItem(name: "apikey", value: apiKey))
+        }
+        parts.queryItems = query
         guard let url = parts.url, let json = JSON.parse(try await http.data(from: url)) else { throw WeatherError.unavailable }
         return json
     }
@@ -60,7 +99,7 @@ public struct OpenMeteo: WeatherServing {
     public func search(_ query: String) async throws -> [Place] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if q.isEmpty { return [] }
-        let j = try await get("https://geocoding-api.open-meteo.com/v1/search",
+        let j = try await get(config.geocodingURL,
                               [("name", q), ("count", "6"), ("language", "en")])
         return Self.places(j)
     }
@@ -90,7 +129,7 @@ public struct OpenMeteo: WeatherServing {
     }
 
     public func tomorrow(at place: Place) async throws -> Morning {
-        let j = try await get("https://api.open-meteo.com/v1/forecast", [
+        let j = try await get(config.forecastURL, [
             ("latitude", String(place.lat)), ("longitude", String(place.lon)),
             ("hourly", "temperature_2m,weather_code,precipitation_probability"),
             ("daily", "temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
@@ -100,7 +139,7 @@ public struct OpenMeteo: WeatherServing {
     }
 
     public func now(at place: Place) async throws -> CurrentWeather {
-        let j = try await get("https://api.open-meteo.com/v1/forecast", [
+        let j = try await get(config.forecastURL, [
             ("latitude", String(place.lat)), ("longitude", String(place.lon)),
             ("current", "temperature_2m,weather_code,is_day"),
             ("daily", "sunrise,sunset"),

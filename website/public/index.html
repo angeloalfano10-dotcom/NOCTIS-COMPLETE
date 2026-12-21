@@ -9,10 +9,10 @@
 <link rel="canonical" href="https://www.offhours.tech/">
 <link rel="preload" href="/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="/video/hero.webp" fetchpriority="high">
-<link rel="stylesheet" href="/css/site.css?v=22">
-<link rel="stylesheet" href="/css/home.css?v=20">
+<link rel="stylesheet" href="/css/site.css?v=23">
+<link rel="stylesheet" href="/css/home.css?v=21">
 <script src="/js/boot.js?v=1"></script>
-<link rel="modulepreload" href="/js/home.js?v=16"><link rel="modulepreload" href="/js/fx.js?v=2"><link rel="modulepreload" href="/js/nav.js">
+<link rel="modulepreload" href="/js/home.js?v=17"><link rel="modulepreload" href="/js/fx.js?v=3"><link rel="modulepreload" href="/js/nav.js?v=2">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#0b0a0c">
 <meta name="apple-mobile-web-app-title" content="NOCTIS">
@@ -62,7 +62,7 @@
     <p class="hero-sub">It wakes you gently, then tells you what’s on today from your own calendar and email. Ask it to move a meeting or send an email, and it does.</p>
     <div class="hero-ctas">
       <a class="btn btn-lg" href="/preorder">Preorder NOCTIS</a>
-      <span class="hero-fine">Preorders are open. You pay nothing today.</span>
+      <span class="hero-fine">€80 first batch (€100 after launch). Pay nothing today.</span>
     </div>
   </div>
   <a class="hero-cue" href="#alarm" data-scroll aria-label="Scroll to how it wakes you"><span>Scroll</span><i></i></a>
@@ -121,9 +121,9 @@
       <p class="ft-fine">Works with your Google account: Google Calendar and Gmail.</p>
       <a class="btn" href="/preorder">Preorder NOCTIS</a>
     </div>
-    <div class="ft-stage" id="ft-stage" role="tabpanel" aria-labelledby="ft-tab-0" aria-live="polite">
+    <div class="ft-stage" id="ft-stage" role="tabpanel" aria-labelledby="ft-tab-0">
       <div class="ft-films" aria-hidden="true">
-        <video class="on" muted playsinline loop preload="auto" poster="/video/weather.webp" data-i="0"><source src="/video/weather.mp4" type="video/mp4"></video>
+        <video class="on" muted playsinline loop preload="metadata" poster="/video/weather.webp" data-i="0"><source src="/video/weather.mp4" type="video/mp4"></video>
         <video muted playsinline loop preload="none" poster="/video/morning.webp" data-i="1"><source src="/video/morning.mp4" type="video/mp4"></video>
         <video muted playsinline loop preload="none" poster="/video/voice.webp" data-i="2"><source src="/video/voice.mp4" type="video/mp4"></video>
         <video muted playsinline loop preload="none" poster="/video/sleep.webp" data-i="3"><source src="/video/sleep.mp4" type="video/mp4"></video>
@@ -167,6 +167,7 @@
       <tr><th scope="row">Adds and moves calendar plans<span>Just by asking</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Phone alarm: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: Yes</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: No</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Loftie Clock: No</span></td></tr>
       <tr><th scope="row">Sends an email for you<span>Say who and what</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Phone alarm: Yes</span></td><td class="vs-p"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: Partly</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: No</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Loftie Clock: No</span></td></tr>
       <tr><th scope="row">Your phone can stay out of bed<span>Nothing to unlock at night</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Phone alarm: No</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Loftie Clock: Yes</span></td></tr>
+      <tr><th scope="row">No wake word<span>Never listening until you touch it</span></th><td class="vs-us vs-y"><i aria-hidden="true"></i><span class="sr">NOCTIS: Yes</span></td><td class="vs-p"><i aria-hidden="true"></i><span class="sr">Phone alarm: Partly</span></td><td class="vs-n"><i aria-hidden="true"></i><span class="sr">Amazon Echo Spot: No</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Hatch Restore 3: Yes</span></td><td class="vs-y"><i aria-hidden="true"></i><span class="sr">Loftie Clock: Yes</span></td></tr>
     </tbody>
   </table>
   </div>
@@ -176,7 +177,7 @@
 
 <!-- 5. Reserve: the price, at last, over a giant 80 -->
 <section class="sec close" id="reserve" aria-labelledby="join-h">
-  <div class="sunrise" aria-hidden="true"><span class="sun-disc"></span><span class="sun-haze"></span></div>
+  <div class="horizon-glow" aria-hidden="true"><span class="glow-disc"></span><span class="glow-haze"></span></div>
   <div class="big80" aria-hidden="true"><span>80</span></div>
   <div class="close-in">
     <div class="close-device" aria-hidden="true"><img src="/img/noctis_bone-900.webp" srcset="/img/noctis_bone-600.webp 600w, /img/noctis_bone-900.webp 900w" sizes="(max-width:734px) 46vw, 300px" width="900" height="900" loading="lazy" alt=""></div>
@@ -196,7 +197,7 @@
     <details><summary>When will I get it?</summary><p>We are building the first small batch now. We’ll email you a date when we confirm your preorder, before you pay anything.</p></details>
     <details><summary>Does it need Wi-Fi?</summary><p>Wi-Fi is needed for setup, the voice assistant, the weather, your calendar and your email. What it does without Wi-Fi hasn’t been tested yet, and we’ll say so clearly before orders are confirmed.</p></details>
     <details><summary>Do I need the USB-C cable?</summary><p>NOCTIS plugs in with USB-C (5 V) and has no battery. There’s no cable or plug in the box, so use one you already have, or add our USB-C cable for €5 when you preorder.</p></details>
-    <details><summary>Is it listening all the time?</summary><p>There’s no wake word. You hold NOCTIS to ask, and it only takes your question while you hold it. Your question goes to an online voice service to be answered. Overnight it notes how loud the room is for your sleep estimate. <a class="link" href="/privacy">Read about privacy</a></p></details>
+    <details><summary>Is it listening all the time?</summary><p>No — never listening until you touch it. There’s no wake word: you hold NOCTIS to ask, and it only sends your question to an online voice service while you hold it. Overnight sleep estimates start only when you tap Start sleep and keep room loudness only, never a recording. <a class="link" href="/privacy">Read about privacy</a></p></details>
   </div>
   <p class="more"><a class="link" href="/details#faq">All questions and tech specs</a></p>
 </section>
@@ -204,7 +205,7 @@
 </main>
 
 <!-- on phones, preordering is never more than a thumb away -->
-<div class="dock" id="dock" aria-hidden="true"><p><b>NOCTIS</b><span>€80 · Pay nothing today</span></p><a class="btn btn-md" href="/preorder" tabindex="-1">Preorder</a></div>
+<div class="dock" id="dock" aria-hidden="true"><p><b>NOCTIS</b><span>€80 first batch · €0 today</span></p><a class="btn btn-md" href="/preorder" tabindex="-1">Preorder</a></div>
 
 <!-- the night sky: stars twinkle, the eyes follow the pointer and fall asleep when you stop moving (js/fx.js) -->
 <footer class="site-footer night-foot">
@@ -285,7 +286,7 @@
   </div>
 </footer>
 
-<script type="module" src="/js/home.js?v=16"></script>
+<script type="module" src="/js/home.js?v=17"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

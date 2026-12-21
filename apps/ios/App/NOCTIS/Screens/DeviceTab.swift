@@ -95,7 +95,6 @@ struct ClockSettings: View {
     @Environment(\.noctisActions) private var actions
     @Environment(\.preview) private var preview
     @AppStorage("alarm.default.window") private var window = 30
-    @AppStorage("alarm.default.sunrise") private var sunrise = 10
     @AppStorage("alarm.default.tone") private var tone = 0
     @State private var account = false
     @State private var people = false
@@ -155,17 +154,11 @@ struct ClockSettings: View {
                             Text(value == 0 ? "Off" : "\(value) min").tag(value)
                         }
                     }
-                    Picker("Screen glow", selection: $sunrise) {
-                        ForEach(DeviceAlarm.lights, id: \.self) { value in
-                            Text(value == 0 ? "Off" : "\(value) min").tag(value)
-                        }
-                    }
                     Picker("Sound", selection: $tone) {
                         ForEach(DeviceAlarm.tones.indices, id: \.self) { i in Text(DeviceAlarm.tones[i]).tag(i) }
                     }
                 }
                 .sensoryFeedback(.selection, trigger: window)
-                .sensoryFeedback(.selection, trigger: sunrise)
                 .sensoryFeedback(.selection, trigger: tone)
             }
         }

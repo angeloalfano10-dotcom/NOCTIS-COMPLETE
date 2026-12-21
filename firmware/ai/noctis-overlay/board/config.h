@@ -53,7 +53,7 @@
 
 #define DISPLAY_WIDTH   480
 #define DISPLAY_HEIGHT  480
-#define DISPLAY_PCLK_HZ 12000000   /* 45.2 Hz; 867 us wire budget (+150 us headroom, cool CPU & zero glitches) */
+#define DISPLAY_PCLK_HZ 12000000   /* 45.2 Hz (no IPS flicker); 867 us wire budget with atomic pos_px==0 latch */
 
 #define DISPLAY_SWAP_XY false
 #define DISPLAY_MIRROR_X false
@@ -66,12 +66,15 @@
 #define DISPLAY_BACKLIGHT_OUTPUT_INVERT true
 
 /* NOCTIS hub: v10 drives the motor from a PCA9536 (IO0 -> AO3400 gate) and gives IO19/IO20 to the back USB-C;
-   v9 drives it straight from IO19 (the native USB D- pin) */
+   v9 drives it straight from IO19 (the native USB D- pin — WARNING: driving IO19 detaches native USB D-,
+   so Hub v9 cannot use native USB CDC/JTAG while the motor is enabled; flash/debug via CH343 UART).
+   RTC note: the Waveshare 4B PCF85063 has no onboard backup battery/supercap by default, so power loss
+   resets wall time until Wi-Fi/SNTP or paired phone sync restores it (unless a coin cell/supercap is fitted). */
 #define HUB_MOTOR_EXP_ADDR  0x41          /* PCA9536 on hub v10 */
-#define HUB_MOTOR_GPIO      GPIO_NUM_19   /* hub v9 only */
+#define HUB_MOTOR_GPIO      GPIO_NUM_19   /* hub v9 only (conflicts with native USB D-) */
 #define RTC_I2C_ADDR        0x51          /* PCF85063 on the Waveshare board */
 #ifndef NOCTIS_TZ
-#define NOCTIS_TZ           "EET-2EEST,M3.5.0/3,M10.5.0/4"   /* default: Cyprus; override with -DNOCTIS_TZ=... */
+#define NOCTIS_TZ           "UTC0"        /* safe neutral default; full POSIX TZ with DST rules loaded from sync/config */
 #endif
 
 #endif // _NOCTIS_BOARD_CONFIG_H_

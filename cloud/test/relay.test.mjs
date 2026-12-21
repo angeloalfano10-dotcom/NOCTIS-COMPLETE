@@ -30,7 +30,8 @@ test("an all-digit cursor is a relay ID, even after the original entry is gone",
   const next = await post(relay, "next");
   assert.deepEqual((await poll(relay, cursor)).rows, [next]);
   relay.topics.get(topic).shift();
-  assert.deepEqual((await poll(relay, cursor)).rows, [next]);
+  // Hardened contract (flaw 3.32): evicted 12-hex message ID cursor returns [] instead of dumping full topic history.
+  assert.deepEqual((await poll(relay, cursor)).rows, []);
   assert.equal((await poll(relay, String(next.time))).rows.length, 1);
   assert.equal((await poll(relay, String(next.time + 1))).rows.length, 0);
 });

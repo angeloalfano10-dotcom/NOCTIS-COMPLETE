@@ -25,9 +25,10 @@ The internet route is for owners. The PC/LAN route is a bench tool, not the cust
 | A wrong file | `publish.py` refuses anything that isn't a NOCTIS app image for the ESP32-S3, or is bigger than the slot (4,128,768 bytes), and the board checks the same again. |
 | A broken release reaching everyone | `--rollout 10` lets only 10 % of boards take it first; `--pause` stops everyone. |
 
-Not covered (and not needed yet): hardware Secure Boot and flash encryption (they burn one-way fuses; do it before selling
-many units, not before the fair), and updating the bootloader, the partition table or the music/assets partition (those
-need a cable).
+Production security overlay: `ai/noctis-overlay/board/sdkconfig.production` enables **Secure Boot v2** (`CONFIG_SECURE_BOOT_V2_ENABLED=y`)
+and **Flash Encryption** (`CONFIG_SECURE_FLASH_ENC_ENABLED=y`, Release mode) with an eFuse provisioning runbook. Do **not** apply it to bench
+dev boards unless you intend to permanently burn one-way eFuses. Updating the bootloader, partition table, or music/assets partition still
+requires a cable.
 
 ## Where things are
 
@@ -36,7 +37,7 @@ need a cable).
 | `ai/noctis-overlay/board/noctis_update.cc` | The board side: when to check, the quiet-time rules, download, safety checks, rollback book-keeping, the numbers the phone sees. |
 | `ai/noctis-overlay/board/noctis_ota_verify.c` | Reads the announcement and checks its signature. Plain C, tested on a PC. |
 | `ai/noctis-overlay/board/noctis_ota_key.h` | The **public** key inside the firmware. All zeros until `make_keys.py` is run: updates stay **off** until then. |
-| `ai/noctis-overlay/board/VERSION` | The firmware's version number (`1.0.0`). Change it for every release. |
+| `ai/noctis-overlay/board/VERSION` | The firmware's version number (`1.1.0`). Change it for every release (keep `noctis_hw.h` aligned). |
 | `ai/noctis-overlay/ota-changes.patch` | Small changes to Xiaozhi's own files (switches off its two ways in, adds the update round, reads VERSION). `ai/setup.bat` applies it after the old patch. |
 | `tools/ota/make_keys.py`, `publish.py` | Make the signing key once; sign and publish a release. |
 | `tools/ota/test/run_tests.py` | PC test of the signing and checking (35 checks). |
@@ -76,7 +77,7 @@ checkout, contacts a device or produces a file you can deploy.
    making it available to customers. Use the `build/xiaozhi.bin` app file, not the merged `noctis-firmware.bin`.
 3. On the signing PC, run:
    ```shell
-   python tools/ota/publish.py --bin ai/xiaozhi-esp32/build/xiaozhi.bin --site ../offhours-website --notes "Smoother sunrise." --rollout 10
+   python tools/ota/publish.py --bin ai/xiaozhi-esp32/build/xiaozhi.bin --site ../offhours-website --notes "Alarm reliability update." --rollout 10
    ```
    This validates the app and board-compatible manifest, signs the release and verifies the staged files before moving
    the local announcement into place. The default is 10% of boards. It neither pushes nor deploys.
@@ -158,7 +159,7 @@ Do these on a board you can reach by cable. None of it has been done.
 1. Flash the new firmware by cable. Serial log: `NoctisOta` lines, no key warning. Phone/devcon shows `fw.v`.
 2. Publish `1.0.1` with `--rollout 100`. Ask for a check. `fw.latest` appears. Press Install with the board idle: it should
    show Upgrading, download, restart. After 3 minutes the log says "marked good". Wake word, voice, alarms, clock and the
-   screen all still work (the round stops the audio for a few seconds and restarts it: **check that "Hey Willow" still works
+   screen all still work (the round stops the audio for a few seconds and restarts it: **check that hold-to-ask voice still works
    after a check that found nothing**).
 3. Set an alarm 40 minutes ahead and press Install: refused with the reason. Start a night: refused.
 4. Start an install, then (while it downloads) start sleep tracking: the download stops, nothing is flashed.
@@ -166,8 +167,16 @@ Do these on a board you can reach by cable. None of it has been done.
    `1.0.1` within about 10 minutes, `fw.last` says it went back, and `1.0.2` is not offered again.
 6. Pull the power while downloading: it must start normally on the old version.
 7. Publish with a tampered `noctis.json` (change the notes by one letter): the board must log "SIGNATURE CHECK FAILED" and do nothing.
-8. Check internal RAM during the check (devcon `tasks`): the AGENTS.md notes say TLS is tight next to the wake word.
+8. Check internal RAM during the check and download (devcon `tasks` and the `NoctisOta` serial log lines: `OTA SRAM headroom before TLS` and `OTA SRAM peak usage`):
+   confirm `free_internal >= 20480` B before TLS and peak free internal SRAM stays safely above MQTT/audio starvation. The download buffer allocates from PSRAM first (`MALLOC_CAP_SPIRAM`).
 9. Check the size: `build/xiaozhi.bin` must be smaller than 0x3F0000 bytes (`publish.py` says so if not).
+10. **Pre-release hardware validation sign-off checklist** (must be completed on a real ESP32-S3 before any customer rollout):
+    - [ ] Cable flash with `noctis_ota_key.h` enrolled -> no `"no signing key"` warning
+    - [ ] Full download + flash write + reboot -> `fw.state` transitions cleanly
+    - [ ] 3-minute healthy confirm -> serial logs `"marked good"`
+    - [ ] Deliberately broken image -> automatic rollback within 10 minutes
+    - [ ] Peak internal SRAM during TLS OTA logged and verified >= 16 KB free
+    - [ ] Audio playback, alarm ringing/snooze, UI responsiveness verified post-OTA
 
 ## What was tested (2026-12-14, in the cloud, no board)
 
@@ -193,7 +202,6 @@ the audio restart after a check, the "Upgrading" screen, the phone messages thro
 
 ## Open
 
-- A button on the NOCTIS itself (Settings > Device) was not added: the page is full (six rows), and I can't see it in the simulator here.
-- Release builds with the key but without `night_transport.inc` can't be built from the repo as it is; that file and
-  `server/private-sync/` are on Nick's PC only.
+- On-device trigger hook: Settings > Device can call `noctis_update_request("check", nullptr, why, sizeof why)` and `noctis_update_request("install", ver, why, sizeof why)` directly (same guarded entrypoints used by the paired phone app). Full UI layout placement in Settings > Device awaits simulator/hardware review.
+- `night_transport.inc` and `server/private-sync/sync.example.h` are present in the repo. Production boards load per-device `sync_route`/`sync_secret` from NVS (`sleepos` namespace); the leaked dev `sync.h` was removed and gitignored.
 - Updating the music/assets partition, the bootloader or the partition table still needs a cable.

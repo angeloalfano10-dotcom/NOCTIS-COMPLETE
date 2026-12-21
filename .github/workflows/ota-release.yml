@@ -13,6 +13,7 @@ on:
 jobs:
   build-and-upload:
     runs-on: ubuntu-latest
+    # Keep aligned with CLAUDE.md. Pin to an immutable @sha256 digest when publishing production fleet builds.
     container: espressif/idf:v6.1
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +24,16 @@ jobs:
           repository: 78/xiaozhi-esp32
           ref: 7e69845d818553ac045efbcde746b22bef6eecf6
           path: firmware/ai/xiaozhi-esp32
+
+      - name: Verify required secrets
+        shell: sh
+        env:
+          RELEASE_TOKEN: ${{ secrets.NOCTIS_RELEASE_TOKEN }}
+          SIGNING_KEY: ${{ secrets.NOCTIS_OTA_SIGNING_KEY }}
+        run: |
+          set -eu
+          [ -n "${RELEASE_TOKEN}" ] || { echo "::error::Missing NOCTIS_RELEASE_TOKEN secret."; exit 1; }
+          [ -n "${SIGNING_KEY}" ] || { echo "::error::Missing NOCTIS_OTA_SIGNING_KEY secret. Unsigned OTA uploads are disabled."; exit 1; }
 
       - name: Apply NOCTIS overlay
         shell: sh
@@ -36,8 +47,34 @@ jobs:
           cp -r ../noctis-overlay/board main/boards/noctis
           mkdir -p main/assets/common
           cp -f ../noctis-overlay/chimes/*.ogg main/assets/common/
-          sed -i 's/OGG_NOCTIS_BIRDS_/OGG_NOCTIS_CHIME_/g; s/OGG_NOCTIS_RAIN_/OGG_NOCTIS_CHIME_/g; s/OGG_NOCTIS_TIDE_/OGG_NOCTIS_CHIME_/g' main/boards/noctis/noctis_board.cc
-          sed -i '/wrap=lv_thread_init/d' main/CMakeLists.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          board = Path("main/boards/noctis/noctis_board.cc")
+          text = board.read_text(encoding="utf-8")
+          updated, n = re.subn(r"OGG_NOCTIS_(?:BIRDS|RAIN|TIDE)_", "OGG_NOCTIS_CHIME_", text)
+          if n == 0 and "OGG_NOCTIS_CHIME_" not in text:
+              sys.exit("ERROR: Expected OGG_NOCTIS_* chime symbols not found in noctis_board.cc")
+          board.write_text(text if n == 0 else updated, encoding="utf-8")
+          print(f"Updated {n} chime symbol(s) in {board}")
+
+          cmake = Path("main/CMakeLists.txt")
+          ctext = cmake.read_text(encoding="utf-8")
+          lines = ctext.splitlines(keepends=True)
+          kept = [l for l in lines if "wrap=lv_thread_init" not in l]
+          if len(kept) == len(lines):
+              print("NOTE: wrap=lv_thread_init not present in main/CMakeLists.txt")
+          else:
+              cmake.write_text("".join(kept), encoding="utf-8")
+              print(f"Removed {len(lines) - len(kept)} wrap=lv_thread_init line(s) from {cmake}")
+          PY
+
+      - name: Run CI static E2E verification
+        shell: sh
+        run: |
+          set -eu
+          python3 tests/e2e/run_e2e.py --dry-run --ci-static
 
       - name: Build fleet OTA image
         shell: sh
@@ -51,42 +88,43 @@ jobs:
           idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;main/boards/noctis/sdkconfig.noctis" set-target esp32s3
           idf.py build
 
-      - name: Save built firmware as GitHub artifact
+      - name: Sign firmware manifest and verify image
+        shell: sh
+        env:
+          SIGNING_KEY: ${{ secrets.NOCTIS_OTA_SIGNING_KEY }}
+          NOTES: ${{ github.event.inputs.notes || github.ref_name }}
+        run: |
+          set -eu
+          KEY_FILE="$(mktemp)"
+          chmod 600 "$KEY_FILE"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$KEY_FILE"
+          VERSION="$(tr -d '[:space:]' < firmware/ai/noctis-overlay/board/VERSION)"
+          python3 firmware/tools/ota/publish.py \
+            --bin firmware/ai/xiaozhi-esp32/build/xiaozhi.bin \
+            --key "$KEY_FILE" \
+            --version "$VERSION" \
+            --out firmware/ai/xiaozhi-esp32/build/noctis.json \
+            --notes "$NOTES" || {
+              echo "::error::Signed manifest generation via publish.py failed."
+              exit 1
+            }
+
+      - name: Save built firmware and signed manifest as GitHub artifact
         uses: actions/upload-artifact@v4
         with:
           name: noctis-fleet-firmware
-          path: firmware/ai/xiaozhi-esp32/build/xiaozhi.bin
+          path: |
+            firmware/ai/xiaozhi-esp32/build/xiaozhi.bin
+            firmware/ai/xiaozhi-esp32/build/noctis.json
 
-      - name: Upload to Cloudflare OTA release server
+      - name: Upload signed release to Cloudflare OTA release server
         shell: sh
         env:
           RELEASE_TOKEN: ${{ secrets.NOCTIS_RELEASE_TOKEN }}
           NOTES: ${{ github.event.inputs.notes || github.ref_name }}
         run: |
           set -eu
-          python3 -c '
-          import os, sys, urllib.request, urllib.parse, urllib.error
-          token = os.environ.get("RELEASE_TOKEN", "").strip()
-          if not token:
-              print("ERROR: Missing NOCTIS_RELEASE_TOKEN secret in GitHub Actions Settings.", file=sys.stderr)
-              sys.exit(1)
-          notes = urllib.parse.quote(os.environ.get("NOTES", "NOCTIS OS update")[:240])
-          data = open("firmware/ai/xiaozhi-esp32/build/xiaozhi.bin", "rb").read()
-          req = urllib.request.Request(
-              "https://noctis-bridge.noctis-bridge.workers.dev/admin/releases/upload",
-              data=data,
-              method="POST",
-              headers={
-                  "Authorization": f"Bearer {token}",
-                  "X-Release-Notes": notes,
-                  "Content-Type": "application/octet-stream",
-                  "User-Agent": "noctis-ota-uploader/1.0",
-              },
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=60) as r:
-                  print("UPLOAD OK:", r.status, r.read().decode())
-          except urllib.error.HTTPError as e:
-              print("UPLOAD FAILED:", e.code, e.read().decode(), file=sys.stderr)
-              sys.exit(1)
-          '
+          node firmware/tools/ota/push_cloud.mjs \
+            firmware/ai/xiaozhi-esp32/build/xiaozhi.bin \
+            "$NOTES"

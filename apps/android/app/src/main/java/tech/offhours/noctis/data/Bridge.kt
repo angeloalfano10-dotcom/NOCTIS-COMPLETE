@@ -24,6 +24,16 @@ interface BridgeApi {
     suspend fun events(days: Int): List<CalendarEvent>
     /** Replaces the alarms on NOCTIS. With the last revision seen, NOCTIS refuses a stale list. */
     suspend fun alarms(list: List<DeviceAlarm>, revision: Int?): RemoteState
+    /** Tells NOCTIS that now is a light moment inside an alarm's window. */
+    suspend fun wake(alarmId: String) {}
+    /** Sends upcoming device-local calendar events to NOCTIS (`on = false` clears). */
+    suspend fun agenda(events: List<CalendarEvent>, on: Boolean, timeZoneId: String): RemoteState {
+        throw BridgeError.Refused("This NOCTIS doesn’t support calendar sync from Android yet.")
+    }
+    /** Optional bedside control capability (`volume`, `brightness`, `exception`). */
+    suspend fun control(args: JSONObject): RemoteState {
+        throw BridgeError.Refused("This NOCTIS doesn’t support direct controls yet.")
+    }
     suspend fun unlink()
     /** Asks NOCTIS's online service to delete everything it holds for the owner and to forget this phone's link. */
     suspend fun forget()
@@ -52,21 +62,62 @@ object Pairing {
         return if (kept.length == 6 && kept.all { it in '0'..'9' }) kept else null
     }
 
-    suspend fun pair(rawCode: String, relay: RelayTransport, timeoutSec: Double = ANSWER_TIMEOUT, now: () -> Long = System::currentTimeMillis): Link {
-        val code = normalize(rawCode) ?: throw BridgeError.InvalidCode
+    /** Extracts a six-digit pairing code from raw digits or a QR/deep-link URI (e.g. `noctis://pair?code=481293`). */
+    fun parseCodeOrLink(input: String): String? {
+        val trimmed = input.trim()
+        normalize(trimmed)?.let { return it }
+        val withoutFragment = trimmed.substringBefore('#')
+        val lower = withoutFragment.lowercase(Locale.US)
+        if (!lower.startsWith("noctis://pair")) return null
+        val afterHost = withoutFragment.substring("noctis://pair".length)
+        if (afterHost.isNotEmpty() && afterHost[0] != '?' && afterHost[0] != '/') return null
+        val query = withoutFragment.substringAfter('?', "")
+        val codeParam = query.split('&').firstOrNull { it.startsWith("code=", ignoreCase = true) }?.substringAfter('=')
+        val decoded = codeParam?.let {
+            try {
+                java.net.URLDecoder.decode(it, "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+        }
+        return decoded?.let { normalize(it) }
+    }
+
+    suspend fun pair(
+        rawCode: String,
+        relay: RelayTransport,
+        timeoutSec: Double = ANSWER_TIMEOUT,
+        expectedBoard: String? = null,
+        now: () -> Long = System::currentTimeMillis,
+    ): Link {
+        val code = parseCodeOrLink(rawCode) ?: throw BridgeError.InvalidCode
         val mine = Seal.keyPair()
+        val myPub = Seal.publicDer(mine)
         val nonce = Topics.nonce()
+        if (nonce.length < 32) throw BridgeError.LinkNotChecked
         val topic = Topics.pair(code)
-        val postedAt = relay.post(topic, jsonOf("op" to "pair", "nonce" to nonce, "pub" to Seal.publicDer(mine)).toString())
+        val postedAt = relay.post(topic, jsonOf("op" to "pair", "nonce" to nonce, "pub" to myPub).toString())
         val reply = relay.wait(topic, postedAt, timeoutSec) { m -> m.takeIf { it.str("re") == "pair" && it.str("nonce") == nonce } }
             ?: throw BridgeError.NoAnswerToCode
-        if (reply.has("ok") && !reply.bool("ok", true)) throw BridgeError.Refused(reply.str("error"))
-        val key = try { Seal.derive(mine.private, Seal.decode(reply.str("pub")), nonce) } catch (e: Exception) { throw BridgeError.LinkNotChecked }
+        if (reply.has("ok") && !reply.bool("ok", true)) {
+            val err = reply.str("error")
+            val lower = err.lowercase(Locale.US)
+            if ("too many" in lower || "rate" in lower || "lock" in lower || "limit" in lower) {
+                throw BridgeError.RateLimited
+            }
+            throw BridgeError.Refused(err)
+        }
+        val theirPub = reply.str("pub")
+        if (theirPub.isEmpty() || theirPub == myPub) throw BridgeError.LinkNotChecked
+        val key = try { Seal.derive(mine.private, Seal.decode(theirPub), nonce) } catch (e: Exception) { throw BridgeError.LinkNotChecked }
         val inner = Seal.open(key, reply.str("box"), "pair:$nonce")?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?: throw BridgeError.LinkNotChecked
         val channel = inner.str("channel")
         if (!Topics.isPlausibleChannel(channel)) throw BridgeError.LinkNotChecked
         val board = inner.str("board").trim()
+        if (!expectedBoard.isNullOrBlank() && !board.equals(expectedBoard.trim(), ignoreCase = true)) {
+            throw BridgeError.LinkNotChecked
+        }
         return Link(channel, key, board.ifEmpty { "NOCTIS" }, now())
     }
 }
@@ -121,6 +172,20 @@ class SealedBridge(val link: Link, private val relay: RelayTransport) : BridgeAp
         if (revision != null) args.put("revision", revision)
         return state(call("alarms", args))
     }
+
+    override suspend fun wake(alarmId: String) {
+        call("wake", jsonOf("id" to alarmId, "why" to "light"), timeoutSec = 12.0)
+    }
+
+    override suspend fun agenda(events: List<CalendarEvent>, on: Boolean, timeZoneId: String): RemoteState {
+        val rows = events.toJson { e ->
+            if (e.allDay) jsonOf("title" to e.title.trim().take(60), "allday" to true, "date" to e.date)
+            else jsonOf("title" to e.title.trim().take(60), "start" to e.start, "zone" to timeZoneId)
+        }
+        return state(call("agenda", jsonOf("on" to on, "list" to rows)))
+    }
+
+    override suspend fun control(args: JSONObject): RemoteState = state(call("control", args))
 
     override suspend fun unlink() { call("unlink", timeoutSec = 8.0) }
 

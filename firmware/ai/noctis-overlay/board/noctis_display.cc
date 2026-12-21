@@ -85,40 +85,36 @@ static IRAM_ATTR int ease_out(int p) {
     return 1000 - q2 * q2 / 1000;
 }
 
-// the bounce position has just wrapped: the next rows asked for belong to the next frame
+// Frame-boundary state is latched strictly at pos_px == 0 inside fill_rows() — NOT in
+// on_frame_buf_complete, which ESP-IDF v6.1 documents as unreliable once bounce preloading
+// is active and which caused mid-frame tearing / 20-row glitch bands on screen.
 static IRAM_ATTR bool frame_start(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t*, void*) {
-    __atomic_thread_fence(__ATOMIC_ACQUIRE);
-    s_scan = s_scan_next;
-    if (s_sl_stop) { s_sl = SL_NONE; s_sl_stop = false; }
-    if (s_sl_next != SL_NONE) { s_sl = s_sl_next; s_sl_next = SL_NONE; s_sl_t0 = esp_timer_get_time(); s_sl_frames = 0; }
-    if (s_sl != SL_NONE && !s_sl_end) {
-        int64_t el = esp_timer_get_time() - s_sl_t0;
-        int p = el >= s_sl_dur_us ? 1000 : ease_out(static_cast<int>(el * 1000 / s_sl_dur_us));
-        s_sl_p = p;
-        if (p >= 1000) s_sl_end = true; else s_sl_frames = s_sl_frames + 1;
-    }
-    if (s_cap_on) { s_cap_on = false; s_cap_done = true; }
-    else if (s_cap_at >= 0 && s_sl != SL_NONE && s_sl_p >= s_cap_at) { s_cap_on = true; s_cap_at = -1; }
-    s_frame_no = s_frame_no + 1;
-    BaseType_t woken = pdFALSE;
-    xSemaphoreGiveFromISR(s_switched, &woken);
-    return woken == pdTRUE;
+    return false;
 }
 
 // (cache_ll_preload removed: preloading PSRAM inside the bounce-buffer ISR contended with Core 1 swdraw writes)
 
-// Fast IRAM-resident 32-bit copy for bounce-buffer ISR: avoids flash/libc overhead and keeps bus bursts steady.
+// Fast IRAM-resident 32-bit copy for bounce-buffer ISR: 64-byte unrolled to match the ESP32-S3 data cache line.
 static IRAM_ATTR inline void iram_copy_px(uint16_t* d, const uint16_t* s, size_t bytes) {
     if (((reinterpret_cast<uintptr_t>(d) | reinterpret_cast<uintptr_t>(s) | bytes) & 3u) == 0u) {
         uint32_t* d32 = reinterpret_cast<uint32_t*>(d);
         const uint32_t* s32 = reinterpret_cast<const uint32_t*>(s);
         size_t n = bytes >> 2;
-        while (n >= 8) {
+        while (n >= 16) {
             uint32_t a0 = s32[0], a1 = s32[1], a2 = s32[2], a3 = s32[3];
             uint32_t a4 = s32[4], a5 = s32[5], a6 = s32[6], a7 = s32[7];
             d32[0] = a0; d32[1] = a1; d32[2] = a2; d32[3] = a3;
             d32[4] = a4; d32[5] = a5; d32[6] = a6; d32[7] = a7;
-            d32 += 8; s32 += 8; n -= 8;
+            uint32_t b0 = s32[8], b1 = s32[9], b2 = s32[10], b3 = s32[11];
+            uint32_t b4 = s32[12], b5 = s32[13], b6 = s32[14], b7 = s32[15];
+            d32[8] = b0; d32[9] = b1; d32[10] = b2; d32[11] = b3;
+            d32[12] = b4; d32[13] = b5; d32[14] = b6; d32[15] = b7;
+            d32 += 16; s32 += 16; n -= 16;
+        }
+        while (n >= 4) {
+            uint32_t a0 = s32[0], a1 = s32[1], a2 = s32[2], a3 = s32[3];
+            d32[0] = a0; d32[1] = a1; d32[2] = a2; d32[3] = a3;
+            d32 += 4; s32 += 4; n -= 4;
         }
         while (n--) *d32++ = *s32++;
     } else {
@@ -128,6 +124,24 @@ static IRAM_ATTR inline void iram_copy_px(uint16_t* d, const uint16_t* s, size_t
 
 static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, int len, void*) {
     uint32_t c0 = esp_cpu_get_cycle_count();
+    BaseType_t woken = pdFALSE;
+    if (pos_px == 0) {
+        // Atomic frame boundary: rows 0..479 of every frame come from one consistent buffer & slide offset.
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        s_scan = s_scan_next;
+        if (s_sl_stop) { s_sl = SL_NONE; s_sl_stop = false; }
+        if (s_sl_next != SL_NONE) { s_sl = s_sl_next; s_sl_next = SL_NONE; s_sl_t0 = esp_timer_get_time(); s_sl_frames = 0; }
+        if (s_sl != SL_NONE && !s_sl_end) {
+            int64_t el = esp_timer_get_time() - s_sl_t0;
+            int p = el >= s_sl_dur_us ? 1000 : ease_out(static_cast<int>(el * 1000 / s_sl_dur_us));
+            s_sl_p = p;
+            if (p >= 1000) s_sl_end = true; else s_sl_frames = s_sl_frames + 1;
+        }
+        if (s_cap_on) { s_cap_on = false; s_cap_done = true; }
+        else if (s_cap_at >= 0 && s_sl != SL_NONE && s_sl_p >= s_cap_at) { s_cap_on = true; s_cap_at = -1; }
+        s_frame_no = s_frame_no + 1;
+        xSemaphoreGiveFromISR(s_switched, &woken);
+    }
     uint16_t* d = static_cast<uint16_t*>(buf);
     int sl = s_sl;
     s_fill_n = s_fill_n + 1;
@@ -137,6 +151,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
         const uint16_t* o = s_sl_old;
         const uint16_t* n = s_sl_new;
         int p = s_sl_p, y = pos_px / W, rows = len / (W * 2);
+        if (y < 0 || y + rows > H) return woken == pdTRUE;
         if (sl == SL_PUSH_L || sl == SL_PUSH_R) {
             int off = (W * p / 1000) & ~1;              // even, so every copy stays 4-byte aligned
             if (off < 0) off = 0;
@@ -192,7 +207,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
         if (sl != SL_NONE) s_fill_late_slide = s_fill_late_slide + 1;
         else s_fill_late = s_fill_late + 1;
     }
-    return false;
+    return woken == pdTRUE;
 }
 
 // Always wait until s_frame_no actually increments so a stale binary semaphore token can never flip mid-scan (tearing).
@@ -240,7 +255,7 @@ static void present(int i) {
             if (sa->y2 > y2) y2 = sa->y2;
         }
     }
-    if (y1 <= y2 && (y2 - y1) < 340) write_back_rows(i, y1, y2);
+    if (y1 <= y2 && (y2 - y1) < 440) write_back_rows(i, y1, y2);
     else write_back(i);
     s_prev2_y1 = s_prev_y1; s_prev2_y2 = s_prev_y2;
     s_prev_y1 = s_dirty_y1; s_prev_y2 = s_dirty_y2;
@@ -305,6 +320,15 @@ static void perf_log(lv_timer_t*) {
              static_cast<unsigned>(BOUNCE_WARN_US),
              static_cast<unsigned>(s_fill_late_slide),
              static_cast<unsigned>(s_fill_cyc / (5ULL * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 10000ULL)), s_fill_core);
+    if (s_fill_over > 0) {
+        ESP_LOGW(TAG, "PERF REGRESSION: %u bounce fills exceeded %u us budget (max %u us)",
+                 static_cast<unsigned>(s_fill_over), static_cast<unsigned>(BOUNCE_BUDGET_US),
+                 static_cast<unsigned>(s_fill_max_cyc / CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ));
+    }
+    if (s_draw_n && (s_render_us / 1000.0 / s_draw_n) > 45.0) {
+        ESP_LOGW(TAG, "PERF REGRESSION: render avg %.1f ms exceeds 45 ms budget",
+                 s_render_us / 1000.0 / s_draw_n);
+    }
     s_fill_cyc = 0;
     s_fill_max_cyc = 0;
     s_fill_late = 0;
@@ -519,7 +543,7 @@ static int64_t s_con_t0;
 extern "C" int nx_os_dbg_touch;
 static volatile int64_t s_vt_t0 = -1;
 static int s_vt_gap, s_vt_x = 240, s_vt_y = 300;
-
+#ifdef NOCTIS_DEV_CONSOLE
 static void con_exec(void*) {             // on the LVGL task, lock held
     char* cmd = strtok(s_con_cmd, " ");
     char* a1 = strtok(nullptr, " ");
@@ -722,6 +746,7 @@ static void con_task(void*) {
         if (s_con_snap) {                  // send the screenshot from here, not the LVGL task
             lv_draw_buf_t* b = s_con_snap;
             s_con_snap = nullptr;
+            esp_log_level_t prev_level = esp_log_level_get("*");
             esp_log_level_set("*", ESP_LOG_NONE);
             char hdr[32];
             snprintf(hdr, sizeof hdr, "SNAP %d %d\n", static_cast<int>(b->header.w), static_cast<int>(b->header.h));
@@ -730,7 +755,7 @@ static void con_task(void*) {
                 uart_write_bytes(CON_PORT, reinterpret_cast<const char*>(b->data) + y * b->header.stride, b->header.w * 2);
             say("\nEND\n");
             uart_wait_tx_done(CON_PORT, pdMS_TO_TICKS(1000));
-            esp_log_level_set("*", ESP_LOG_INFO);
+            esp_log_level_set("*", prev_level);
             if (!s_con_snap_fb) {
                 lvgl_port_lock(0);
                 lv_draw_buf_destroy(b);
@@ -747,6 +772,9 @@ static void con_start() {
     s_con_done = xSemaphoreCreateBinary();
     xTaskCreatePinnedToCoreWithCaps(con_task, "devcon", 3072, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);   // internal RAM is scarce
 }
+#else
+static void con_start() {}
+#endif
 
 // Pin LVGL's software draw threads strictly to Core 1 so they NEVER contend with Core 0's RGB LCD bounce-buffer ISR.
 static void nx_lv_thread_trampoline(void* arg) {
@@ -760,17 +788,13 @@ extern "C" lv_result_t __wrap_lv_thread_init(lv_thread_t* pxThread, const char* 
                                               void* xAttr) {
     pxThread->pTaskArg = xAttr;
     pxThread->pvStartRoutine = pvStartRoutine;
-    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(
+    // swdraw uses the Xtensa FPU: its stack MUST be in internal RAM or vPortYieldFromInt
+    // crashes on get_cpsa_from_tcb (EXCVADDR 0xffffffd0) when preempted. Keep >= 4608 B headroom.
+    size_t stack_bytes = (name && strcmp(name, "swdraw") == 0 && usStackSize > 4608) ? 4608 : usStackSize;
+    BaseType_t ok = xTaskCreatePinnedToCore(
         nx_lv_thread_trampoline, name,
-        static_cast<configSTACK_DEPTH_TYPE>(usStackSize),
-        pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1,
-        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (ok != pdPASS) {
-        ok = xTaskCreatePinnedToCore(
-            nx_lv_thread_trampoline, name,
-            static_cast<configSTACK_DEPTH_TYPE>(usStackSize / sizeof(StackType_t)),
-            pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1);
-    }
+        static_cast<configSTACK_DEPTH_TYPE>(stack_bytes / sizeof(StackType_t)),
+        pxThread, tskIDLE_PRIORITY + xSchedPriority, &pxThread->xTaskHandle, 1);
     return ok == pdPASS ? LV_RESULT_OK : LV_RESULT_INVALID;
 }
 
@@ -807,7 +831,7 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     // drawing (92 % of core 1) - 6.5 s from "Hey Willow" to listening, and dropped microphone frames the server then
     // misheard. The drawing threads are at 1 too (CONFIG_LV_DRAW_THREAD_PRIO); the screen gets what audio leaves.
     port_cfg.task_priority = 1;
-    port_cfg.task_stack = 7 * 1024;       // measured peak ~3.2 KB (6.8 KB was unused at 10 KB); frees +3 KB internal RAM
+    port_cfg.task_stack = 7 * 1024;       // measured peak ~5.6 KB with slides/cmp/tiny_ttf (keeps ~1.5 KB headroom)
     port_cfg.task_affinity = 1;
     lvgl_port_init(&port_cfg);
 
@@ -816,8 +840,8 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(disp_, s_fb[0], s_fb[1], W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(disp_, flush_cb);
-    /* Match refr_timer to 8 ms so LVGL never busy-spins against VSync/Wi-Fi/audio while still hitting 60 Hz cleanly. */
-    if (disp_->refr_timer) lv_timer_set_period(disp_->refr_timer, 8);
+    /* Match refr_timer to 16 ms so LVGL never busy-spins against VSync/Wi-Fi/audio and paces frames evenly. */
+    if (disp_->refr_timer) lv_timer_set_period(disp_->refr_timer, 16);
     lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_INVALIDATE_AREA, nullptr);
     lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_REFR_REQUEST, nullptr);
     lv_display_add_event_cb(disp_, perf_refr_start, LV_EVENT_REFR_START, nullptr);
@@ -920,6 +944,7 @@ static void touch_read(lv_indev_t*, lv_indev_data_t* d) {
 void NoctisDisplay::AddTouch(esp_lcd_touch_handle_t tp) {
     s_tp = tp;
     s_touch_q = xQueueCreate(16, sizeof(TouchEv));
+    if (!s_touch_q) { ESP_LOGE(TAG, "touch_q alloc failed"); return; }
     lvgl_port_lock(0);
     lv_indev_t* in = lv_indev_create();
     lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
