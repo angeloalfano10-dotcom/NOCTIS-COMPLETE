@@ -12,7 +12,7 @@ const order = { stuck: 0, doing: 1, todo: 2, done: 3 };
 const byImportance = (a, b) => order[a.status] - order[b.status] || Number(b.urgent) - Number(a.urgent);
 const avatar = (name, size = 24) => {
   const p = PEOPLE.find((x) => x.name === name);
-  return h('img.avatar', { src: `/assets/users/${p?.pic || 'guest'}.png`, alt: '', width: size, height: size, draggable: false });
+  return h('img.avatar', { src: `/employee/assets/users/${p?.pic || 'guest'}.png`, alt: '', width: size, height: size, draggable: false });
 };
 export { avatar };
 

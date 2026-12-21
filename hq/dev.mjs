@@ -15,6 +15,7 @@ const api = createHandler(createStore(memoryBlob(seed), { path: 'hq/v2.json' }))
 const { headers } = JSON.parse(await readFile(new URL('./vercel.json', import.meta.url))).headers[0];
 
 http.createServer(async (req, res) => {
+  req.url = req.url.replace(/^\/employee(?=\/|$)/, '') || '/';
   if (req.url.startsWith('/api/')) return api(req, res);
   const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
   if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();

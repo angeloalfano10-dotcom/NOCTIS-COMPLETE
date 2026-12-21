@@ -48,12 +48,12 @@ async function request(url, options) {
   return data;
 }
 
-export async function refresh() { store.set(await request('/api/state', { cache: 'no-store' })); }
+export async function refresh() { store.set(await request('/employee/api/state', { cache: 'no-store' })); }
 
 /** Send one change. Returns true when it saved. */
 export async function act(action, doneMessage) {
   try {
-    store.set(await request('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ who: store.who, action }) }));
+    store.set(await request('/employee/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ who: store.who, action }) }));
     if (action.type.endsWith('.delete')) sound('recycle');
     if (doneMessage) balloon('Saved', doneMessage);
     return true;
@@ -67,7 +67,7 @@ export async function act(action, doneMessage) {
 const SOUNDS = { ok: 'ding', error: 'critical-stop', start: 'startup', bye: 'shutdown', logoff: 'logoff-sound', click: 'start', balloon: 'balloon', recycle: 'recycle' };
 export function sound(name) {
   if (!prefs.get('sound', true)) return;
-  const audio = new Audio(`/assets/sounds/${SOUNDS[name]}.mp3`);
+  const audio = new Audio(`/employee/assets/sounds/${SOUNDS[name]}.mp3`);
   audio.volume = 0.5;
   audio.play().catch(() => {}); // browsers block sound until the first click
 }

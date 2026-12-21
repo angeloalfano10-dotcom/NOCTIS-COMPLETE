@@ -101,7 +101,7 @@ test('jobs fit roles: everyone has real work and only production people get prod
   const blob = memoryBlob({ 'hq/db.json': { tasks: ids.map((id) => ({ id, title: id, owner: 'Ben', status: 'todo' })), launchGate: [{ id: 'g-1', label: 'a', owner: 'Ben' }] } });
   const s = await createStore(blob, { path: 'hq/v2.json' }).load();
   const production = ['Angelo', 'Nicholas', 'Production'];
-  for (const id of [...ids, 'p-flash', 'p-specs', 'p-orders', 'p-ci']) assert.ok(production.includes(s.jobs.find((j) => j.id === id).for), id);
+  for (const id of [...ids, 'p-flash', 'p-specs', 'p-ci']) assert.ok(production.includes(s.jobs.find((j) => j.id === id).for), id);
   assert.ok(production.includes(s.checklist.find((c) => c.id === 'g-1').for));
   for (const p of PEOPLE) assert.ok(s.jobs.filter((j) => [p.name, groupOf(p.name)].includes(j.for) && j.status !== 'done').length >= 3, `${p.name} needs jobs`);
 });
@@ -118,4 +118,16 @@ test('groups: production jobs are shared, and pressing start takes one', async (
   assert.equal(apply(next, 'Niv', { type: 'job.status', id, status: 'doing' }, NOW).jobs[0].for, 'Production');
   next = apply(next, 'Nicholas', { type: 'job.status', id, status: 'doing' }, NOW);
   assert.equal(next.jobs[0].for, 'Nicholas');
+});
+
+test('offhours.tech/employee: saves arriving through the website are allowed, other sites are not', async () => {
+  const handler = createHandler(createStore(memoryBlob({}), { path: 'hq/v2.json' }));
+  const call = async (origin, url = '/api/action') => {
+    const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, end() {} };
+    await handler({ method: 'POST', url, headers: { origin, host: 'offhours-hq-two.vercel.app', 'content-type': 'application/json' }, body: { who: 'Ben', action: { type: 'status.set', text: 'hi' } } }, res);
+    return res.statusCode;
+  };
+  assert.equal(await call('https://www.offhours.tech'), 200);
+  assert.equal(await call('https://offhours.tech', '/employee/api/action'), 200);
+  assert.equal(await call('https://evil.example'), 403);
 });

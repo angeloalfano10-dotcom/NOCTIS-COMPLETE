@@ -34,7 +34,7 @@ const around = (i) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => {
   return (dx || dy) && x >= 0 && x < W && y >= 0 && y < W ? y * W + x : null;
 })).filter((n) => n !== null);
 
-const tile = (name, size = 16) => h('img', { src: `/assets/mines/${name}.png`, alt: '', width: size, height: size, draggable: false });
+const tile = (name, size = 16) => h('img', { src: `/employee/assets/mines/${name}.png`, alt: '', width: size, height: size, draggable: false });
 
 apps.mines = {
   title: 'Minesweeper', icon: 'mines', w: 320, h: 400,

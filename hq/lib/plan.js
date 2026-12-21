@@ -61,10 +61,9 @@ const MILESTONES = {
 
 // [id, who, urgent, title, more info]
 const JOBS = [
-  ['p-orders', 'Angelo', true, 'Fix preorder and waitlist sign-ups on offhours.tech', 'On 21 Dec, /api/preorder and /api/waitlist on the live site answered "404 not found", so sign-ups are very likely lost. Check that the Vercel project uses the website folder as its root.'],
   ['p-ci', 'Angelo', true, 'Fix the 3 failing checks on GitHub', 'Checks, Android and NoctisCore failed on the last push (1d811f1). The offline tests pass on a Windows PC, so look at the GitHub logs.'],
   ['p-flash', 'Nicholas', true, 'Put the newest software on the device and test it', 'Today\'s fixes are not tested on real hardware yet. Check: alarm with Wi-Fi off, clock change, and an update that rolls back.'],
-  ['p-preorder', 'Niv', true, 'After sign-ups are fixed, send one test preorder', 'Open offhours.tech/preorder, use your own email, then confirm it was saved and the email came.'],
+  ['p-preorder', 'Niv', true, 'Send one test preorder and check that it arrives', 'Open offhours.tech/preorder, use your own email, then confirm it was saved and the email came.'],
   ['p-price', 'Avner', true, 'Agree the real price and cost per unit', 'The company report says it will sell for €120 and costs €78.96. The website and plans say €80 then €100, with €52 cost.'],
   ['p-parts', 'Maximilian', true, 'Order parts for units 6 to 10', 'Only parts for 5 units are bought. Batch 1 is 10 units.'],
   ['p-receipt', 'Karam', false, 'Agree the receipt wording with our JA advisor', 'No VAT is charged. Ask how the receipt should say that.'],
@@ -124,8 +123,8 @@ const ROLE_JOBS = [
   ['r-deadlines', 'Mikey', true, 'Get all JA deadlines from Mrs Evi', 'Write each date on the Notice Board.'],
   ['r-fair', 'Mikey', false, 'Book our trade fair spot and plan who stands when', ''],
   ['r-creators', 'Ben', true, 'Ask 5 student pages or creators to show NOCTIS', 'Note who said yes on the Notice Board.'],
-  ['r-waitlist', 'Ben', false, 'Get 30 people on the waitlist', 'Start only after sign-ups on the website are fixed.'],
-  ['r-email', 'Karam', true, 'Write the "preorders are open" email', 'Short and friendly. Do not send it until sign-ups work.'],
+  ['r-waitlist', 'Ben', false, 'Get 30 people on the waitlist', ''],
+  ['r-email', 'Karam', true, 'Write the "preorders are open" email', 'Short and friendly.'],
   ['r-leads', 'Maximilian', true, 'List 30 people or shops who might buy one', 'Family, teachers, friends of the company. Write how to reach each one.'],
   ['r-courier', 'Maximilian', false, 'Find the price of sending one unit', 'Compare two couriers and free pickup in Limassol.'],
   ['r-ask', 'Niv', true, 'Ask 10 people if they would pay €80 for NOCTIS', 'Write down why they said yes or no, and post what you learn.'],
@@ -135,7 +134,7 @@ const ROLE_JOBS = [
 ];
 
 export function upgrade(state) {
-  return groups(roles(plan(state)));
+  return signups(groups(roles(plan(state))));
 }
 
 // Round 3: work belongs to a group. Growth and marketing work stays with the person, as do jobs already started.
@@ -148,6 +147,22 @@ function groups(state) {
   s.jobs.filter((j) => j.status === 'todo').forEach(move);
   s.checklist.forEach(move);
   s.plan = 3;
+  return s;
+}
+
+// Round 4: the "sign-ups are broken" job was a mistake. The website hides those addresses on purpose.
+const REWORD = {
+  'p-preorder': { title: 'Send one test preorder and check that it arrives' },
+  'r-waitlist': { notes: '' },
+  'r-email': { notes: 'Short and friendly.' },
+};
+
+function signups(state) {
+  if (state.plan >= 4) return state;
+  const s = structuredClone(state);
+  s.jobs = s.jobs.filter((j) => j.id !== 'p-orders');
+  for (const j of s.jobs) Object.assign(j, REWORD[j.id]);
+  s.plan = 4;
   return s;
 }
 

@@ -2,7 +2,7 @@
 export function icon(name, size = 32) {
   const img = document.createElement('img');
   img.className = 'ico';
-  img.src = `/assets/icons/${name}.png`;
+  img.src = `/employee/assets/icons/${name}.png`;
   img.alt = '';
   img.width = size;
   img.height = size;

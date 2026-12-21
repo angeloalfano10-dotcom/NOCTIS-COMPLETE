@@ -1,6 +1,8 @@
 import { apply, UserError } from './model.js';
 
 const MAX_BODY = 16 * 1024;
+// The company website shows the HQ at /employee and passes its requests through to here.
+const FRONTS = ['offhours.tech', 'www.offhours.tech'];
 
 async function readJson(req) {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return req.body;
@@ -21,7 +23,10 @@ async function readJson(req) {
 function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
-  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+  try {
+    const { host } = new URL(origin);
+    return host === req.headers.host || FRONTS.includes(host);
+  } catch { return false; }
 }
 
 export function createHandler(store) {
@@ -34,7 +39,7 @@ export function createHandler(store) {
       res.end(JSON.stringify(data));
     };
     try {
-      const { pathname } = new URL(req.url, 'http://x');
+      const pathname = new URL(req.url, 'http://x').pathname.replace(/^\/employee(?=\/)/, '');
       if (pathname === '/api/state' && req.method === 'GET') return send(200, await store.load());
       if (pathname === '/api/action' && req.method === 'POST') {
         // Requiring JSON plus a matching origin stops other websites submitting changes.

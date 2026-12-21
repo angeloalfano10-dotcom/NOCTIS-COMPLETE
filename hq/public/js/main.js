@@ -52,7 +52,7 @@ function desktop() {
   const clock = h('time');
   const tick = () => { const d = new Date(); clock.textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); clock.title = d.toDateString(); };
   tick();
-  const startBtn = h('button.start', { 'aria-label': 'start', 'aria-expanded': false, onclick: (e) => { e.stopPropagation(); toggleMenu(); } }, h('img', { src: '/assets/icons/start.png', alt: 'start', draggable: false }));
+  const startBtn = h('button.start', { 'aria-label': 'start', 'aria-expanded': false, onclick: (e) => { e.stopPropagation(); toggleMenu(); } }, h('img', { src: '/employee/assets/icons/start.png', alt: 'start', draggable: false }));
   const menu = startMenu();
   const toggleMenu = (open = menu.hidden) => { menu.hidden = !open; startBtn.setAttribute('aria-expanded', open); };
   menu.addEventListener('click', () => toggleMenu(false));
