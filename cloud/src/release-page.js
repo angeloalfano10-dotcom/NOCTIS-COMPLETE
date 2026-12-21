@@ -43,9 +43,10 @@ details.help pre{margin:10px 0 8px;padding:10px 12px;background:#0d1018;border:1
 <label class="remember"><input type="checkbox" id="remember" checked> Keep me signed in on this browser</label>
 <button class="primary">Sign in</button></form>
 <details class="help"><summary>Forgot your key?</summary>
-<p style="margin-top:8px">You can set a new key anytime from your computer inside the repo folder:</p>
-<pre id="resetcmd">cd cloud &amp;&amp; npx wrangler secret put RELEASE_TOKEN</pre>
-<div class="copyrow"><button type="button" id="copycmd">Copy command</button><small>Use the same value in GitHub Secrets → NOCTIS_RELEASE_TOKEN.</small></div>
+<p style="margin-top:8px">Double-click <code>cloud\reset-token.bat</code> on your PC (or run the command below). It sets a new key, copies it to your clipboard, and opens GitHub Secrets for you.</p>
+<pre id="resetcmd">cd cloud &amp;&amp; npm run reset-token</pre>
+<div class="copyrow"><button type="button" id="copycmd">Copy command</button><a href="https://github.com/angeloalfano10-dotcom/NOCTIS-COMPLETE/settings/secrets/actions" target="_blank" rel="noopener" style="color:#ffcca0;font-weight:600">Open GitHub Secrets</a></div>
+<small style="display:block;margin-top:8px">Paste the new key into <code>NOCTIS_RELEASE_TOKEN</code> on GitHub, then sign in above.</small>
 </details></section>
 <div id="dash" hidden>
 
