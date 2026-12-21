@@ -6,6 +6,7 @@
 // Everything runs in one Durable Object ("noctis"); a cron trigger wakes it every minute should it ever be evicted.
 import { Relay, json } from "./relay.js";
 import { fleet, ownerRelease, fleetProgress } from "./fleet.js";
+import { consolePage } from "./release-page.js";
 import { consoleRoute } from "./console.js";
 import { controlCommand, releaseFor } from "./control.js";
 import { isFirmwareOp, firmwareArgs, readFirmware, requireFirmwareReply, firmwareRequest } from "./firmware.js";
@@ -28,6 +29,17 @@ const utf8 = new TextEncoder();
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/releases" || url.pathname === "/console") {
+      return new Response(consolePage, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        },
+      });
+    }
     return stub(env).fetch(request);
   },
   async scheduled(_event, env, ctx) {
