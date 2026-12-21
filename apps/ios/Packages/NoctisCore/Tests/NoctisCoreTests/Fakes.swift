@@ -214,8 +214,18 @@ final class FakeNoctis: @unchecked Sendable {
                 out["state"] = state()
             case "events":
                 out["events"] = .array(calendar.linked ? events.map { ["title": .string($0.title), "start": .string($0.start), "allday": .bool($0.allDay)] } : [])
-            case "control" where args["key"].string == "brightness":
-                brightness = args["value"].int
+            case "control":
+                if args["key"].string == "brightness" {
+                    brightness = args["value"].int
+                } else if args["key"].string == "exception" {
+                    if args["value"].int == 0 {
+                        for i in alarms.indices { alarms[i].omit = nil }
+                    } else if let id = args["id"].string, let at = args["at"].double,
+                              let i = alarms.firstIndex(where: { $0.id == id }) {
+                        alarms[i].omit = DeviceAlarm.dateKey(for: Date(timeIntervalSince1970: at), calendar: .current)
+                    }
+                    revision += 1
+                }
                 out["state"] = state()
             case "alarms" where takesAlarms:
                 if ignoreAlarmWrite { out["state"] = state(); break }

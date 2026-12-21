@@ -29,6 +29,7 @@ export function controlCommand({ key, value, revision, id, at, text, hash }, zon
   if (!range || !Number.isInteger(value) || value < range[0] || value > range[1])
     throw new Error("Check the selected control.");
   if (key !== "exception") return { key, value };
+  if (value === 0) return { key, value: 0 };
   if (!Number.isInteger(revision) || revision < 0 || !Number.isInteger(at) || at <= Date.now() / 1000 ||
       at > Date.now() / 1000 + 15 * 86400 || typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,32}$/.test(id))
     throw new Error("Refresh the next alarm.");

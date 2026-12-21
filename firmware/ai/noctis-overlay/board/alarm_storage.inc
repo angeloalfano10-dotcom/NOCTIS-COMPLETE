@@ -22,4 +22,5 @@ static void reclaimLegacyAlarms() {
 
 namespace bedside {
 static std::atomic<uint32_t> alarmRevision{0};
+static std::atomic<uint32_t> stateRevision{0};
 }

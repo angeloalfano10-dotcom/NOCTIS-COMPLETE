@@ -69,3 +69,15 @@ assert.throws(()=>controlCommand({key:"note",text:"💤".repeat(19),at:Date.now(
 assert.throws(()=>controlCommand({key:"style",value:6},zone));
 assert.throws(()=>controlCommand({key:"update",hash:"old"},zone,{hash:"new"}));
 console.log("PASS private chat, hardware snapshot, status expiry and validation");
+
+// Alarm exception undo-skip, plus string date/omit in rows().
+assert.deepEqual(controlCommand({ key: "exception", value: 0 }, zone), { key: "exception", value: 0 });
+
+const parsedRows = bridge.rows([
+  { id: "d1", time: "07:15", days: [], window: 20, on: true, tone: 7, date: "20261225" },
+  { id: "r1", time: "06:45", days: [1, 2, 3, 4, 5], window: 30, on: true, omit: "20261222" },
+]);
+assert.equal(parsedRows[0].targetDate, 20261225);
+assert.equal(parsedRows[0].tone, 7);
+assert.equal(parsedRows[1].omit, 20261222);
+console.log("PASS alarm exception undo-skip and dated/omit alarms");

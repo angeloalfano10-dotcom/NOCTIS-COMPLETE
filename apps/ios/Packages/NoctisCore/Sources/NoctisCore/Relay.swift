@@ -27,22 +27,31 @@ public protocol RelayTransport: Sendable {
 }
 
 /// The ntfy API over HTTPS, served by the NOCTIS bridge on Cloudflare. One stream per wait (never polling every
-/// second); a dropped stream is reopened until the deadline; every message is posted as plain text.
+/// second); a shared URLSession keeps HTTP/2 and TLS warm across calls; a dropped stream is reopened until the
+/// deadline; every message is posted as plain text.
 public final class NtfyRelay: RelayTransport, @unchecked Sendable {
     public let baseURL: URL
     private let configuration: URLSessionConfiguration
     private let postSession: URLSession
+    private let multiplexer = StreamMultiplexer()
+    private let streamSession: URLSession
     private let retryDelay: @Sendable (Int) -> Duration
 
     /// `retryDelay` is how long to wait before opening a dropped stream again, given how many times in a row it dropped.
     public init(baseURL: URL = URL(string: "https://noctis-bridge.noctis-bridge.workers.dev/")!, configuration: URLSessionConfiguration = .ephemeral,
-                retryDelay: @escaping @Sendable (Int) -> Duration = { .seconds(min(1 + $0, 4)) }) {
+                retryDelay: @escaping @Sendable (Int) -> Duration = { .milliseconds(min(250 + $0 * 500, 3000)) }) {
         self.baseURL = baseURL
         self.retryDelay = retryDelay
         configuration.timeoutIntervalForRequest = 75       // ntfy sends a keepalive every 45 seconds
         configuration.timeoutIntervalForResource = 3600
         self.configuration = configuration
         self.postSession = URLSession(configuration: configuration)
+        self.streamSession = URLSession(configuration: configuration, delegate: multiplexer, delegateQueue: nil)
+    }
+
+    deinit {
+        streamSession.invalidateAndCancel()
+        postSession.invalidateAndCancel()
     }
 
     private func url(_ topic: String, _ suffix: String = "") -> URL {
@@ -61,21 +70,32 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
         request.setValue("yes", forHTTPHeaderField: "X-Cache")
         request.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(body.utf8)
-        let data: Data, response: URLResponse
-        do {
-            (data, response) = try await postSession.data(for: request)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let e as URLError where e.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            throw RelayError.unreachable
+        for attempt in 0...1 {
+            let data: Data, response: URLResponse
+            do {
+                (data, response) = try await postSession.data(for: request)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let e as URLError where e.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                if attempt == 0 {
+                    try await Task.sleep(for: .milliseconds(350))
+                    continue
+                }
+                throw RelayError.unreachable
+            }
+            guard let http = response as? HTTPURLResponse else { throw RelayError.badReply }
+            if http.statusCode == 429 { throw RelayError.rateLimited }
+            if http.statusCode >= 500 && attempt == 0 {
+                try await Task.sleep(for: .milliseconds(350))
+                continue
+            }
+            guard (200..<300).contains(http.statusCode) else { throw RelayError.status(http.statusCode) }
+            guard let time = JSON.parse(data)?["time"].int else { throw RelayError.badReply }
+            return time
         }
-        guard let http = response as? HTTPURLResponse else { throw RelayError.badReply }
-        if http.statusCode == 429 { throw RelayError.rateLimited }
-        guard (200..<300).contains(http.statusCode) else { throw RelayError.status(http.statusCode) }
-        guard let time = JSON.parse(data)?["time"].int else { throw RelayError.badReply }
-        return time
+        throw RelayError.unreachable
     }
 
     public func wait<T: Sendable>(topic: String, since: Int, timeout: TimeInterval, match: @escaping @Sendable (JSON) -> T?) async throws -> T? {
@@ -119,25 +139,51 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
         }
     }
 
-    /// The lines of one streaming response. Ends when the relay closes the stream; throws when it can't be opened.
+    /// The lines of one streaming response on the shared session (reusing HTTP/2 + TLS). Ends when the relay closes the stream; throws when it can't be opened.
     private func lines(for url: URL) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let reader = LineReader(continuation)
-            let session = URLSession(configuration: configuration, delegate: reader, delegateQueue: nil)
             var request = URLRequest(url: url)
             request.setValue("no", forHTTPHeaderField: "X-Firebase")
-            let task = session.dataTask(with: request)
+            let task = streamSession.dataTask(with: request)
+            let id = task.taskIdentifier
+            let mux = multiplexer
+            mux.register(reader, for: id)
             continuation.onTermination = { @Sendable _ in
+                mux.unregister(id)
                 task.cancel()
-                session.invalidateAndCancel()
             }
             task.resume()
         }
     }
 }
 
+/// Routes data and completion callbacks for concurrent streaming tasks on one shared URLSession.
+final class StreamMultiplexer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var readers: [Int: LineReader] = [:]
+
+    func register(_ reader: LineReader, for id: Int) {
+        lock.withLock { readers[id] = reader }
+    }
+
+    func unregister(_ id: Int) {
+        lock.withLock { _ = readers.removeValue(forKey: id) }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let reader = lock.withLock { readers[dataTask.taskIdentifier] }
+        reader?.receive(data, from: dataTask)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let reader = lock.withLock { readers.removeValue(forKey: task.taskIdentifier) }
+        reader?.complete(task: task, error: error)
+    }
+}
+
 /// Cuts a streaming HTTP body into lines. A line can arrive in pieces, and one piece can hold several lines.
-final class LineReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class LineReader: @unchecked Sendable {
     private let continuation: AsyncThrowingStream<String, Error>.Continuation
     private let lock = NSLock()
     private var pending = Data()
@@ -152,7 +198,7 @@ final class LineReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         return http.statusCode == 429 ? .rateLimited : .status(http.statusCode)
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    func receive(_ data: Data, from dataTask: URLSessionDataTask) {
         lock.lock()
         defer { lock.unlock() }
         if failed { return }
@@ -171,7 +217,7 @@ final class LineReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    func complete(task: URLSessionTask, error: Error?) {
         lock.lock()
         defer { lock.unlock() }
         if failed { return }

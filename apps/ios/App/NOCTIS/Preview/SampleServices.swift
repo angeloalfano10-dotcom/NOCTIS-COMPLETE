@@ -160,7 +160,7 @@ final class SampleBridges: BridgeProviding, @unchecked Sendable {
     func bridge(for link: Link) -> any BridgeAPI { shared }
 }
 
-final class SampleBridge: BridgeAPI, FirmwareControl, @unchecked Sendable {
+final class SampleBridge: BridgeAPI, FirmwareControl, DeviceControlling, @unchecked Sendable {
     private let mode: SampleBridges.Mode
     private let now: Date
     private let alarmsOverride: [DeviceAlarm]?
@@ -340,6 +340,21 @@ final class SampleBridge: BridgeAPI, FirmwareControl, @unchecked Sendable {
     func agenda(_ events: [DeviceEvent], on: Bool, timeZone: TimeZone) async throws -> RemoteState {
         try await gate()
         return current()
+    }
+
+    func control(_ args: JSON) async throws -> RemoteState {
+        try await gate()
+        return update { s in
+            if args["key"].stringValue == "exception" {
+                if args["value"].int == 0 {
+                    for i in (s.alarms ?? []).indices { s.alarms?[i].omit = nil }
+                } else if let id = args["id"].string, let at = args["at"].double,
+                          let i = s.alarms?.firstIndex(where: { $0.id == id }) {
+                    let date = Date(timeIntervalSince1970: at)
+                    s.alarms?[i].omit = DeviceAlarm.dateKey(for: date, calendar: .current)
+                }
+            }
+        }
     }
 }
 

@@ -762,7 +762,14 @@ export class Bridge3 {
       } else if (op === "hello") {
         const who = req.who || {};
         if (who && Object.keys(who).length) this.updateOwner(board.name, (o) => { o.who = { name: String(who.name || "").slice(0, 60), email: String(who.email || "").slice(0, 120) }; });
-        out.state = await this.appState(board);
+        if (args.fresh) this.snap.delete(board.name);
+        if (canSyncAlarms) {
+          const [appSt, boardSt] = await Promise.all([this.appState(board), this.boardSnapshot(channel, board)]);
+          out.state = { ...appSt, ...boardSt };
+          out._boardMerged = true;
+        } else {
+          out.state = await this.appState(board);
+        }
       } else if (op === "settings") {
         const nw = cleanSettings(args);
         const old = this.settingsOf(board.name);
@@ -831,7 +838,8 @@ export class Bridge3 {
         out.state.alarmOwner = owner;
         out.state.alarmSync = canSyncAlarms;
       }
-      if (canSyncAlarms && out.state && !isFirmwareOp(op) && !["alarms","control","inspect"].includes(op)) Object.assign(out.state, await this.boardSnapshot(channel, board));
+      if (canSyncAlarms && out.state && !out._boardMerged && !isFirmwareOp(op) && !["alarms","control","inspect"].includes(op)) Object.assign(out.state, await this.boardSnapshot(channel, board));
+      delete out._boardMerged;
       return { re: rid, ok: true, ...out };
     } catch (e) {
       this.log(`[${board.name}] app ${op} failed: ${e.message}`);
@@ -875,7 +883,7 @@ export class Bridge3 {
     return { forgotten: complete };
   }
 
-  // what NOCTIS last said about its alarms: a check-in gets it at once, a refresh runs in the background
+  // what NOCTIS last said about its alarms: await a fresh read when stale so pull-to-refresh never hands back a stale revision
   async boardSnapshot(channel, board) {
     const name = board.name;
     let seen = this.snap.get(name);
@@ -885,8 +893,10 @@ export class Bridge3 {
       catch (e) { this.log(`[${name}] snapshot refresh: ${e.message}`); }
       finally { this.refreshing.delete(name); }
     };
-    if (!seen) { await refresh(); seen = this.snap.get(name); }
-    else if (Date.now() - seen[0] > BOARD_FRESH_MS && !this.refreshing.has(name)) refresh();
+    if (!seen || (Date.now() - seen[0] > BOARD_FRESH_MS && !this.refreshing.has(name))) {
+      await refresh();
+      seen = this.snap.get(name);
+    }
     if (!seen) return { boardOffline: true };
     const out = { ...seen[1], confirmed: Math.floor(seen[0] / 1000) };
     if (Date.now() - seen[0] > BOARD_OFFLINE_MS) out.boardOffline = true;
@@ -906,21 +916,27 @@ export class Bridge3 {
         Array.isArray(days) && days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7) && new Set(days).size === days.length &&
         typeof on === "boolean" && Number.isInteger(window) && [0, 10, 20, 30, 45].includes(window);
       if (!ok) throw new Error("Check the alarm time, days and wake window.");
-      for (const [k, choices] of [["tone", [0, 1, 2, 3]], ["light", [0, 5, 10, 20]]]) {
+      for (const [k, choices] of [["tone", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], ["light", [0, 5, 10, 20]]]) {
         if (k in a && !(Number.isInteger(a[k]) && choices.includes(a[k]))) throw new Error("Check the sound and sunrise.");
       }
       ids.add(id);
       const r = { id, h: +time.slice(0, 2), m: +time.slice(3), d: days.reduce((s, d) => s | (1 << (d % 7)), 0), w: window, on: on ? 1 : 0 };
       for (const k of ["tone", "light"]) if (k in a) r[k] = a[k];
-      if ("targetDate" in a) {
-        const date = String(a.targetDate);
-        if (days.length || !/^20\d{6}$/.test(date) || !Number.isInteger(a.targetDate))
+      if ("targetDate" in a || ("date" in a && !days.length)) {
+        const rawDate = "targetDate" in a ? a.targetDate : a.date;
+        const date = String(rawDate);
+        const intDate = typeof rawDate === "number" ? rawDate : (/^20\d{6}$/.test(date) ? Number(date) : NaN);
+        if (days.length || !/^20\d{6}$/.test(date) || !Number.isInteger(intDate))
           throw new Error("Choose a one-time alarm date.");
         const iso = date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6);
         const t = Date.parse(iso+"T00:00:00Z");
         if (!Number.isFinite(t) || new Date(t).toISOString().slice(0,10) !== iso)
           throw new Error("Check the alarm date.");
-        r.targetDate = a.targetDate;
+        r.targetDate = intDate;
+      }
+      if ("omit" in a && a.omit != null && a.omit !== "") {
+        const omitStr = String(a.omit);
+        if (/^20\d{6}$/.test(omitStr)) r.omit = Number(omitStr);
       }
       result.push(r);
     }
@@ -1051,7 +1067,7 @@ export class Bridge3 {
     command.seq = seq;
     command.wall = T.wallSeconds(zone);
     const up = topic + "-in";
-    const ms = command.op === "wake" ? 9000 : command.op === "read" ? 7000 : 24000;   // a refresh that takes longer than 7 s won't succeed
+    const ms = command.op === "wake" ? 9000 : command.op === "read" ? 10000 : 24000;   // give slower Wi-Fi/hotspots enough headroom to answer
     let timer;
     const got = new Promise((resolve) => {
       const finish = (v) => { clearTimeout(timer); resolve(v); };
@@ -1092,6 +1108,22 @@ export class Bridge3 {
         this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
       }
       this.notifiedRevision = result.alarmRevision;
+      return;
+    }
+    if (Number.isSafeInteger(result.stateRevision)) {
+      const board = this.byName.get(this.bedside.board);
+      if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(board.timezone) - result.wall) > 45 ||
+          result.stateRevision <= 0 || result.stateRevision > 0xffffffff) return;
+      this.snap.delete(board.name);
+      if (this.notifiedStateRevision === result.stateRevision) return;
+      for (const [channel, link] of Object.entries(this.st.links || {})) {
+        if (link.board !== board.name || !link.key) continue;
+        const topic = `noctis-app-${channel}-dn`;
+        const body = JSON.stringify({ stateRevision: result.stateRevision, tracking: !!result.tracking });
+        const box = await C.seal(C.unb64(link.key), body, topic);
+        this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
+      }
+      this.notifiedStateRevision = result.stateRevision;
       return;
     }
     if (Number.isInteger(result.pulse) && result.pulse>=0 && result.pulse<=7) {

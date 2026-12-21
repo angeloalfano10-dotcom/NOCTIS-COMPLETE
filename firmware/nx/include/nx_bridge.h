@@ -17,10 +17,11 @@ bool nx_display_sheet(lv_obj_t *obj, bool up);
 bool nx_display_sheet_dir(lv_obj_t *obj, int dir);
 bool nx_display_page(int dir);
 
-/* NOCTIS merge: night display and theme, called under the LVGL lock. */
+/* NOCTIS merge: night display, theme, and phone-bridge sleep sync, called under the LVGL lock. */
 void noctis_set_night_mode(int mode, bool sleep_now);
 int noctis_get_night_mode(void);
 void noctis_set_theme(int warm);
+void noctis_remote_sleep(bool on);
 #ifdef __cplusplus
 }
 #endif

@@ -931,6 +931,21 @@ void noctis_set_theme(int warm) {
   nx_os_settings_changed(false);
   save(st);
 }
+void noctis_remote_sleep(bool on) {
+  if (s_onboarding || s_test) return;
+  if (on) {
+    s_from_more = false;
+    mirror_next(now_s());
+    nx_show();
+    nx_os_force("sleep");
+    nx_os_toast("Tracking sleep", 0);
+  } else {
+    s_from_more = false;
+    nx_show();
+    nx_os_force("end_night");
+    nx_os_toast("Good morning", 0);
+  }
+}
 
 /* NOCTIS merge: bedtime can begin and finish without a phone or network. */
 static void toggle_sleep(lv_event_t *e) {

@@ -67,16 +67,24 @@ class NtfyRelay(
         val req = Request.Builder().url(url(topic))
             .header("X-Firebase", "no").header("X-Cache", "yes")
             .post(body.toRequestBody("text/plain; charset=utf-8".toMediaType())).build()
-        try {
-            client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
-                if (r.code == 429) throw BridgeError.RateLimited
-                if (!r.isSuccessful) throw BridgeError.Offline
-                try { JSONObject(r.body.string()).getLong("time") } catch (e: Exception) { throw BridgeError.Offline }
+        var attempt = 0
+        while (true) {
+            try {
+                client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                    if (r.code == 429) throw BridgeError.RateLimited
+                    if (!r.isSuccessful) {
+                        if (r.code >= 500 && attempt++ < 1) throw IOException("relay ${r.code}")
+                        throw BridgeError.Offline
+                    }
+                    return@withContext try { JSONObject(r.body.string()).getLong("time") } catch (e: Exception) { throw BridgeError.Offline }
+                }
+            } catch (e: IOException) {
+                coroutineContext.ensureActive()
+                if (attempt++ >= 1) throw BridgeError.Offline
+                delay(350)
             }
-        } catch (e: IOException) {
-            coroutineContext.ensureActive()
-            throw BridgeError.Offline
         }
+        @Suppress("UNREACHABLE_CODE") 0L
     }
 
     override suspend fun <T : Any> wait(topic: String, since: Long, timeoutSec: Double, match: (JSONObject) -> T?): T? =

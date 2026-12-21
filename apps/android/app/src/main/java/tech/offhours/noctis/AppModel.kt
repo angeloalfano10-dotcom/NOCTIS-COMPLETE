@@ -390,7 +390,7 @@ class AppModel(
         if (mode == Mode.Full) {
             if (cur.reach != Reach.Online) upd { copy(reach = Reach.Checking) }
             try {
-                val state = bridge.hello(cur.person)
+                val state = bridge.helloFresh(cur.person)
                 if (!same()) return
                 adopt(state)
                 upd { copy(reach = Reach.Online, reachNote = null) }
@@ -547,7 +547,14 @@ class AppModel(
             say(Say.ALARMS_SET)
             return true
         } catch (e: BridgeError) {
-            if (e == BridgeError.Forgotten) forget() else say(e.text)
+            if (e == BridgeError.Forgotten) forget()
+            else {
+                say(e.text)
+                val msg = e.text.lowercase()
+                if ("refresh" in msg || "validate" in msg || "syncing" in msg || "confirm" in msg) {
+                    refresh(force = true)
+                }
+            }
             return false
         } finally {
             upd { copy(savingAlarms = false) }

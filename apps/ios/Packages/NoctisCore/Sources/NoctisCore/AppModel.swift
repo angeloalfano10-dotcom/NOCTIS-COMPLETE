@@ -532,28 +532,51 @@ public final class AppModel {
     /// The app came back to the front, or a sign-in sheet closed.
     public func appBecameActive() { refresh() }
 
-    // NOCTIS merge. Listen only in the foreground. A hint never replaces the
-    // alarm book directly, and a save in progress owns its confirmation.
+    private struct WatchHint: Sendable {
+        let alarmRev: Int?
+        let stateRev: Int?
+    }
+
+    // NOCTIS merge. Listen only in the foreground for both alarm edits and live device state changes (sleep start/end,
+    // volume, brightness, night screen). Hints trigger a fresh read and never overwrite a save in progress.
     public func watchAlarmChanges() async {
         guard let link, let bridge = bridges.bridge(for: link) as? SealedBridge else { return }
         let topic = Topics.down(channel: link.channel)
         let key = link.key
+        var lastStateRev = -1
         while !Task.isCancelled, self.link?.channel == link.channel {
             let revision = remote?.revision ?? -1
+            let stateFloor = lastStateRev
             do {
-                let changed: Int? = try await bridge.relay.wait(topic: topic, since: Int(now().timeIntervalSince1970) - 3, timeout: 240) { message in
+                let hint: WatchHint? = try await bridge.relay.wait(
+                    topic: topic, since: Int(now().timeIntervalSince1970) - 3, timeout: 240
+                ) { message in
                     guard let text = Seal.open(key: key, box: message["box"].stringValue, aad: topic),
-                          let version = JSON.parse(text)?["alarmRevision"].int, version > revision else { return nil }
-                    return version
+                          let parsed = JSON.parse(text) else { return nil }
+                    if let version = parsed["alarmRevision"].int, version > revision {
+                        return WatchHint(alarmRev: version, stateRev: nil)
+                    }
+                    if let srev = parsed["stateRevision"].int, srev > stateFloor {
+                        return WatchHint(alarmRev: nil, stateRev: srev)
+                    }
+                    return nil
                 }
                 guard !Task.isCancelled, self.link?.channel == link.channel else { return }
-                if let changed, (remote?.revision ?? -1) < changed {
-                    if !isSavingAlarms {
-                        let state = try await bridge.hello(who: nil)
+                if let hint {
+                    if let srev = hint.stateRev { lastStateRev = max(lastStateRev, srev) }
+                    let needsAlarmRefresh = hint.alarmRev.map { (remote?.revision ?? -1) < $0 } ?? false
+                    let needsStateRefresh = hint.stateRev != nil
+                    if (needsAlarmRefresh || needsStateRefresh) && !isSavingAlarms && !changingControl {
+                        let state = try await bridge.helloFresh(who: nil)
                         guard !Task.isCancelled, self.link?.channel == link.channel else { return }
-                        if !isSavingAlarms, (state.revision ?? -1) >= changed { adopt(state, acceptFirmware: false) }
+                        if !isSavingAlarms && !changingControl {
+                            adopt(state, acceptFirmware: false)
+                            if reach != .online { reach = .online; reachNote = nil }
+                        }
                     }
-                    if (remote?.revision ?? -1) < changed { try await Task.sleep(for: .seconds(1)) }
+                    if let targetRev = hint.alarmRev, (remote?.revision ?? -1) < targetRev {
+                        try await Task.sleep(for: .seconds(1))
+                    }
                 }
             } catch is CancellationError { return }
             catch { try? await Task.sleep(for: .seconds(3)) }
@@ -597,7 +620,12 @@ public final class AppModel {
             if reach != .online { reach = .checking }
             do {
                 let otaAtRequest = firmwareCommandRevision
-                let state = try await bridge.hello(who: person)
+                let state: RemoteState
+                if let sealed = bridge as? SealedBridge {
+                    state = try await sealed.helloFresh(who: person)
+                } else {
+                    state = try await bridge.hello(who: person)
+                }
                 guard same() else { return }
                 adopt(state, acceptFirmware: !isUpdating && otaAtRequest == firmwareCommandRevision)
                 reach = .online
@@ -635,8 +663,9 @@ public final class AppModel {
         finishToast()
 
         if mode == .full {
-            await loadEvents(bridge, channel: start.channel)
-            await sendAgenda(bridge, channel: start.channel)
+            async let eventsTask: Void = loadEvents(bridge, channel: start.channel)
+            async let agendaTask: Void = sendAgenda(bridge, channel: start.channel)
+            _ = await (eventsTask, agendaTask)
         }
     }
 
@@ -777,7 +806,7 @@ public final class AppModel {
 
     public func setClockControl(_ control: ClockControl, to value: Int) async {
         guard let link, reach == .online, remote?.boardOffline == false, !changingControl,
-              !isUpdating, !isSavingAlarms, let device = bridges.bridge(for: link) as? SealedBridge else { return }
+              !isUpdating, !isSavingAlarms, let device = bridges.bridge(for: link) as? any DeviceControlling else { return }
         switch control {
         case .volume: guard remote?.speakerVolume != nil, (0...100).contains(value) else { return }
         case .brightness: guard remote?.brightness != nil, (5...100).contains(value) else { return }
@@ -785,9 +814,8 @@ public final class AppModel {
         changingControl = true
         defer { changingControl = false }
         do {
-            let reply = try await device.call("control", args: ["key": .string(control.rawValue), "value": .number(Double(value))])
+            let state = try await device.control(["key": .string(control.rawValue), "value": .number(Double(value))])
             guard self.link?.channel == link.channel else { return }
-            let state = device.state(reply)
             guard !state.boardOffline else { throw BridgeError.noAnswer }
             adopt(state, acceptFirmware: false)
             let actual = control == .volume ? state.speakerVolume : state.brightness
@@ -796,6 +824,57 @@ public final class AppModel {
             guard self.link?.channel == link.channel else { return }
             say("NOCTIS didn’t confirm the change. Check the clock.")
         }
+    }
+
+    @discardableResult
+    private func sendControl(args: JSON, errorMessage: String = "NOCTIS didn’t confirm the change. Check the clock.") async -> RemoteState? {
+        guard let link, reach == .online, remote?.boardOffline == false, !changingControl,
+              !isUpdating, !isSavingAlarms, let device = bridges.bridge(for: link) as? any DeviceControlling else { return nil }
+        changingControl = true
+        defer { changingControl = false }
+        do {
+            let state = try await device.control(args)
+            guard self.link?.channel == link.channel else { return nil }
+            guard !state.boardOffline else { throw BridgeError.noAnswer }
+            adopt(state, acceptFirmware: false)
+            return state
+        } catch let e as BridgeError {
+            guard self.link?.channel == link.channel else { return nil }
+            if e == .forgotten { forget() } else { say(e.message) }
+            return nil
+        } catch {
+            guard self.link?.channel == link.channel else { return nil }
+            say(errorMessage)
+            return nil
+        }
+    }
+
+    /// Skips just the next occurrence of a repeating alarm without editing its schedule.
+    @discardableResult
+    public func skipNextAlarm(_ alarm: DeviceAlarm, at ringAt: Date) async -> Bool {
+        guard !alarm.days.isEmpty, let rev = remote?.revision else { return false }
+        let args: JSON = [
+            "key": "exception",
+            "value": -1,
+            "id": .string(alarm.id),
+            "revision": .number(Double(rev)),
+            "at": .number(floor(ringAt.timeIntervalSince1970)),
+        ]
+        if await sendControl(args: args, errorMessage: "Couldn’t skip the next alarm.") != nil {
+            say("Next alarm skipped on NOCTIS")
+            return true
+        }
+        return false
+    }
+
+    /// Restores the skipped occurrence on NOCTIS.
+    @discardableResult
+    public func undoSkipAlarm() async -> Bool {
+        if await sendControl(args: ["key": "exception", "value": 0], errorMessage: "Couldn’t restore the skipped alarm.") != nil {
+            say("Skipped alarm restored on NOCTIS")
+            return true
+        }
+        return false
     }
 
     public private(set) var alarmsConfirmedAt: Date?
@@ -839,6 +918,7 @@ public final class AppModel {
                     answer.days == requested.days && answer.on == requested.on && answer.window == requested.window &&
                     answer.date == requested.date && answer.omit == requested.omit &&
                     (requested.tone == nil || answer.tone == requested.tone) &&
+                    (!requested.explicitMelody || requested.melodyTone == nil || answer.melodyTone == requested.melodyTone) &&
                     (requested.sunrise == nil || answer.sunrise == requested.sunrise) &&
                     (requested.volume == nil || answer.volume == requested.volume)
                 }
@@ -998,7 +1078,13 @@ public final class AppModel {
         defer { firmwareStatusRunning = false }
         if reportError { updateNote = nil }
         do {
-            let state = try await bridges.bridge(for: l).hello(who: person)
+            let bridge = bridges.bridge(for: l)
+            let state: RemoteState
+            if let sealed = bridge as? SealedBridge {
+                state = try await sealed.helloFresh(who: person)
+            } else {
+                state = try await bridge.hello(who: person)
+            }
             guard link?.channel == l.channel, !Task.isCancelled, !isUpdating, otaAtRequest == firmwareCommandRevision else { return }
             guard !state.boardOffline else {
                 firmwareStatusStale = true

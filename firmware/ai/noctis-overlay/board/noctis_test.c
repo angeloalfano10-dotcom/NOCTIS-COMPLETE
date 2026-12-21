@@ -87,8 +87,8 @@ static void colours_draw(void)
     if (col_i < 6) {
         lv_obj_set_style_bg_color(col_scr, lv_color_hex(COLS[col_i]), 0);
     } else if (col_i == 6) {
-        lv_obj_set_style_bg_color(col_scr, lv_color_hex(0x27397E), 0);
-        lv_obj_set_style_bg_grad_color(col_scr, lv_color_hex(0xFFB27A), 0);
+        lv_obj_set_style_bg_color(col_scr, lv_color_hex(0x1C1C1E), 0);
+        lv_obj_set_style_bg_grad_color(col_scr, lv_color_hex(0x8E8E93), 0);
         lv_obj_set_style_bg_grad_dir(col_scr, LV_GRAD_DIR_VER, 0);
     } else {
         ui_sky_set(col_sky, 1000);
@@ -137,8 +137,10 @@ static void touch_pressing(lv_event_t *e)
     if (touch_dots && dx * dx + dy * dy < 36) return;
     touch_last = p;
     if (touch_dots >= 400) {
-        lv_obj_clean(touch_layer);
-        touch_dots = 0;
+        lv_obj_t *old = lv_obj_get_child(touch_layer, touch_dots % 400);
+        if (old) lv_obj_set_pos(old, p.x - 6, p.y - 6);
+        touch_dots++;
+        return;
     }
     lv_obj_t *d = lv_obj_create(touch_layer);
     ui_plain(d);

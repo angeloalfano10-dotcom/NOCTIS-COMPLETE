@@ -25,7 +25,7 @@ static std::string crypt(bool send, const std::string& topic, const std::string&
     if (status != PSA_SUCCESS) return {};
     return send ? encode(bytes,len+12) : plain.substr(0,len);
 }
-// Answers one authenticated command and posts the reply.
+// Answers one authenticated command and posts the reply (with retries so confirmations never vanish on a TCP blip).
 static void answer(const std::string& text, const std::string& down) {
     auto req = cJSON_Parse(text.c_str());
     if (!cJSON_IsNumber(cJSON_GetObjectItem(req,"seq"))) { cJSON_Delete(req); return; }
@@ -37,14 +37,25 @@ static void answer(const std::string& text, const std::string& down) {
     if (!json) return;
     auto box = crypt(true,down,json);
     cJSON_free(json);
-    if (!box.empty() && box.size()<4096) feed_post(std::string(NOCTIS_RELAY)+down,box.c_str());
+    if (!box.empty() && box.size()<4096) {
+        std::string url = std::string(NOCTIS_RELAY)+down;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (feed_post(url, box.c_str())) break;
+            vTaskDelay(pdMS_TO_TICKS(200 * (attempt + 1)));
+        }
+    }
 }
-// NOCTIS merge. Short bounded waits only during interaction. Release the socket
-// between polls and fall back to the idle interval if the network fails.
+// NOCTIS merge. Short bounded waits keep phone refreshes and alarm edits sub-second. Release the socket
+// between polls and fall back to the idle interval if internal RAM or the network is tight.
 static int64_t lastCommand;
 static bool pollOK;
+static bool fastPoll;
 static bool interacting() { return lastCommand && esp_timer_get_time()-lastCommand < 60000000LL; }
-static int pollGapMs() { return pollOK && interacting() ? 160 : 2000; }
+static int pollGapMs() {
+    if (!pollOK) return 1500;
+    if (interacting()) return 120;
+    return fastPoll ? 350 : 1200;
+}
 static void poll() {
     if (!route[0]) return;
     std::string up = std::string(route)+"-in", down = std::string(route)+"-out";
@@ -53,17 +64,34 @@ static void poll() {
     static std::string seen;
     std::string body;
     static uint32_t reported;
+    static uint32_t reportedState;
     const auto rev = alarmRevision.load();
     if (rev && rev != reported && time(nullptr) > 1735689600) {
         char msg[96];
         snprintf(msg,sizeof msg,"{\"alarmRevision\":%lu,\"wall\":%lld}",(unsigned long)rev,(long long)time(nullptr));
         auto box = crypt(true,down,msg);
-        if (!box.empty() && feed_post(std::string(NOCTIS_RELAY)+down,box.c_str())) reported = rev;
+        if (!box.empty()) {
+            std::string url = std::string(NOCTIS_RELAY)+down;
+            if (feed_post(url, box.c_str()) || feed_post(url, box.c_str())) reported = rev;
+        }
     }
-    const bool fast = interacting() && !seen.empty() &&
+    const auto srev = stateRevision.load();
+    if (srev && srev != reportedState && time(nullptr) > 1735689600) {
+        char msg[112];
+        snprintf(msg,sizeof msg,"{\"stateRevision\":%lu,\"tracking\":%s,\"wall\":%lld}",
+                 (unsigned long)srev, tracking.load() ? "true" : "false", (long long)time(nullptr));
+        auto box = crypt(true,down,msg);
+        if (!box.empty()) {
+            std::string url = std::string(NOCTIS_RELAY)+down;
+            if (feed_post(url, box.c_str()) || feed_post(url, box.c_str())) reportedState = srev;
+        }
+    }
+    const bool can_wait = !seen.empty() &&
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= 6144;
+    fastPoll = can_wait;
+    const char* wait_q = can_wait ? (interacting() ? "&wait=2" : "&wait=3") : "";
     pollOK = feed_get(std::string(NOCTIS_RELAY)+up+"/json?poll=1&since="+
-        (seen.empty() ? "latest" : seen)+(fast ? "&wait=1" : ""),body)==200;
+        (seen.empty() ? "latest" : seen)+wait_q,body)==200;
     if (!pollOK) return;
     if (body.size()>5000) { seen.clear(); return; }
     size_t pos = 0;
@@ -81,7 +109,7 @@ static void poll() {
         seen = id;
         if (text.empty()) continue;
         // a command its sender gave up on long ago is not run (it would only answer an error nobody is waiting for)
-        if (time(nullptr) > 1735689600 && sent > 0 && time(nullptr) - (time_t)sent > 45) continue;
+        if (time(nullptr) > 1735689600 && sent > 0 && time(nullptr) - (time_t)sent > 60) continue;
         lastCommand = esp_timer_get_time();
         answer(text,down);
         handled++;

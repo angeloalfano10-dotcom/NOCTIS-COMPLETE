@@ -147,6 +147,7 @@ public final class SleepSession {
                 lightWake = nil
                 book.keepInProgress(SleepNight(id: nightID, start: begin, end: begin, epochs: []))
                 state = .tracking
+                device.refresh(force: true)
             } catch {
                 syncError = "Start wasn’t confirmed. Check NOCTIS and try again to resume."
             }
@@ -260,6 +261,7 @@ public final class SleepSession {
                     finished = night
                     self.started = nil
                     state = .morning
+                    device.refresh(force: true)
                 } catch {
                     guard self.started == started, state == .tracking else { return }
                     syncError = "No report yet. Check the clock and connection, then retry."

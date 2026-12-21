@@ -22,10 +22,6 @@ struct DeviceTab: View {
                 panel
             } details: {
                 if model.linked {
-                    if let state = model.remote, state.speakerVolume != nil || state.brightness != nil {
-                        ClockLevels(state: state)
-                            .padding(18).stageGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    }
                     AlarmsSection()
                     NavigationLink(value: MainTab.assistant) {
                         Label("Voice and personality", systemImage: "waveform").frame(minHeight: 44)

@@ -10,6 +10,7 @@ struct AlarmsSection: View {
     @State private var draft: [DeviceAlarm]?
     @State private var saveTask: Task<Void, Never>?
     @State private var inlineFeedback: String?
+    @State private var failedList: [DeviceAlarm]?
 
     struct Editing: Identifiable {
         var alarm: DeviceAlarm
@@ -34,7 +35,14 @@ struct AlarmsSection: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let inlineFeedback {
-                        Notice(text: inlineFeedback, kind: .error)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Notice(text: inlineFeedback, kind: .error)
+                            if let retryList = failedList {
+                                SmallPill(title: "Try again") {
+                                    Task { await send(retryList) }
+                                }
+                            }
+                        }
                     }
                     if list.isEmpty {
                         Tile(padding: 0) {
@@ -101,7 +109,7 @@ struct AlarmsSection: View {
                 Haptics.selection()
                 saveTask?.cancel()
                 saveTask = Task {
-                    try? await Task.sleep(for: .milliseconds(600))
+                    try? await Task.sleep(for: .milliseconds(350))
                     guard !Task.isCancelled else { return }
                     guard model.alarms == confirmed else {
                         draft = nil
@@ -142,16 +150,19 @@ struct AlarmsSection: View {
     private func send(_ next: [DeviceAlarm]) async -> AlarmSaveOutcome {
         draft = next
         inlineFeedback = nil
+        failedList = nil
         let outcome = await model.saveAlarmsWithOutcome(next)
         if draft == next { draft = nil }
         switch outcome {
         case .saved:
-            break
+            failedList = nil
         case .conflict(_, _, let message):
             inlineFeedback = message
+            failedList = nil
             Haptics.warning()
         case .failed(let message, _):
             inlineFeedback = message
+            failedList = next
             Haptics.warning()
         }
         return outcome
@@ -196,12 +207,14 @@ private struct AlarmRow: View {
     let edit: () -> Void
 
     private var soundName: String {
-        guard let tone = alarm.tone, DeviceAlarm.tones.indices.contains(tone) else { return "Sound set on NOCTIS" }
-        return DeviceAlarm.tones[tone]
+        alarm.toneDisplayName ?? "Sound set on NOCTIS"
     }
 
     private var detailLine: String {
-        var parts = [alarm.daysText]
+        let dayLabel = (alarm.days.isEmpty && alarm.date != nil)
+            ? DeviceAlarm.friendlyDateKey(alarm.date!, now: now)
+            : alarm.daysText
+        var parts = [dayLabel]
         if alarm.window > 0 { parts.append("window \(alarm.window) min") }
         let glow = alarm.sunrise ?? 10
         parts.append(glow > 0 ? "screen glow \(glow) min" : "screen glow off")
@@ -219,7 +232,7 @@ private struct AlarmRow: View {
                     Label(soundName, systemImage: "speaker.wave.2")
                         .noctis(.small, .secondary)
                     if let omit = alarm.omit {
-                        Text("Skipped for \(Self.formatKey(omit))")
+                        Text("Skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))")
                             .noctis(.small, .accent)
                     }
                     Text(detailLine)
@@ -240,11 +253,6 @@ private struct AlarmRow: View {
         }
         .padding(.vertical, 10)
         .padding(.horizontal, Metric.rowPadding)
-    }
-
-    private static func formatKey(_ key: String) -> String {
-        guard key.count == 8 else { return key }
-        return "\(key.prefix(4))-\(key.dropFirst(4).prefix(2))-\(key.suffix(2))"
     }
 }
 
@@ -404,7 +412,12 @@ struct AlarmSheet: View {
 
             LabeledSection("Tone & device controls") {
                 VStack(alignment: .leading, spacing: 12) {
-                    AlarmTonePicker(tone: $alarm.tone, canKeepClockTone: canKeepClockTone)
+                    AlarmTonePicker(
+                        tone: $alarm.tone,
+                        melodyTone: $alarm.melodyTone,
+                        explicitMelody: $alarm.explicitMelody,
+                        canKeepClockTone: canKeepClockTone
+                    )
 
                     if capabilities.supportsVolume {
                         Tile {
@@ -426,11 +439,6 @@ struct AlarmSheet: View {
                                 .tint(Ink.accent)
                             }
                         }
-                    } else {
-                        Tile(padding: 0) {
-                            RowItem(glyph: .info, glyphTint: Ink.secondary, title: "Volume controlled on NOCTIS",
-                                    detail: "This firmware does not report remote volume control.")
-                        }
                     }
                 }
             }
@@ -446,7 +454,7 @@ struct AlarmSheet: View {
                         )) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Skip once").noctis(.label)
-                                Text(nextKey.map { "Skip \($0) without removing this alarm." } ?? "Enable the alarm to choose an occurrence to skip.")
+                                Text(nextKey.map { "Skip \(DeviceAlarm.friendlyDateKey($0, now: now)) without removing this alarm." } ?? "Enable the alarm to choose an occurrence to skip.")
                                     .noctis(.small, .secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -647,26 +655,51 @@ struct AlarmTimelineView: View {
     }
 }
 
-/// The seven days as round buttons, Monday first. None picked means once.
+/// The seven days as round buttons, Monday first, with one-tap presets above. None picked means once.
 private struct DayPicker: View {
     @Binding var days: [Int]
 
+    private let presets: [(label: String, days: [Int])] = [
+        ("Weekdays", [1, 2, 3, 4, 5]),
+        ("Weekends", [6, 7]),
+        ("Every day", [1, 2, 3, 4, 5, 6, 7]),
+    ]
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 8) {
-            ForEach(1...7, id: \.self) { d in
-                let on = days.contains(d)
-                Button {
-                    Haptics.selection()
-                    if on { days.removeAll { $0 == d } } else { days = (days + [d]).sorted() }
-                } label: {
-                    Text(String(DeviceAlarm.shortDay(d).prefix(1)))
-                        .noctis(.headline, on ? .onAccent : .primary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Circle().fill(on ? Ink.accent : Ink.fill))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ForEach(presets, id: \.label) { preset in
+                    let active = days == preset.days
+                    Button {
+                        Haptics.selection()
+                        days = preset.days
+                    } label: {
+                        Text(preset.label)
+                            .noctis(.footnote, active ? .onAccent : .primary)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 34)
+                            .background(Capsule().fill(active ? Ink.accent : Ink.fill))
+                    }
+                    .buttonStyle(PressStyle(scale: 0.95))
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
-                .buttonStyle(PressStyle(scale: 0.92))
-                .accessibilityLabel(Calendar.current.weekdaySymbols[d % 7])
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 8) {
+                ForEach(1...7, id: \.self) { d in
+                    let on = days.contains(d)
+                    Button {
+                        Haptics.selection()
+                        if on { days.removeAll { $0 == d } } else { days = (days + [d]).sorted() }
+                    } label: {
+                        Text(String(DeviceAlarm.shortDay(d).prefix(1)))
+                            .noctis(.headline, on ? .onAccent : .primary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Circle().fill(on ? Ink.accent : Ink.fill))
+                    }
+                    .buttonStyle(PressStyle(scale: 0.92))
+                    .accessibilityLabel(Calendar.current.weekdaySymbols[d % 7])
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                }
             }
         }
         .animation(Pace.state, value: days)

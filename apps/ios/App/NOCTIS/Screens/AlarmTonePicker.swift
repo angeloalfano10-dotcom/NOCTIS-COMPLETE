@@ -3,20 +3,35 @@ import Combine
 import NoctisCore
 import SwiftUI
 
-/// These are previews on this phone. They never send a command or change the clock's volume.
+/// Local previews play quietly on this iPhone; all 13 sounds already on NOCTIS are selectable without extra controls.
 @MainActor
 struct AlarmTonePicker: View {
     @Binding var tone: Int?
+    @Binding var melodyTone: Int?
+    @Binding var explicitMelody: Bool
     let canKeepClockTone: Bool
 
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var preview = AlarmTonePreview()
+    @State private var showMelodies = false
+
+    init(
+        tone: Binding<Int?>,
+        melodyTone: Binding<Int?> = .constant(nil),
+        explicitMelody: Binding<Bool> = .constant(false),
+        canKeepClockTone: Bool
+    ) {
+        _tone = tone
+        _melodyTone = melodyTone
+        _explicitMelody = explicitMelody
+        self.canKeepClockTone = canKeepClockTone
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Tile(padding: 0) {
                 VStack(spacing: 0) {
-                    if canKeepClockTone {
+                    if canKeepClockTone && melodyTone == nil {
                         choice(nil, name: "Keep NOCTIS sound", symbol: "deskclock")
                         Divider()
                     }
@@ -26,8 +41,39 @@ struct AlarmTonePicker: View {
                     }
                 }
             }
+            Tile(padding: 0) {
+                DisclosureGroup(isExpanded: $showMelodies) {
+                    VStack(spacing: 0) {
+                        ForEach(DeviceAlarm.tones.count..<DeviceAlarm.allTones.count, id: \.self) { i in
+                            Divider().padding(.leading, 50)
+                            melodyChoice(i, name: DeviceAlarm.allTones[i])
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "music.note.list")
+                            .frame(width: 24)
+                            .foregroundStyle(Brand.dawn)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Morning melodies").noctis(.label)
+                            if let m = melodyTone, DeviceAlarm.allTones.indices.contains(m) {
+                                Text("Selected: \(DeviceAlarm.allTones[m])").noctis(.footnote, .accent)
+                            } else {
+                                Text("Nine composed melodies on NOCTIS").noctis(.footnote, .secondary)
+                            }
+                        }
+                    }
+                    .frame(minHeight: 46)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .tint(Brand.dawn)
+            }
             Footnote(preview.failed ? "Preview unavailable. You can still save this alarm." :
                      "Play samples quietly on this iPhone. Tap a name to choose it.")
+        }
+        .onAppear {
+            if melodyTone != nil { showMelodies = true }
         }
         .onChange(of: tone) { _, _ in preview.stop() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
@@ -51,24 +97,26 @@ struct AlarmTonePicker: View {
     }
 
     private func choice(_ index: Int?, name: String, symbol: String) -> some View {
-        HStack(spacing: 6) {
+        let selected = tone == index && melodyTone == nil
+        return HStack(spacing: 4) {
             Button {
-                guard tone != index else { return }
                 Haptics.selection()
                 tone = index
+                melodyTone = nil
+                explicitMelody = false
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: symbol).frame(width: 24).foregroundStyle(Brand.dawn)
                     Text(name).multilineTextAlignment(.leading)
                     Spacer(minLength: 4)
-                    if tone == index { Image(systemName: "checkmark").foregroundStyle(Brand.dawn) }
+                    if selected { Image(systemName: "checkmark").foregroundStyle(Brand.dawn) }
                 }
                 .frame(minHeight: 50)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(name)
-            .accessibilityAddTraits(tone == index ? .isSelected : [])
+            .accessibilityAddTraits(selected ? .isSelected : [])
             if let index {
                 let playing = preview.playing == index
                 Button {
@@ -91,10 +139,32 @@ struct AlarmTonePicker: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(playing ? "Stop \(name) preview" : "Preview \(name) on iPhone")
-                .accessibilityIdentifier(tone == index ? "alarm.preview" : "alarm.preview.\(index)")
+                .accessibilityIdentifier(selected ? "alarm.preview" : "alarm.preview.\(index)")
             }
         }
         .padding(.leading, 14).padding(.trailing, 8)
+    }
+
+    private func melodyChoice(_ index: Int, name: String) -> some View {
+        let selected = melodyTone == index && tone == nil
+        return Button {
+            Haptics.selection()
+            tone = nil
+            melodyTone = index
+            explicitMelody = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "music.note").frame(width: 24).foregroundStyle(Brand.dawn)
+                Text(name).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                if selected { Image(systemName: "checkmark").foregroundStyle(Brand.dawn) }
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

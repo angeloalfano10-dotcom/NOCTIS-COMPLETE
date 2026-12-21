@@ -17,13 +17,30 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var omit: String?
     public var zone: String?
     public var tone: Int?
+    /// A composed melody (4...12) reported by NOCTIS or explicitly chosen for NOCTIS. Kept separate from `tone` (0...3)
+    /// so local phone preview assumptions stay intact while the full 13-sound library works seamlessly.
+    public var melodyTone: Int?
     public var sunrise: Int?
     public var volume: Int?
 
     public static let tones = ["Chimes", "Birds", "Rain", "Waves"]
+    public static let allTones = [
+        "Chimes", "Birds", "Rain", "Waves",
+        "First Light", "Porcelain Waltz", "East Window", "Orbit",
+        "Daybreak Run", "Terracotta", "Open Road", "River Lanterns", "Amber Courtyard",
+    ]
     public static let lights = [0, 5, 10, 20]
     public static let windows = [0, 10, 20, 30, 45]
     public static let limit = 8
+
+    /// Effective tone index (0...12) if known.
+    public var effectiveTone: Int? { tone ?? melodyTone }
+
+    /// Display name for the alarm's sound, or nil when unknown.
+    public var toneDisplayName: String? {
+        guard let idx = effectiveTone, Self.allTones.indices.contains(idx) else { return nil }
+        return Self.allTones[idx]
+    }
 
     public init(
         id: String = "a" + String(UInt32.random(in: 1...UInt32.max), radix: 36),
@@ -36,6 +53,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         omit: String? = nil,
         zone: String? = nil,
         tone: Int? = nil,
+        melodyTone: Int? = nil,
         sunrise: Int? = nil,
         volume: Int? = nil
     ) {
@@ -49,6 +67,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         self.omit = omit
         self.zone = zone
         self.tone = tone.flatMap { Self.tones.indices.contains($0) ? $0 : nil }
+        self.melodyTone = melodyTone.flatMap { ($0 >= Self.tones.count && $0 < Self.allTones.count) ? $0 : nil }
         self.sunrise = sunrise.flatMap { Self.lights.contains($0) ? $0 : nil }
         self.volume = volume.map { min(max($0, 0), 100) }
     }
@@ -57,7 +76,9 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         let parts = j["time"].stringValue.split(separator: ":")
         guard j["id"].string?.isEmpty == false, parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
               (0...23).contains(h), (0...59).contains(m) else { return nil }
-        let toneVal = j["tone"].int.flatMap { Self.tones.indices.contains($0) ? $0 : nil }
+        let rawTone = j["tone"].int
+        let toneVal = rawTone.flatMap { Self.tones.indices.contains($0) ? $0 : nil }
+        let melodyVal = rawTone.flatMap { ($0 >= Self.tones.count && $0 < Self.allTones.count) ? $0 : nil }
         let sunriseVal = j["light"].int.flatMap { Self.lights.contains($0) ? $0 : nil }
         let volumeVal = j["volume"].int.map { min(max($0, 0), 100) }
         self.init(
@@ -71,6 +92,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
             omit: j["omit"].string,
             zone: nil,
             tone: toneVal,
+            melodyTone: melodyVal,
             sunrise: sunriseVal,
             volume: volumeVal
         )
@@ -84,12 +106,40 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
             "window": .number(Double(window)),
             "on": .bool(on),
         ]
-        if days.isEmpty, let date, date.count == 8 { fields["date"] = .string(date) }
+        if days.isEmpty, let date, date.count == 8 {
+            fields["date"] = .string(date)
+            if let intDate = Int(date) { fields["targetDate"] = .number(Double(intDate)) }
+        }
         if let omit, omit.count == 8 { fields["omit"] = .string(omit) }
         if let tone { fields["tone"] = .number(Double(tone)) }
+        else if let melodyTone, explicitMelody { fields["tone"] = .number(Double(melodyTone)) }
         if let sunrise { fields["light"] = .number(Double(sunrise)) }
         if let volume { fields["volume"] = .number(Double(volume)) }
         return .object(fields)
+    }
+
+    /// True only when the user explicitly chose a composed melody (4...12) in the app editor.
+    /// Keeps `json["tone"]` omitted for clock-only sounds during pure time edits, and stays excluded from Codable.
+    public var explicitMelody: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, hour, minute, days, window, on, date, omit, zone, tone, melodyTone, sunrise, volume
+    }
+
+    public static func == (lhs: DeviceAlarm, rhs: DeviceAlarm) -> Bool {
+        lhs.id == rhs.id && lhs.hour == rhs.hour && lhs.minute == rhs.minute &&
+        lhs.days == rhs.days && lhs.window == rhs.window && lhs.on == rhs.on &&
+        lhs.date == rhs.date && lhs.omit == rhs.omit && lhs.zone == rhs.zone &&
+        lhs.tone == rhs.tone && lhs.melodyTone == rhs.melodyTone &&
+        lhs.sunrise == rhs.sunrise && lhs.volume == rhs.volume
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id); hasher.combine(hour); hasher.combine(minute)
+        hasher.combine(days); hasher.combine(window); hasher.combine(on)
+        hasher.combine(date); hasher.combine(omit); hasher.combine(zone)
+        hasher.combine(tone); hasher.combine(melodyTone)
+        hasher.combine(sunrise); hasher.combine(volume)
     }
 
     public static func list(_ j: JSON) -> [DeviceAlarm] {
@@ -175,6 +225,13 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
     }
 
     static func mondayFirst(_ weekday: Int) -> Int { weekday == 1 ? 7 : weekday - 1 }
+
+    /// Formats a `YYYYMMDD` alarm date key as plain words ("Today", "Tomorrow", or "Mon 14 Dec").
+    public static func friendlyDateKey(_ key: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard key.count == 8 else { return key }
+        let iso = "\(key.prefix(4))-\(key.dropFirst(4).prefix(2))-\(key.suffix(2))"
+        return Words.dayLabel(iso, now: now, calendar: calendar)
+    }
 
     public var daysText: String {
         switch days {

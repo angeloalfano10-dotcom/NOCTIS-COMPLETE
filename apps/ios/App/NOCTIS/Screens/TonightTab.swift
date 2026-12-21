@@ -31,14 +31,34 @@ struct TonightTab: View {
                       greeting: greeting, deadline: next?.at, caption: caption, knock: knockForTesting) {
                 VStack(alignment: .leading, spacing: 10) {
                     if let next {
-                        HStack {
+                        HStack(spacing: 8) {
                             Label("Alarm on NOCTIS", systemImage: "alarm.fill")
                                 .font(.subheadline.weight(.medium))
                             Spacer()
+                            skipButton(next.alarm, at: next.at, state: state)
                             edit(next.alarm, state)
                         }
                         if let window = state.wakeWindowText { Text(window).font(.subheadline) }
                         if hour >= 12 { bedLine(before: next.at, now: now) }
+                    }
+                    if let skipped = model.alarms?.first(where: { $0.omit != nil }),
+                       let omit = skipped.omit,
+                       model.reach == .online && model.remote?.boardOffline != true {
+                        HStack(spacing: 8) {
+                            Label("\(AlarmSheet.time(skipped)) skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))", systemImage: "forward.end")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Brand.dawn)
+                            Spacer()
+                            Button("Undo") {
+                                Haptics.selection()
+                                Task {
+                                    if await model.undoSkipAlarm() { Haptics.success() }
+                                }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .disabled(model.changingControl || model.isSavingAlarms)
+                        }
                     }
                     if model.linked {
                         Label(status(state), systemImage: statusIcon(state))
@@ -78,6 +98,24 @@ struct TonightTab: View {
         if knock.tap(what) {
             Haptics.success()
             showLab = true
+        }
+    }
+
+    @ViewBuilder private func skipButton(_ alarm: DeviceAlarm, at ringAt: Date, state: TonightPresentation) -> some View {
+        if state.canEditAlarm && !alarm.days.isEmpty && model.alarms != nil &&
+           model.reach == .online && model.remote?.boardOffline != true && model.remote?.revision != nil {
+            Button {
+                Haptics.selection()
+                Task {
+                    if await model.skipNextAlarm(alarm, at: ringAt) { Haptics.success() } else { Haptics.warning() }
+                }
+            } label: {
+                Text("Skip").font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44)
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .tint(.white.opacity(0.75))
+            .disabled(model.changingControl || model.isSavingAlarms)
+            .accessibilityLabel("Skip next alarm once")
         }
     }
 

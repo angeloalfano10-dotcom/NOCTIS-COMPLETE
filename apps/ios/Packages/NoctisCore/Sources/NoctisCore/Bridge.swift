@@ -29,6 +29,11 @@ public protocol BridgeAPI: Sendable {
     func forget() async throws
 }
 
+/// Optional bedside control capability for alarm exceptions (`skip` / `undo skip`), implemented by `SealedBridge` and sample previews.
+public protocol DeviceControlling: Sendable {
+    func control(_ args: JSON) async throws -> RemoteState
+}
+
 /// Links this phone and opens the bridge for a link.
 public protocol BridgeProviding: Sendable {
     func pair(code: String) async throws -> Link
@@ -105,6 +110,10 @@ public struct SealedBridge: BridgeAPI {
         state(try await call("hello", who: who?.who))
     }
 
+    public func helloFresh(who: Person?) async throws -> RemoteState {
+        state(try await call("hello", args: ["fresh": true], who: who?.who))
+    }
+
     public func settings(_ settings: AiSettings) async throws -> RemoteState {
         state(try await call("settings", args: settings.json))
     }
@@ -165,5 +174,11 @@ public struct SealedBridge: BridgeAPI {
     public func forget() async throws {
         let r = try await call("forget", timeout: 15)
         guard r["forgotten"].boolValue else { throw BridgeError.refused("NOCTIS didn’t confirm.") }
+    }
+}
+
+extension SealedBridge: DeviceControlling {
+    public func control(_ args: JSON) async throws -> RemoteState {
+        state(try await call("control", args: args))
     }
 }

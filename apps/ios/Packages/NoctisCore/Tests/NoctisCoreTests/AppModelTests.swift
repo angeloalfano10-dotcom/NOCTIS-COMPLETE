@@ -47,6 +47,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(h.model.remote?.brightness, 65)
     }
 
+    func testSkipAndUndoNextAlarm() async throws {
+        let h = try await Harness(linked: true)
+        let alarm = DeviceAlarm(id: "a1", hour: 7, minute: 0, days: [1, 2, 3, 4, 5], window: 20, on: true)
+        h.noctis.alarms = [alarm]
+        await h.start()
+
+        let ringAt = try XCTUnwrap(alarm.next(after: Date()))
+        XCTAssertTrue(await h.model.skipNextAlarm(alarm, at: ringAt))
+        XCTAssertNotNil(h.model.alarms?.first?.omit)
+        XCTAssertTrue(await h.model.undoSkipAlarm())
+        XCTAssertNil(h.model.alarms?.first?.omit)
+    }
+
     // MARK: gate and start
 
     func testNewPhoneShowsWelcomeThenSetupThenMain() async throws {

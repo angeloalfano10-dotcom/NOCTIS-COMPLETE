@@ -16,6 +16,7 @@ sealed interface ConnectResult {
 /** Everything the app asks NOCTIS to do. Behind an interface so the screens run on sample data and the tests on a fake. */
 interface BridgeApi {
     suspend fun hello(who: Person?): RemoteState
+    suspend fun helloFresh(who: Person?): RemoteState = hello(who)
     suspend fun settings(settings: AiSettings): RemoteState
     suspend fun contacts(list: List<Contact>): RemoteState
     suspend fun connect(toolkit: Toolkit): ConnectResult
@@ -98,6 +99,7 @@ class SealedBridge(val link: Link, private val relay: RelayTransport) : BridgeAp
     private fun state(reply: JSONObject) = RemoteState.from(reply.obj("state") ?: reply)
 
     override suspend fun hello(who: Person?) = state(call("hello", who = who?.who()))
+    override suspend fun helloFresh(who: Person?) = state(call("hello", args = jsonOf("fresh" to true), who = who?.who()))
     override suspend fun settings(settings: AiSettings) = state(call("settings", settings.json()))
     override suspend fun contacts(list: List<Contact>) = state(call("contacts", jsonOf("list" to Contact.cleaned(list).toJson { it.json() })))
 
