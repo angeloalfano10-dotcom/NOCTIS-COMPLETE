@@ -25,14 +25,28 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:7px 18px}dd{margin:0
 .actions{justify-content:flex-start}.table{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:17px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
 td:first-child{width:36px}td small{display:block;color:var(--muted)}progress{accent-color:var(--sun);width:105px}dialog{border:1px solid var(--line);border-radius:24px;color:inherit;background:#191e2c;padding:28px;width:min(460px,92vw)}dialog::backdrop{background:#050811c9}
 dialog p{margin:12px 0 20px}#notice{color:#ffcf9f;min-height:24px;overflow-wrap:anywhere;position:sticky;bottom:0;background:#10131cf0;padding:8px 0}#build{display:block;margin-top:16px}#notes{white-space:pre-wrap;overflow-wrap:anywhere}
-[hidden]{display:none!important}@media(max-width:720px){.sky i{display:none}.sky .row{margin-top:20px}button{font-size:14px}.actions{gap:7px}td,th{padding:14px 6px}.alarm{grid-template-columns:1fr}}
+.devlist{display:grid;gap:12px;margin:16px 0}.devcard{border:1px solid var(--line);border-radius:18px;padding:18px 20px;background:#151a27;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.devinfo{display:grid;gap:4px;min-width:180px}.devinfo strong{font-size:17px;letter-spacing:-.01em}.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:#232a3c;color:#d6dced;width:fit-content}
+.pill.ok{background:#183324;color:var(--ok)}.pill.warn{background:#3a2120;color:var(--bad)}.pill.busy{background:#3a2c18;color:var(--sun)}
+.remember{display:flex;align-items:center;gap:10px;margin:0 0 18px;cursor:pointer;color:#d8dced;font-size:14px}
+details.help{margin-top:18px;border-top:1px solid rgba(255,255,255,.14);padding-top:14px;font-size:14px}details.help summary{cursor:pointer;color:#ffcca0;font-weight:600;list-style:none}
+details.help pre{margin:10px 0 8px;padding:10px 12px;background:#0d1018;border:1px solid var(--line);border-radius:10px;color:#f5f6fb;font-size:13px}
+.copyrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tech{margin-top:12px;font-size:13px;color:var(--muted)}
+[hidden]{display:none!important}@media(max-width:720px){.sky i{display:none}.sky .row{margin-top:20px}button{font-size:14px}.actions{gap:7px}td,th{padding:14px 6px}.alarm{grid-template-columns:1fr}.devcard{flex-direction:column;align-items:flex-start}}
 </style>
 <header><strong><i></i>NOCTIS</strong>
 <nav id="tabs" aria-label="Sections" hidden><button data-tab="home">Home</button><button data-tab="alarms">Alarms</button><button data-tab="controls">Controls</button><button data-tab="updates">Updates</button></nav>
-<button id="logout" hidden>Lock</button></header>
+<button id="logout" hidden>Sign out</button></header>
 <main>
-<section id="login" class="sky"><h1>Control center</h1><p>Your NOCTIS, its phones and its updates, in one place.</p>
-<form id="auth"><label>Release token<input id="token" type="password" autocomplete="off" required></label><button class="primary">Unlock</button></form></section>
+<section id="login" class="sky"><h1>NOCTIS updates</h1><p>Sign in once to check your clock and push wireless updates. Your key stays saved on this browser.</p>
+<form id="auth"><label>Admin key<input id="token" type="password" autocomplete="current-password" placeholder="Paste your release key" required></label>
+<label class="remember"><input type="checkbox" id="remember" checked> Keep me signed in on this browser</label>
+<button class="primary">Sign in</button></form>
+<details class="help"><summary>Forgot your key?</summary>
+<p style="margin-top:8px">You can set a new key anytime from your computer inside the repo folder:</p>
+<pre id="resetcmd">cd cloud &amp;&amp; npx wrangler secret put RELEASE_TOKEN</pre>
+<div class="copyrow"><button type="button" id="copycmd">Copy command</button><small>Use the same value in GitHub Secrets → NOCTIS_RELEASE_TOKEN.</small></div>
+</details></section>
 <div id="dash" hidden>
 
 <div id="p-home">
@@ -67,13 +81,14 @@ dialog p{margin:12px 0 20px}#notice{color:#ffcf9f;min-height:24px;overflow-wrap:
 </div></div>
 
 <div id="p-updates" hidden>
-<section class="sky"><i></i><small id="status">NOCTIS OS</small><h1 id="version"></h1><p id="notes"></p><small id="build"></small>
-<div class="row"><button id="upload" class="primary">Upload OS</button><div class="actions"><span id="totals"></span><button id="pause">Pause rollout</button></div></div></section>
-<div class="row"><h2>Bedside devices</h2><button id="reload">Refresh</button></div>
-<section class="table"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select eligible devices"></th><th>Device</th><th>Last contact</th><th>Installed build</th><th>Rollout</th></tr></thead><tbody id="devices"></tbody></table>
-<p id="empty">The first device will appear here after enrollment.</p></section>
-<div class="actions"><button id="queue" class="primary">Queue selected</button><button id="cancel">Cancel queued</button><button id="everyone">Queue all eligible</button></div>
-<section><p>Devices wait during sleep, during snooze, within an hour of an alarm and while a night still needs to sync. A pause prevents new downloads. Installs already in progress finish normally.</p></section>
+<section class="sky"><i></i><small id="status">WIRELESS UPDATES</small><h1 id="version"></h1><p id="notes"></p>
+<details class="tech"><summary style="cursor:pointer">Build details</summary><small id="build"></small></details>
+<div class="row"><button id="upload" class="primary">Upload new update</button><div class="actions"><span id="totals"></span><button id="pause">Pause updates</button></div></div></section>
+<div class="row"><h2>Your clocks</h2><button id="reload">Refresh</button></div>
+<div id="devices" class="devlist"></div>
+<p id="empty" style="margin:16px 0">Your NOCTIS will appear here as soon as it checks in over Wi-Fi.</p>
+<div class="actions" style="margin-top:12px"><button id="everyone" class="primary">Update all clocks</button></div>
+<section><p>NOCTIS updates safely in the background. It waits if you’re asleep, snoozing, or within an hour of an alarm.</p></section>
 </div>
 
 </div>
@@ -200,32 +215,45 @@ $("sleepend").onclick=async()=>{if(busy)return;if(!sleepAt)return note("Start sl
 $("syncnow").onclick=async()=>{if(busy)return;busy=true;$("syncnow").disabled=true;note("Asking NOCTIS…");
  try{const r=await con("refresh",{});ov.device=r.device;renderAll();note("NOCTIS answered.")}catch(e){note(e.message)}finally{busy=false;$("syncnow").disabled=false}};
 
-/* ---------- updates (the release queue) ---------- */
+/* ---------- updates (simple, one-click friendly) ---------- */
+const STORAGE_KEY="noctis_release_key";
+function friendlyState(d){
+ if(d.state==="installed")return["Up to date","ok"];
+ if(d.state==="downloading")return["Downloading "+(d.percent||0)+"%","busy"];
+ if(d.state==="verifying")return["Finishing up…","busy"];
+ if(d.state==="queued")return[d.ready?"Starting soon":"Waiting for a quiet moment","busy"];
+ if(d.state==="failed")return["Needs retry","warn"];
+ if(d.state==="available")return["Update ready",""];
+ return["Not seen yet",""];
+}
 function renderUpdates(){
  const {devices,latest,paused}=state;
- $("version").textContent=latest?"OS "+latest.version:"Ready for your first build";
- $("status").textContent=paused?"ROLLOUT PAUSED":"NOCTIS OS   /   4B";
- $("notes").textContent=latest?.notes||"Stage a build, check its identity and choose who receives it.";
- $("build").textContent=latest?"Build "+latest.build.slice(0,12)+"   ·   "+(latest.size/1048576).toFixed(2)+" MB   ·   SHA-256 "+latest.hash.slice(0,12):"";
- $("totals").textContent=devices.filter(d=>d.state==="installed").length+" of "+devices.length+" installed";
- $("pause").disabled=!latest;$("pause").textContent=paused?"Resume rollout":"Pause rollout";
- $("devices").replaceChildren();$("empty").hidden=devices.length>0;
- for(const d of devices){
-   const tr=$("devices").insertRow(), box=document.createElement("input");box.type="checkbox";box.setAttribute("aria-label",d.name);
-   box.disabled=!latest||!d.build||d.build===latest.build||["downloading","verifying"].includes(d.state);
-   if(box.disabled)chosen.delete(d.name);box.checked=chosen.has(d.name);box.onchange=()=>{box.checked?chosen.add(d.name):chosen.delete(d.name);buttons()};
-   tr.insertCell().append(box);const name=tr.insertCell();name.textContent=d.name;const model=document.createElement("small");model.textContent=d.model;name.append(model);
-   tr.insertCell().textContent=d.seen?new Date(d.seen).toLocaleString():"Waiting for bootstrap";
-   tr.insertCell().textContent=d.build?.slice(0,12)||"—";
-   const status=tr.insertCell();status.textContent=d.state==="queued"&&!d.ready?"Queued · waiting for idle":d.state;
-   if(d.state==="downloading"){const p=document.createElement("progress");p.max=100;if(d.percent)p.value=d.percent;status.append(document.createElement("br"),p)}
- }
- buttons();
-}
-function buttons(){
- const available=state.devices.filter(d=>d.build&&d.build!==state.latest?.build&&!["downloading","verifying"].includes(d.state));
- $("everyone").disabled=!state.latest||!available.length;$("all").checked=available.length>0&&available.every(d=>chosen.has(d.name));
- $("queue").disabled=$("cancel").disabled=!chosen.size;$("queue").textContent="Queue selected ("+chosen.size+")";
+ $("version").textContent=latest?"OS "+latest.version:"No update uploaded yet";
+ $("status").textContent=paused?"UPDATES PAUSED":"WIRELESS UPDATES";
+ $("notes").textContent=latest?.notes||"Upload a firmware file here, or push a fw-v tag on GitHub to publish one automatically.";
+ $("build").textContent=latest?"Build "+latest.build.slice(0,12)+" · "+(latest.size/1048576).toFixed(2)+" MB · SHA-256 "+latest.hash.slice(0,12):"No build staged yet.";
+ const done=devices.filter(d=>d.state==="installed").length;
+ $("totals").textContent=devices.length?done+" of "+devices.length+" up to date":"";
+ $("pause").disabled=!latest;$("pause").textContent=paused?"Resume updates":"Pause updates";
+ const available=devices.filter(d=>d.build&&d.build!==latest?.build&&!["downloading","verifying","queued"].includes(d.state));
+ $("everyone").disabled=!latest||!available.length;
+ $("empty").hidden=devices.length>0;
+ const box=$("devices");
+ box.replaceChildren(...devices.map(d=>{
+  const [label,cls]=friendlyState(d);
+  const canUpdate=latest&&d.build&&d.build!==latest.build&&!["downloading","verifying","queued"].includes(d.state);
+  const canCancel=latest&&d.state==="queued";
+  const info=el("div",{class:"devinfo"},
+   el("strong",{},d.name),
+   el("span",{class:"pill "+cls},label),
+   el("small",{},"Last seen "+ago(d.seen)),
+   d.state==="downloading"?el("progress",{max:100,value:d.percent||0}):null
+  );
+  const actBtn=canCancel?el("button",{onclick:()=>actOne("cancel",d.name)},"Cancel")
+   :canUpdate?el("button",{class:"primary",onclick:()=>actOne("queue",d.name)},d.state==="failed"?"Retry update":"Update now")
+   :null;
+  return el("div",{class:"devcard"},info,actBtn);
+ }));
 }
 function renderAll(){renderHome();renderControls();copyAlarms();renderUpdates()}
 async function refresh(){
@@ -233,24 +261,42 @@ async function refresh(){
  const [o,r]=await Promise.allSettled([con("overview"),rel("")]);
  if(!token)return;
  const bad=[o,r].find(x=>x.status==="rejected"&&/Sign in|Too many/.test(x.reason.message));
- if(bad){note(bad.reason.message);token="";return}
+ if(bad){
+  note(bad.reason.message==="Sign in with the release token."?"That key didn’t work. Check it or reset it below.":bad.reason.message);
+  token="";try{localStorage.removeItem(STORAGE_KEY)}catch{}
+  $("login").hidden=false;$("dash").hidden=$("tabs").hidden=$("logout").hidden=true;
+  clearInterval(timer);return;
+ }
  if(r.status==="fulfilled")state=r.value;
  if(o.status==="fulfilled"){ov=o.value;ovError=""}else{ov=null;ovError=o.reason.message}
  $("login").hidden=true;$("dash").hidden=$("tabs").hidden=$("logout").hidden=false;renderAll();
 }
-$("auth").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();$("token").value="";note("");await refresh();clearInterval(timer);if($("login").hidden)timer=setInterval(refresh,15000);else note("Wrong token, or the page needs HTTPS.")};
-$("logout").onclick=()=>location.reload();$("reload").onclick=refresh;
+$("auth").onsubmit=async e=>{
+ e.preventDefault();token=$("token").value.trim();$("token").value="";note("");
+ if($("remember").checked){try{localStorage.setItem(STORAGE_KEY,token)}catch{}}else{try{localStorage.removeItem(STORAGE_KEY)}catch{}}
+ await refresh();clearInterval(timer);
+ if($("login").hidden){timer=setInterval(refresh,15000);note("Signed in.");}
+};
+$("copycmd").onclick=async()=>{try{await navigator.clipboard.writeText($("resetcmd").textContent);note("Command copied.")}catch{note("Select and copy the command above.")}};
+$("logout").onclick=()=>{try{localStorage.removeItem(STORAGE_KEY)}catch{}token="";clearInterval(timer);location.reload()};
+$("reload").onclick=refresh;
 for(const b of $("tabs").querySelectorAll("button"))b.onclick=()=>showTab(b.dataset.tab);
 $("upload").onclick=()=>{$("error").textContent="";$("modal").showModal()};$("back").onclick=()=>$("modal").close();
 $("fileform").onsubmit=async e=>{e.preventDefault();const file=$("file").files[0];busy=true;$("stage").disabled=true;
-try{if(file.size>0x3f0000)throw Error("Too large for the update slot.");$("error").textContent="Uploading and checking the digest…";await rel("/upload",file,{"x-release-notes":encodeURIComponent($("changes").value)});$("modal").close();chosen.clear();note("Build verified. No devices queued.")}
+try{if(file.size>0x3f0000)throw Error("Too large for NOCTIS.");$("error").textContent="Uploading and verifying…";await rel("/upload",file,{"x-release-notes":encodeURIComponent($("changes").value)});$("modal").close();chosen.clear();note("Update uploaded. Tap Update now to send it to your clock.")}
 catch(err){$("error").textContent=err.message}finally{busy=false;$("stage").disabled=false;await refresh()}};
-$("all").onchange=()=>{for(const box of $("devices").querySelectorAll("input:enabled")){box.checked=$("all").checked;box.onchange()}};
-async function act(action,all=false){
- const names=all?state.devices.filter(d=>d.build&&d.build!==state.latest.build&&!["downloading","verifying"].includes(d.state)).map(d=>d.name):Array.from(chosen);
- if(busy||!confirm(action.toUpperCase()+" · OS "+state.latest.version+" · "+state.latest.build.slice(0,12)+"\n"+(action==="queue"||action==="cancel"?names.join(", "):"Entire rollout")))return;
- busy=true;try{const r=await rel("/queue",JSON.stringify({action,names,hash:state.latest.hash}));chosen.clear();note(r.changed===undefined?"Rollout updated.":r.changed+" devices updated in queue.")}catch(e){note(e.message)}finally{busy=false;await refresh()}
+async function actOne(action,name){
+ if(busy)return;busy=true;note(action==="cancel"?"Cancelling…":"Sending update to "+name+"…");
+ try{await rel("/queue",JSON.stringify({action,names:[name],hash:state.latest.hash}));note(action==="cancel"?"Update cancelled.":name+" will update when idle.")}
+ catch(e){note(e.message)}finally{busy=false;await refresh()}
 }
-$("pause").onclick=()=>act(state.paused?"resume":"pause");$("queue").onclick=()=>act("queue");$("everyone").onclick=()=>act("queue",true);$("cancel").onclick=()=>act("cancel");
-showTab(["home","alarms","controls","updates"].includes(location.hash.slice(1))?location.hash.slice(1):"home");
+async function act(action,all=false){
+ const names=all?state.devices.filter(d=>d.build&&d.build!==state.latest.build&&!["downloading","verifying","queued"].includes(d.state)).map(d=>d.name):Array.from(chosen);
+ if(busy)return;busy=true;
+ try{const r=await rel("/queue",JSON.stringify({action,names,hash:state.latest.hash}));chosen.clear();note(r.changed===undefined?"Updates "+action+"d.":r.changed+" clock(s) queued.")}catch(e){note(e.message)}finally{busy=false;await refresh()}
+}
+$("pause").onclick=()=>act(state.paused?"resume":"pause");$("everyone").onclick=()=>act("queue",true);
+const defaultTab=location.pathname==="/releases"?"updates":"home";
+showTab(["home","alarms","controls","updates"].includes(location.hash.slice(1))?location.hash.slice(1):defaultTab);
+try{const saved=localStorage.getItem(STORAGE_KEY);if(saved){token=saved;refresh().then(()=>{if($("login").hidden)timer=setInterval(refresh,15000)})}}catch{}
 </script></html>`;

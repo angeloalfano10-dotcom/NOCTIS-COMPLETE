@@ -87,10 +87,6 @@ public final class NtfyRelay: RelayTransport, @unchecked Sendable {
             }
             guard let http = response as? HTTPURLResponse else { throw RelayError.badReply }
             if http.statusCode == 429 { throw RelayError.rateLimited }
-            if http.statusCode >= 500 && attempt == 0 {
-                try await Task.sleep(for: .milliseconds(350))
-                continue
-            }
             guard (200..<300).contains(http.statusCode) else { throw RelayError.status(http.statusCode) }
             guard let time = JSON.parse(data)?["time"].int else { throw RelayError.badReply }
             return time

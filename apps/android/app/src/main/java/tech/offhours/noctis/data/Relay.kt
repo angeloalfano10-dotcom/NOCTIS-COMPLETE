@@ -67,24 +67,28 @@ class NtfyRelay(
         val req = Request.Builder().url(url(topic))
             .header("X-Firebase", "no").header("X-Cache", "yes")
             .post(body.toRequestBody("text/plain; charset=utf-8".toMediaType())).build()
-        var attempt = 0
-        while (true) {
+        for (attempt in 0..1) {
+            var retry = false
             try {
                 client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
                     if (r.code == 429) throw BridgeError.RateLimited
                     if (!r.isSuccessful) {
-                        if (r.code >= 500 && attempt++ < 1) throw IOException("relay ${r.code}")
+                        if (r.code >= 500 && attempt == 0) {
+                            retry = true
+                            return@use
+                        }
                         throw BridgeError.Offline
                     }
                     return@withContext try { JSONObject(r.body.string()).getLong("time") } catch (e: Exception) { throw BridgeError.Offline }
                 }
             } catch (e: IOException) {
                 coroutineContext.ensureActive()
-                if (attempt++ >= 1) throw BridgeError.Offline
-                delay(350)
+                if (attempt >= 1) throw BridgeError.Offline
+                retry = true
             }
+            if (retry) delay(350)
         }
-        @Suppress("UNREACHABLE_CODE") 0L
+        throw BridgeError.Offline
     }
 
     override suspend fun <T : Any> wait(topic: String, since: Long, timeoutSec: Double, match: (JSONObject) -> T?): T? =

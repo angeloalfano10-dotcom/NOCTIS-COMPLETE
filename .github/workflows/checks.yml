@@ -4,6 +4,7 @@ name: Checks
 # and a syntax check of the device's PC bridge. Linux, seconds.
 on:
   push:
+    branches: [main]
     paths: ["apps/ios/**", "firmware/server/**", "scripts/**", ".github/workflows/checks.yml"]
   workflow_dispatch:
 

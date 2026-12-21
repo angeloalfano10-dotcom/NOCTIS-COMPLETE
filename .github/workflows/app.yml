@@ -4,6 +4,7 @@ name: App
 # The full build, the tests and the screenshots run when asked for: Actions > App > Run workflow.
 on:
   push:
+    branches: [main]
     paths:
       - "apps/ios/**"
       - "!apps/ios/Packages/**"

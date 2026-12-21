@@ -4,6 +4,7 @@ name: Android
 # the upload key lives on Angelo's PC. Download it from the run's Artifacts if you want it.
 on:
   push:
+    branches: [main]
     paths: ["apps/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 

@@ -4,6 +4,7 @@ name: NoctisCore
 # Runs only when something under Packages changes: macOS minutes are the scarce thing here.
 on:
   push:
+    branches: [main]
     paths:
       - "apps/ios/Packages/**"
       - ".github/workflows/core.yml"

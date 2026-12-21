@@ -3,6 +3,7 @@ name: Website
 # Tests offhours.tech (waitlist, preorder and sleep FAQ checks). No build step; about 20 seconds on Linux.
 on:
   push:
+    branches: [main]
     paths: ["website/**", ".github/workflows/website.yml"]
   workflow_dispatch:
 
