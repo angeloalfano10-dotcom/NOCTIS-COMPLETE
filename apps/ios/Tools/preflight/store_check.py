@@ -95,6 +95,15 @@ for icon in icons:
         ok(f"{icon.name}: 1024x1024, no transparency.")
 
 # 4. Privacy manifest -----------------------------------------------------------------------------------------------------
+import subprocess
+for name in ("noctis-body.bin", "alps.bin"):
+    model = APP / "Resources" / "Model" / name
+    kept = subprocess.run(["git", "ls-files", "--error-unmatch", str(model)], cwd=APP, capture_output=True).returncode == 0
+    if model.exists() and kept:
+        ok(f"{name} is in the app.")
+    else:
+        stop(f"{name} is missing or not in git, so the app would show no " + ("NOCTIS." if name.startswith("noctis") else "mountains."))
+
 manifest = APP / "Resources" / "PrivacyInfo.xcprivacy"
 try:
     data = plistlib.loads(manifest.read_bytes())

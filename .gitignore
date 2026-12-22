@@ -18,4 +18,5 @@ business/social-content-bank.html
 
 # Stray firmware / build artifacts
 *.bin
+!apps/ios/App/NOCTIS/Resources/Model/*.bin
 *.lf
