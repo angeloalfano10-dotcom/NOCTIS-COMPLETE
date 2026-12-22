@@ -1,27 +1,8 @@
-# kind|name|seconds|launch arguments
+# Main screens only. kind|name|seconds|launch arguments
 shot|01-welcome|7|-NOCTIS_DEMO welcome
-shot|02-setup|4|-NOCTIS_DEMO setup0
-shot|03-linked|4|-NOCTIS_DEMO setup1
-shot|04-tonight|5|-NOCTIS_DEMO tonight
-shot|05-tonight-day|5|-NOCTIS_DEMO tonight -NOCTIS_SKY clear -NOCTIS_TIME 12:30
-shot|06-tonight-rain|5|-NOCTIS_DEMO tonight -NOCTIS_SKY rain -NOCTIS_TIME 15:10
-shot|07-tonight-golden|5|-NOCTIS_DEMO tonight -NOCTIS_SKY clear -NOCTIS_TIME 16:15
-shot|08-noalarm|5|-NOCTIS_DEMO tonightNoAlarm
-shot|09-disconnected|5|-NOCTIS_DEMO tonightDisconnected
-shot|10-sleep|4|-NOCTIS_DEMO sleep
-shot|11-sleepEmpty|4|-NOCTIS_DEMO sleepEmpty
-shot|12-device|5|-NOCTIS_DEMO device
-shot|13-unlinked|5|-NOCTIS_DEMO unlinked
-shot|14-alarmEditor|5|-NOCTIS_DEMO alarmEditor
-shot|15-night|8|-NOCTIS_DEMO night
-shot|16-morning|5|-NOCTIS_DEMO morning
-shot|17-assistant|4|-NOCTIS_DEMO assistant
-shot|18-connections|4|-NOCTIS_DEMO connections
-shot|19-profile|4|-NOCTIS_DEMO profile
-shot|20-consent|4|-NOCTIS_DEMO consent
-shot|21-people|4|-NOCTIS_DEMO people
-shot|22-place|4|-NOCTIS_DEMO place
-film|f1-welcome|8|-NOCTIS_DEMO welcome -NOCTIS_LIVE
-film|f2-tonight|8|-NOCTIS_DEMO tonight -NOCTIS_LIVE
-film|f3-dial|9|-NOCTIS_DEMO alarmEditor -NOCTIS_LIVE -NOCTIS_PLAY dial
-film|f4-sleep|7|-NOCTIS_DEMO sleep -NOCTIS_LIVE
+shot|02-tonight|6|-NOCTIS_DEMO tonight
+shot|03-sleep|5|-NOCTIS_DEMO sleep
+shot|04-noctis|6|-NOCTIS_DEMO device
+shot|05-alarm|5|-NOCTIS_DEMO alarmEditor
+shot|06-night|8|-NOCTIS_DEMO night
+shot|07-morning|6|-NOCTIS_DEMO morning

@@ -1,0 +1,68 @@
+name: iOS quick pictures
+
+# Pictures of the main screens of a branch named ios-*, in a few minutes: built without Google's sign-in code, which the demo never
+# uses. They land on the branch ci-ios-quick. The whole app with its tests is ios-branch.yml.
+on:
+  push:
+    branches: ["ios-*"]
+    paths: ["apps/ios/App/**", "apps/ios/Packages/**", "apps/ios/Tools/shots/**", ".github/workflows/ios-quick.yml"]
+
+concurrency:
+  group: ios-quick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/ios
+    env:
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+      - name: Project and simulator
+        id: sim
+        run: |
+          mkdir -p "$OUT"
+          python3 Tools/shots/without_google.py
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP/x"
+          "$(find "$RUNNER_TEMP/x" -type f -name xcodegen -perm -u+x | head -1)" generate
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          best=None
+          for r,ds in json.load(sys.stdin)['devices'].items():
+              if 'iOS-' not in r: continue
+              v=tuple(int(x) for x in r.split('iOS-')[-1].split('-'))
+              for d in ds:
+                  if d['name']=='iPhone 17 Pro' and (best is None or v>best[0]): best=(v,d['udid'])
+          print(best[1])")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid" || true
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project NOCTIS.xcodeproj -scheme NOCTIS -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO \
+            -quiet > "$OUT/build.log" 2>&1 && echo ok > "$OUT/build.status" || { echo failed > "$OUT/build.status"; exit 1; }
+      - name: Pictures
+        run: bash Tools/shots/shots.sh "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/NOCTIS.app "$OUT"
+      - name: Push them
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$OUT"; echo "${{ github.sha }}" > sha.txt; du -sh .
+          git init -q && git checkout -q -b ci-ios-quick && git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          for i in 1 2 3; do
+            git -c http.postBuffer=524288000 -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" \
+              push -f "https://github.com/${{ github.repository }}.git" ci-ios-quick && exit 0
+            sleep 5
+          done
+          exit 1

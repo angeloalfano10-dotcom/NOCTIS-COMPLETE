@@ -2,13 +2,12 @@ name: iOS branch pictures
 
 # For design work on a branch named ios-*: builds the app, runs the unit tests, opens each screen in the simulator and pushes
 # the pictures, short films and logs to the branch ci-ios-pictures, so the work can be looked at from a computer without a Mac.
-# Put [quick] in the commit message to only build. Tools/shots/shots.txt says which screens are pictured.
+# Runs when .github/ios-full-request changes (the quick pictures are ios-quick.yml). [quick] in the commit message: only build. Tools/shots/shots.txt says which screens are pictured.
 on:
   push:
     branches: ["ios-*"]
     paths:
-      - "apps/ios/**"
-      - ".github/workflows/ios-branch.yml"
+      - ".github/ios-full-request"
 
 concurrency:
   group: ios-branch-${{ github.ref }}
