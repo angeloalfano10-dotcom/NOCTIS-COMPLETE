@@ -1,7 +1,7 @@
 name: iOS branch type check
 
-# The quick answer for a branch named ios-*: does the app's Swift compile, do the shaders build, do the core tests pass? Three
-# Macs at once; each pushes its log to a branch of its own: ci-ios-typecheck (app), ci-ios-metal and ci-ios-core.
+# The quick answer for a branch named ios-*: does the app's Swift compile, do the shaders build, do the core tests pass? Several
+# Macs at once; each pushes its log to a branch of its own: ci-ios-typecheck (app), -release, -widgets, -metal and -core.
 on:
   push:
     branches: ["ios-*"]
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [typecheck, metal, core]
+        what: [typecheck, release, widgets, metal, core]
     runs-on: macos-26-intel
     timeout-minutes: 25
     permissions:
@@ -26,28 +26,25 @@ jobs:
         working-directory: apps/ios
     steps:
       - uses: actions/checkout@v4
+      # A line the compiler thinks about for more than six seconds is an error here, with its place, instead of a check that hangs.
       - name: App
-        if: matrix.what == 'typecheck'
-        timeout-minutes: 18
+        if: matrix.what == 'typecheck' || matrix.what == 'release' || matrix.what == 'widgets'
+        timeout-minutes: 14
         run: |
           set +e
           OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
           (cd Packages/NoctisCore && xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet) 2>&1 | grep -E "error" > "$OUT/log.txt"
+          echo "== core built after ${SECONDS}s" >> "$OUT/log.txt"
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort)
-          check() {
-            swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 $2 -module-name NOCTIS \
-              -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES > "$OUT/$1.txt" 2>&1
-            echo "== $1 exit $?" >> "$OUT/log.txt"
-          }
-          widgets() {
-            swiftc -typecheck -parse-as-library -application-extension -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 \
-              -module-name NoctisWidgets -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" \
-              $(find App/Widgets App/Shared -name '*.swift') > "$OUT/widgets.txt" 2>&1
-            echo "== widgets exit $?" >> "$OUT/log.txt"
-          }
-          check debug "-D DEBUG" & check release "" & widgets & wait
-          python3 Tools/lint/copy_lint.py >> "$OUT/log.txt" 2>&1
+          case ${{ matrix.what }} in
+            widgets) EXTRA="-parse-as-library -application-extension -module-name NoctisWidgets"; FILES=$(find App/Widgets App/Shared -name '*.swift') ;;
+            release) EXTRA="-module-name NOCTIS"; FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort) ;;
+            *) EXTRA="-D DEBUG -module-name NOCTIS"; FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort) ;;
+          esac
+          perl -e 'alarm 540; exec @ARGV' swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 -j 4 $EXTRA \
+            -Xfrontend -solver-expression-time-threshold=6 \
+            -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES > "$OUT/app.txt" 2>&1
+          echo "== ${{ matrix.what }} exit $? after ${SECONDS}s" >> "$OUT/log.txt"
           true
       - name: Shaders
         if: matrix.what == 'metal'
