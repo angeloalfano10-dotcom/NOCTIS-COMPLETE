@@ -64,6 +64,8 @@ struct StagePage<Panel: View, Details: View>: View {
     /// The words over the big time: what that time is.
     var deadlineLabel = "Next alarm"
     var deadlineIcon = "alarm.fill"
+    /// A tap on the big time, where it can be changed.
+    var openDeadline: (() -> Void)? = nil
     /// Taps on the greeting and on NOCTIS, for the testing mode's secret knock.
     var knock: ((StageKnock) -> Void)? = nil
     @GestureState private var touching = false
@@ -80,49 +82,28 @@ struct StagePage<Panel: View, Details: View>: View {
                 VStack(spacing: 0) {
                     SampleBanner()
                     if let greeting {
-                        VStack(spacing: 3) {
-                            Text(greeting)
-                                .font(.title2.weight(.medium))
-                                .accessibilityAddTraits(.isHeader)
-                                .contentShape(Rectangle())
-                                .onTapGesture { knock?(.greeting) }
-                            if let deadline {
-                                Label(deadlineLabel, systemImage: deadlineIcon)
-                                    .font(.headline.weight(.semibold))
-                                    .foregroundStyle(Brand.dawn)
-                                    .padding(.horizontal, 12).padding(.vertical, 5)
-                                    .background(.black.opacity(0.28), in: Capsule())
-                                    .padding(.top, 10)
-                                Text(deadline, style: .time)
-                                    .font(.system(size: 82, weight: .thin, design: .default))
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                    .lineLimit(1).minimumScaleFactor(0.54)
-                            }
-                            if let caption {
-                                Text(caption).font(.headline.weight(.medium))
-                            }
-                        }
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.48), radius: 8, y: 2)
-                        .padding(.horizontal, 22)
-                        .padding(.top, 8)
-                        // Over the scene, which reaches up behind the words so a hat on NOCTIS is never cut off.
-                        .zIndex(1)
+                        StageHeadline(greeting: greeting, deadline: deadline, caption: caption, label: deadlineLabel, icon: deadlineIcon,
+                                      knock: knock, open: openDeadline)
+                            // Over the scene, which reaches up behind the words so a hat on NOCTIS is never cut off.
+                            .zIndex(1)
+                            .arrives(0, rise: 10)
+                            .modifier(DriftsAway(rate: 0.35, fades: true))
                     }
                     scene(height: height)
                         .frame(height: height)
+                        .modifier(DriftsAway(rate: 0.22, fades: false))
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY > 0 } action: { visible = $0 }
-                    panel().padding(.horizontal, 16).padding(.top, -16)
+                    panel().padding(.horizontal, 16).padding(.top, -16).arrives(2, rise: 34)
                     VStack(alignment: .leading, spacing: 26) {
                         details()
                         MadeByOffhours()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Metric.margin)
+                    .arrives(4)
                 }
             }
+            .leavesRoomForBar()
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshAndWait(force: true) }
         }
@@ -238,6 +219,93 @@ struct StagePage<Panel: View, Details: View>: View {
             NoctisScene.shared.followPull(0)
         }
         if dragging { dragging = false; NoctisScene.shared.endDrag() }
+    }
+}
+
+/// The words over NOCTIS: a greeting, what the big time is, the time itself and how long until then. Where the time can be
+/// changed, the time is the button.
+private struct StageHeadline: View {
+    let greeting: String
+    let deadline: Date?
+    let caption: String?
+    let label: String
+    let icon: String
+    let knock: ((StageKnock) -> Void)?
+    let open: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(greeting)
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .contentShape(Rectangle())
+                .onTapGesture { knock?(.greeting) }
+            if let deadline {
+                Label(label, systemImage: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Brand.dawn)
+                    .padding(.top, 8)
+                if let open {
+                    Button(action: open) { BigTime(date: deadline).contentShape(Rectangle()) }
+                        .buttonStyle(PressStyle(scale: 0.96))
+                        .accessibilityHint("Changes the alarm")
+                } else {
+                    BigTime(date: deadline)
+                }
+            }
+            if let caption {
+                Text(caption).font(.headline.weight(.medium)).contentTransition(.numericText())
+            }
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.48), radius: 8, y: 2)
+        .padding(.horizontal, 22)
+        .padding(.top, 6)
+        .animation(Pace.settle, value: deadline)
+        .animation(Pace.state, value: caption)
+    }
+}
+
+/// A time of day as large as the page allows: Sora, thin as the numbers on NOCTIS's own screen, AM or PM small beside it.
+struct BigTime: View {
+    let date: Date
+    var size: CGFloat = 86
+
+    private var half: String? {
+        let bits = date.formatted(date: .omitted, time: .shortened).split(whereSeparator: { $0.isWhitespace })
+        return bits.count == 2 ? String(bits[1]) : nil
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(Numerals.clock(date))
+                .font(.sora(size, .extraLight))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            if let half { Text(half).font(.sora(size * 0.24, .regular, relativeTo: .title3)) }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(date.formatted(date: .omitted, time: .shortened))
+    }
+}
+
+/// As the page scrolls up, the scene lags behind it, so the window feels deep.
+private struct DriftsAway: ViewModifier {
+    let rate: CGFloat
+    let fades: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let rate = reduceMotion ? 0 : self.rate, fades = self.fades
+        content.visualEffect { view, proxy in
+            let up = max(0, -proxy.frame(in: .scrollView).minY)
+            return view
+                .offset(y: up * rate)
+                .opacity(fades ? max(0, 1 - up / 190) : 1)
+        }
     }
 }
 

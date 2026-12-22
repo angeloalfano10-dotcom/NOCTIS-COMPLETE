@@ -28,48 +28,29 @@ struct TonightTab: View {
             } ?? noAlarmHeadline(for: state.kind)
             StagePage(title: "NOCTIS", mood: mood(state, now: now), active: active,
                       startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil,
-                      greeting: greeting, deadline: next?.at, caption: caption, knock: knockForTesting) {
-                VStack(alignment: .leading, spacing: 10) {
+                      greeting: greeting, deadline: next?.at, caption: caption, knock: knockForTesting,
+                      openDeadline: next.flatMap { item in
+                          state.canEditAlarm && model.alarms != nil && model.reach == .online ? { actions.editAlarm(item.alarm) } : nil
+                      }) {
+                VStack(alignment: .leading, spacing: 14) {
                     if let next {
-                        HStack(spacing: 8) {
-                            Label("Alarm on NOCTIS", systemImage: "alarm.fill")
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            skipButton(next.alarm, at: next.at, state: state)
-                            edit(next.alarm, state)
-                        }
-                        if let window = state.wakeWindowText { Text(window).font(.subheadline) }
+                        alarmLine(next, state: state)
                         if hour >= 12 { bedLine(before: next.at, now: now) }
                     }
-                    if let skipped = model.alarms?.first(where: { $0.omit != nil }),
-                       let omit = skipped.omit,
-                       model.reach == .online && model.remote?.boardOffline != true {
-                        HStack(spacing: 8) {
-                            Label("\(AlarmSheet.time(skipped)) skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))", systemImage: "forward.end")
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(Brand.dawn)
-                            Spacer()
-                            Button("Undo") {
-                                Haptics.selection()
-                                Task {
-                                    if await model.undoSkipAlarm() { Haptics.success() }
-                                }
-                            }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .disabled(model.changingControl || model.isSavingAlarms)
-                        }
-                    }
-                    if model.linked {
-                        Label(status(state), systemImage: statusIcon(state))
-                            .font(.subheadline).foregroundStyle(Brand.soft)
-                    }
-                    if let error = sleep.syncError { Notice(text: error, kind: .error) }
+                    skippedLine(now: now)
+                    if let error = sleep.syncError { Notice(text: error, kind: .error).transition(.opacity) }
                     primaryAction(state, title: state.primaryAction == .startSleep ? "Start sleep" : state.primaryAction.title)
                         .padding(.horizontal, -12)
+                    if model.linked {
+                        Label(status(state), systemImage: statusIcon(state))
+                            .font(.footnote.weight(.medium)).foregroundStyle(Brand.soft)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                .padding(20)
-                .stageGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .padding(18)
+                .animation(Pace.settle, value: state.kind)
+                .stageGlass(RoundedRectangle(cornerRadius: 32, style: .continuous))
             } details: {
                 if model.linked, let guide = state.deviceStartGuide { Text(guide).foregroundStyle(Brand.soft) }
                 if (6..<12).contains(hour), let last = sleep.book.latest {
@@ -101,19 +82,58 @@ struct TonightTab: View {
         }
     }
 
+    /// What rings and when it may start, with the two things to do about it.
+    private func alarmLine(_ next: (alarm: DeviceAlarm, at: Date), state: TonightPresentation) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                alarmWords(next, state: state)
+                Spacer(minLength: 4)
+                skipButton(next.alarm, at: next.at, state: state)
+                edit(next.alarm, state)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                alarmWords(next, state: state)
+                HStack(spacing: 8) {
+                    skipButton(next.alarm, at: next.at, state: state)
+                    edit(next.alarm, state)
+                }
+            }
+        }
+    }
+
+    private func alarmWords(_ next: (alarm: DeviceAlarm, at: Date), state: TonightPresentation) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(next.alarm.toneDisplayName ?? "Alarm on NOCTIS").font(.headline).foregroundStyle(.white)
+            Text(state.wakeWindowText ?? next.alarm.daysText).font(.subheadline).foregroundStyle(Brand.soft)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func skippedLine(now: Date) -> some View {
+        if let skipped = model.alarms?.first(where: { $0.omit != nil }), let omit = skipped.omit,
+           model.reach == .online && model.remote?.boardOffline != true {
+            HStack(spacing: 8) {
+                Label("\(AlarmSheet.time(skipped)) skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))", systemImage: "forward.end.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Brand.dawn)
+                Spacer(minLength: 4)
+                SmallPill(title: "Undo") {
+                    Task { if await model.undoSkipAlarm() { Haptics.success() } else { Haptics.warning() } }
+                }
+                .disabled(model.changingControl || model.isSavingAlarms)
+            }
+            .transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
+    }
+
     @ViewBuilder private func skipButton(_ alarm: DeviceAlarm, at ringAt: Date, state: TonightPresentation) -> some View {
         if state.canEditAlarm && !alarm.days.isEmpty && model.alarms != nil &&
            model.reach == .online && model.remote?.boardOffline != true && model.remote?.revision != nil {
-            Button {
-                Haptics.selection()
+            SmallPill(title: "Skip") {
                 Task {
                     if await model.skipNextAlarm(alarm, at: ringAt) { Haptics.success() } else { Haptics.warning() }
                 }
-            } label: {
-                Text("Skip").font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44)
             }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .tint(.white.opacity(0.75))
             .disabled(model.changingControl || model.isSavingAlarms)
             .accessibilityLabel("Skip next alarm once")
         }
@@ -121,11 +141,8 @@ struct TonightTab: View {
 
     @ViewBuilder private func edit(_ alarm: DeviceAlarm, _ state: TonightPresentation) -> some View {
         if state.canEditAlarm && model.alarms != nil && model.reach == .online {
-            Button { actions.editAlarm(alarm) } label: {
-                Text("Edit").font(.headline).frame(minWidth: 54, minHeight: 44)
-            }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .accessibilityLabel("Edit alarm")
+            SmallPill(title: "Edit") { actions.editAlarm(alarm) }
+                .accessibilityLabel("Edit alarm")
         }
     }
 
@@ -202,7 +219,7 @@ struct TonightTab: View {
             // NOCTIS jumps off its sill first; the night screen follows it up.
             if !reduceMotion {
                 NoctisScene.shared.liftOff()
-                Haptics.tap()
+                Haptics.liftOff()
                 // Space is built while NOCTIS winds up, so the night screen can take over without a pause.
                 SpaceNight.prepare(season: NoctisStageView.season)
                 try? await Task.sleep(for: .milliseconds(650))
@@ -220,7 +237,7 @@ struct TonightTab: View {
     private func primaryAction(_ presentation: TonightPresentation, title: String) -> some View {
         switch presentation.primaryAction {
         case .startSleep:
-            StageButton(title: title, busy: starting) { beginSleep() }
+            StageButton(title: title, icon: "moon.zzz.fill", busy: starting) { beginSleep() }
         case .returnToSleepMode:
             StageButton(title: title) {
                 if !sleep.isTracking { sleep.receiveBoardNight(model.remote) }
@@ -237,11 +254,13 @@ struct TonightTab: View {
             StageButton(title: title) { actions.tab(.device) }
         case .reviewLastNight:
             // Sleep stays the big button in the morning too: a nap is a night like any other.
-            StageButton(title: "Start sleep", busy: starting) { beginSleep() }
+            StageButton(title: "Start sleep", icon: "moon.zzz.fill", busy: starting) { beginSleep() }
             Button("Review last night") { actions.tab(.sleep) }
                 .font(.headline)
                 .foregroundStyle(Brand.dawn)
                 .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+                .buttonStyle(PressStyle())
         }
     }
 
@@ -322,7 +341,7 @@ struct TonightTab: View {
                 Button(action: actions.place) {
                     MorningRow(glyph: .sun, title: "Forecast", detail: "Choose a place for the forecast.")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RowPressStyle())
             case .unavailable:
                 HStack(alignment: .center, spacing: 8) {
                     MorningRow(glyph: .sun, title: "Forecast", detail: "Not available right now.")

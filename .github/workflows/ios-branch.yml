@@ -17,7 +17,7 @@ concurrency:
 jobs:
   pictures:
     name: Build, test and pictures
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 70
     permissions:
       contents: write

@@ -187,24 +187,6 @@ private struct NightView: View {
     }
 }
 
-/// A soft dot for the active bedside session.
-private struct PulseDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var on = false
-
-    var body: some View {
-        Circle()
-            .fill(Ink.lamp)
-            .frame(width: 8, height: 8)
-            .background(Circle().fill(Ink.lamp.opacity(0.35)).scaleEffect(on ? 2.4 : 1).opacity(on ? 0 : 1))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(Pace.ambient(1.8, reverses: false)) { on = true }
-            }
-            .accessibilityHidden(true)
-    }
-}
-
 /// An ordinary tap asks once; holding for a second or using VoiceOver is the deliberate shortcut.
 struct HoldButton: View {
     let title: String
@@ -214,28 +196,47 @@ struct HoldButton: View {
     @State private var progress: CGFloat = 0
     @State private var confirmEnd = false
     @State private var held = false
+    @State private var climb: Task<Void, Never>?
+    @State private var released = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// While it is held, the buzz climbs with the light: seven beats, closer and stronger, then the release.
+    private func rise() {
+        climb?.cancel()
+        climb = Task {
+            for i in 0..<7 {
+                Haptics.room(0.15 + 0.11 * Double(i))
+                try? await Task.sleep(for: .seconds(Pace.holdSeconds / 7))
+                if Task.isCancelled { return }
+            }
+        }
+    }
 
     var body: some View {
         Text(title)
-            .noctis(.button, .night)
+            .noctis(.button, progress > 0.5 ? .custom(Brand.ink) : .night)
             .frame(maxWidth: .infinity, minHeight: Metric.controlHeight)
             .background {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.white.opacity(0.12))
-                        Capsule().fill(Ink.lamp.opacity(0.85)).frame(width: max(0, geo.size.width * progress))
+                        Capsule().fill(LinearGradient(colors: [Brand.amber, Brand.dawn], startPoint: .leading, endPoint: .trailing)).frame(width: max(0, geo.size.width * progress))
                     }
                 }
             }
             .clipShape(Capsule())
+            .overlay { LampRings(trigger: released).frame(width: 260, height: 260) }
+            .scaleEffect(progress > 0 && !reduceMotion ? 1.03 : 1)
             .contentShape(Capsule())
             .onLongPressGesture(minimumDuration: Pace.holdSeconds, maximumDistance: 40) {
                 held = true
                 confirmEnd = false
-                Haptics.tap()
+                climb?.cancel()
+                released += 1
+                Haptics.bloom()
                 action()
             } onPressingChanged: { pressing in
-                if pressing { held = false; Haptics.tap() }
+                if pressing { held = false; rise() } else { climb?.cancel() }
                 withAnimation(pressing ? .linear(duration: Pace.holdSeconds) : Pace.state) { progress = pressing ? 1 : 0 }
             }
             .simultaneousGesture(TapGesture().onEnded {
