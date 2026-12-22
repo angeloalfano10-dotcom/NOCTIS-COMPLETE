@@ -8,7 +8,8 @@ name: TestFlight
 # It runs the store check first and stops there if the App Store would turn the app away.
 #
 # On the branch ios-award-redesign it also runs when .github/testflight-request changes: "practice" in that file stops before the
-# upload, "upload" sends the build to Apple.
+# upload, "upload" sends the build to Apple, "hold" builds it and waits up to 35 minutes for .github/testflight-go to say "go" and
+# this commit's first seven characters. What happened is pushed to the branch ci-ios-testflight.
 on:
   push:
     branches: [ios-award-redesign]
@@ -25,7 +26,9 @@ jobs:
     name: Build and send to TestFlight
     # Intel Macs: GitHub had no arm64 Macs free for hours on 17 Dec 2026. Same macOS 26 image and Xcode.
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: apps/ios
@@ -113,37 +116,89 @@ jobs:
             CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
             -quiet
 
-      - name: Send it to TestFlight
-        if: inputs.upload || (github.event_name == 'push' && steps.ask.outputs.what == 'upload')
+      # An archive built without signing carries no permissions, and the export can only pass on what the archive has. Without the
+      # App Group the widgets can't read anything the app writes; without the others Sign in with Apple and Health don't work.
+      - name: Put the app's permissions into the archive
+        run: |
+          set -euo pipefail
+          app=build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app
+          rights=$(xcodebuild -project NOCTIS.xcodeproj -target NOCTIS -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/ CODE_SIGN_ENTITLEMENTS = /{print $2; exit}')
+          echo "The app's permissions: $rights"
+          test -f "$rights"
+          find "$app/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 2>/dev/null | xargs -0 -I{} codesign -f -s - {}
+          codesign -f -s - --entitlements Config/NOCTIS-Widgets.entitlements --generate-entitlement-der "$app/PlugIns/NoctisWidgets.appex"
+          codesign -f -s - --entitlements "$rights" --generate-entitlement-der "$app"
+
+      - name: Sign it for the App Store and look at what it may do
+        id: signed
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          case "$TEAM_ID" in
-            ??????????) ;;
-            *) echo "::error::APPLE_TEAM_ID must be exactly 10 alphanumeric characters."; exit 1 ;;
-          esac
-          if ! printf '%s' "$TEAM_ID" | grep -Eq '^[A-Z0-9]{10}$'; then
-            echo "::error::APPLE_TEAM_ID must match ^[A-Z0-9]{10}$."
-            exit 1
-          fi
-          cat > build/ExportOptions.plist <<PLIST
+          printf '%s' "$TEAM_ID" | grep -Eq '^[A-Z0-9]{10}$' || { echo "::error::APPLE_TEAM_ID must match ^[A-Z0-9]{10}$."; exit 1; }
+          options() { # destination, file
+            cat > "$2" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
               <key>method</key><string>app-store-connect</string>
-              <key>destination</key><string>upload</string>
+              <key>destination</key><string>$1</string>
               <key>teamID</key><string>$TEAM_ID</string>
               <key>signingStyle</key><string>automatic</string>
               <key>uploadSymbols</key><true/>
           </dict>
           </plist>
           PLIST
-          echo "Device family in the archive:"
-          /usr/libexec/PlistBuddy -c "Print :UIDeviceFamily" build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app/Info.plist || true
+          }
+          options export build/ExportLocal.plist
+          options upload build/ExportOptions.plist
+          out() { sed -e "s/$TEAM_ID/TEAM/g" -e "s/$KEY_ID/KEY/g" -e "s/$ISSUER_ID/ISSUER/g"; }
+          report="$RUNNER_TEMP/report"; mkdir -p "$report"
+          if ! xcodebuild -exportArchive -archivePath build/NOCTIS.xcarchive -exportPath build/local -exportOptionsPlist build/ExportLocal.plist \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1; then
+            grep -iE "error|entitle|provision|capab" "$RUNNER_TEMP/export.log" | out | sort -u | head -40 | tee "$report/signing.txt"; exit 1
+          fi
+          mkdir -p build/look && unzip -q build/local/*.ipa -d build/look
+          for part in build/look/Payload/NOCTIS.app build/look/Payload/NOCTIS.app/PlugIns/NoctisWidgets.appex; do
+            echo "== $(basename "$part")"; codesign -d --entitlements - --xml "$part" 2>/dev/null | plutil -convert xml1 -o - - | grep -E "key|string" || true
+          done | out | tee "$report/signing.txt"
+          [ "$(grep -c 'group.tech.offhours.noctis' "$report/signing.txt")" -ge 2 ] || { echo "::error::The App Group is missing, so the widgets would be empty."; exit 1; }
+
+      - name: Say it is ready
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"; cd "$RUNNER_TEMP/report"; echo "${{ github.sha }}" > sha.txt; echo "${{ job.status }}" > ready.txt
+          git init -q && git checkout -q -b ci-ios-testflight && git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f "https://github.com/${{ github.repository }}.git" ci-ios-testflight
+
+      - name: Wait for the go
+        id: go
+        if: github.event_name == 'push' && steps.ask.outputs.what == 'hold'
+        working-directory: .
+        run: |
+          short=$(echo "${{ github.sha }}" | cut -c1-7)
+          for i in $(seq 1 140); do
+            git fetch -q --depth 1 origin "${{ github.ref_name }}" || true
+            if [ "$(git show FETCH_HEAD:.github/testflight-go 2>/dev/null | head -1 | tr -d '\r')" = "go $short" ]; then echo "go=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+            sleep 15
+          done
+          echo "No go: nothing is sent."
+
+      - name: Send it to TestFlight
+        if: inputs.upload || (github.event_name == 'push' && (steps.ask.outputs.what == 'upload' || steps.go.outputs.go == 'yes'))
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
           xcodebuild -exportArchive \
             -archivePath build/NOCTIS.xcarchive \
             -exportOptionsPlist build/ExportOptions.plist \
