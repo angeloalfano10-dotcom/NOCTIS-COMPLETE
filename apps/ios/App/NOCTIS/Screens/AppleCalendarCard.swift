@@ -38,19 +38,6 @@ struct AppleCalendarCard: View {
         }
     }
 
-    private var glyphBox: some View {
-        Glyph(name: .calendar, size: 22, color: Ink.accent)
-            .frame(width: 44, height: 44)
-            .background(Ink.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Apple Calendar").noctis(.label).fixedSize(horizontal: false, vertical: true)
-            Text(subtitle).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     @ViewBuilder private var action: some View {
         switch status {
         case .on:
@@ -73,22 +60,7 @@ struct AppleCalendarCard: View {
     var body: some View {
         Tile {
             VStack(alignment: .leading, spacing: 14) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 14) {
-                        glyphBox
-                        words
-                        Spacer(minLength: 8)
-                        action
-                    }
-                    HStack(alignment: .top, spacing: 14) {
-                        glyphBox
-                        VStack(alignment: .leading, spacing: 12) {
-                            words
-                            action
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
+                ConnectionHeader(glyph: .calendar, title: "Apple Calendar", subtitle: subtitle, linked: model.appleCalendarOn) { action }
                 Text(why).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

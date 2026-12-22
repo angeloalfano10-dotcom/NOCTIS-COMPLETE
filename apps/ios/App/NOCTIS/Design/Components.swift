@@ -84,7 +84,7 @@ struct PillButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 46, color: role.color) }
+                if busy { EyesLoader(width: 46, color: role.color).transition(.scale(scale: 0.6).combined(with: .opacity)) }
             }
             .padding(.horizontal, kind == .quiet ? 12 : 22)
             .padding(.vertical, 8)
@@ -95,22 +95,30 @@ struct PillButton: View {
         .buttonStyle(PressStyle(scale: kind == .quiet ? 0.98 : 0.97))
         .disabled(busy)
         .opacity(isEnabled ? 1 : 0.4)
+        .animation(Pace.state, value: busy)
+        .animation(Pace.state, value: isEnabled)
         .accessibilityLabel(busy ? "\(title), working" : title)
     }
 
     @ViewBuilder private var backdrop: some View {
         switch kind {
         case .primary:
-            Capsule().fill(Ink.accent)
+            Capsule().fill(Ink.accent).overlay(rim(0.5))
         case .secondary:
-            Capsule().fill(Ink.fill)
+            Capsule().fill(Ink.fill).overlay(rim(0.2))
         case .quiet:
             Color.clear
         case .destructive:
-            Capsule().fill(Ink.red.opacity(0.12))
+            Capsule().fill(Ink.red.opacity(0.12)).overlay(Capsule().strokeBorder(Ink.red.opacity(0.22), lineWidth: 0.75))
         case .light:
             Capsule().fill(Color.white)
         }
+    }
+
+    /// Light catching the top edge.
+    private func rim(_ strength: Double) -> some View {
+        Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(strength), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom),
+                               lineWidth: 0.75)
     }
 
     @ViewBuilder private func iconView(_ icon: ButtonIcon) -> some View {
@@ -148,25 +156,32 @@ struct SmallPill: View {
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: typeSize.isAccessibilitySize)
                     .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 34, color: prominent ? Ink.onAccent : Ink.secondary) }
+                if busy {
+                    EyesLoader(width: 34, color: prominent ? Ink.onAccent : Ink.secondary)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
             .frame(minHeight: 34)
             .background(Capsule().fill(prominent ? Ink.accent : Ink.fill))
+            .overlay(Capsule().strokeBorder(CardRim.gradient, lineWidth: 0.75))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle(haptic: true))
+        .buttonStyle(PressStyle(scale: 0.95))
         .disabled(busy)
         .opacity(isEnabled ? 1 : 0.4)
+        .animation(Pace.state, value: busy)
+        .animation(Pace.state, value: isEnabled)
         .accessibilityLabel(busy ? "\(title), working" : title)
     }
 }
 
 // MARK: - Surfaces
 
-/// A card: a rounded group on the page, one step lighter than it, the way Settings and Health group their rows.
+/// A card: a pane of dark glass on the night, a little lighter at the top where the light falls on it. It holds rows or one
+/// complete thought, never another card.
 struct Tile<Content: View>: View {
     var selected = false
     var padding: CGFloat = Metric.cardPadding
@@ -184,11 +199,12 @@ struct Tile<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Ink.card.opacity(0.62), in: shape)
+            .background { pane }
             // Lit from above, like glass: a brighter top edge fading down the sides.
-            .overlay(shape.strokeBorder(CardRim.gradient, lineWidth: 0.75))
-            .overlay { if selected { shape.strokeBorder(Ink.accent, lineWidth: 2) } }
+            .overlay(shape.strokeBorder(CardRim.gradient, lineWidth: 0.75).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(Ink.accent, lineWidth: 2).opacity(selected ? 1 : 0).allowsHitTesting(false))
             .clipShape(shape)
+            .animation(Pace.state, value: selected)
             // Cards settle in as they scroll onto the page, and ease back as they leave it.
             .scrollTransition(.animated(.smooth(duration: 0.35))) { view, phase in
                 view.opacity(phase.isIdentity ? 1 : 0.55)
@@ -196,6 +212,10 @@ struct Tile<Content: View>: View {
             }
     }
 
+    private var pane: some View {
+        shape.fill(Ink.card.opacity(0.66))
+            .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.055), .white.opacity(0)], startPoint: .top, endPoint: .center)))
+    }
 }
 
 /// The edge of every card and glass panel: light catching the top.
@@ -242,12 +262,15 @@ struct RowItem<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 14) {
             if let glyph {
-                Glyph(name: glyph, size: 23, color: glyphTint).frame(width: glyphWidth)
+                // The words start where the dividers do at the usual text sizes (`Metric.rowInset`).
+                LitWell(tint: glyphTint, side: min(glyphWidth, 46)) { Glyph(name: glyph, size: 18, color: glyphTint) }
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).noctis(.label, tone).fixedSize(horizontal: false, vertical: true)
                 if let detail, !detail.isEmpty {
-                    Text(detail).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).noctis(.small, .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
                 }
             }
             Spacer(minLength: 8)
@@ -282,22 +305,34 @@ struct Notice: View {
     enum Kind { case info, error }
     let text: String
     var kind: Kind = .info
+    /// Turns once when it shows, so an error's mark bounces for attention.
+    @State private var shown = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: kind == .error ? "exclamationmark.circle.fill" : "info.circle")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(kind == .error ? Ink.red : Ink.secondary)
+                .symbolEffect(.bounce, value: shown)
                 .accessibilityHidden(true)
             Text(text)
                 .noctis(.small, kind == .error ? .error : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .onAppear {
-            if kind == .error { AccessibilityNotification.Announcement(text).post() }
-        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+        .onAppear { announce() }
+        .onChange(of: text) { _, _ in announce() }
+    }
+}
+
+extension Notice {
+    fileprivate func announce() {
+        guard kind == .error else { return }
+        shown.toggle()
+        AccessibilityNotification.Announcement(text).post()
     }
 }
 
@@ -342,7 +377,9 @@ struct Avatar: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Ink.fill)
+            Circle()
+                .fill(LinearGradient(colors: [Ink.accent.opacity(0.34), Ink.accent.opacity(0.12)], startPoint: .top, endPoint: .bottom))
+                .overlay(Circle().strokeBorder(CardRim.gradient, lineWidth: 0.75))
             if initial.isEmpty {
                 Image(systemName: "person.fill")
                     .font(.system(size: size * 0.46, weight: .medium))
@@ -396,29 +433,110 @@ struct StepBar: View {
 
 // MARK: - Choices
 
-/// Two or three choices side by side: the system's own segmented control.
+/// A few choices side by side on a strip of glass. The lit plate glides to the one you tap, or follows a finger slid along the
+/// strip and stays where it is let go. At the accessibility text sizes, where the words no longer fit beside each other, it is
+/// the system's menu.
 struct Segmented: View {
     let items: [String]
     @Binding var selection: Int
     var title = "Choose one"
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var space
+    /// The choice under the finger while it slides. It becomes the choice only when the finger lifts.
+    @State private var over: Int?
+    @State private var width: CGFloat = 0
+    /// Falls back by itself when the system takes the touch away.
+    @GestureState private var sliding = false
 
-    private var picker: some View {
-        Picker(title, selection: $selection) {
-            ForEach(items.indices, id: \.self) { i in Text(items[i]).tag(i) }
-        }
-    }
+    private var shown: Int { over ?? selection }
 
     var body: some View {
         Group {
-            if size.isAccessibilitySize || items.count > 4 {
-                picker.pickerStyle(.menu)
+            if size.isAccessibilitySize || items.count > 5 {
+                Picker(title, selection: $selection) {
+                    ForEach(items.indices, id: \.self) { i in Text(items[i]).tag(i) }
+                }
+                .pickerStyle(.menu)
             } else {
-                picker.pickerStyle(.segmented)
+                strip
             }
         }
         .frame(minHeight: 44)
-        .onChange(of: selection) { _, _ in Haptics.selection() }
+        .onChange(of: shown) { _, _ in Haptics.selection() }
+    }
+
+    private var strip: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { i in cell(i) }
+        }
+        .background { thumb }
+        .padding(4)
+        .background(Ink.card.opacity(0.7), in: Capsule())
+        .overlay(Capsule().strokeBorder(CardRim.gradient, lineWidth: 0.75).allowsHitTesting(false))
+        .contentShape(Capsule())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .simultaneousGesture(slide)
+        .onChange(of: sliding) { _, held in if !held { over = nil } }
+        .opacity(isEnabled ? 1 : 0.45)
+        .animation(reduceMotion ? nil : Pace.settle, value: shown)
+        .animation(reduceMotion ? nil : Pace.touch, value: sliding)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+
+    @ViewBuilder private var thumb: some View {
+        if items.indices.contains(shown) {
+            LitPlate(shape: Capsule())
+                .scaleEffect(sliding && !reduceMotion ? 0.95 : 1)
+                .matchedGeometryEffect(id: shown, in: space, isSource: false)
+        }
+    }
+
+    private func cell(_ i: Int) -> some View {
+        let on = i == shown
+        return Text(items[i])
+            .font(.subheadline.weight(on ? .semibold : .medium))
+            .foregroundStyle(on ? Brand.dawn : Ink.secondary)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .contentShape(Rectangle())
+            .matchedGeometryEffect(id: i, in: space)
+            .onTapGesture { selection = i }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(items[i])
+            .accessibilityValue("\(i + 1) of \(items.count)")
+            .accessibilityAddTraits(i == selection ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { selection = i }
+            .accessibilityShowsLargeContentViewer { Text(items[i]) }
+    }
+
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .updating($sliding) { value, held, _ in
+                if abs(value.translation.width) > abs(value.translation.height) { held = true }
+            }
+            .onChanged { value in
+                // A finger on its way up or down the page is scrolling, not choosing.
+                guard over != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
+                over = index(at: value.location.x)
+            }
+            .onEnded { value in
+                let sideways = abs(value.translation.width) > abs(value.translation.height)
+                if over != nil || sideways { selection = index(at: value.location.x) }
+                over = nil
+            }
+    }
+
+    private func index(at x: CGFloat) -> Int {
+        guard width > 8, !items.isEmpty else { return selection }
+        let cell = (width - 8) / CGFloat(items.count)
+        return min(max(Int((x - 4) / cell), 0), items.count - 1)
     }
 }
 
@@ -464,11 +582,12 @@ struct NoctisField<Tag: Hashable>: View {
                         revealed.toggle()
                         if wasFocused { DispatchQueue.main.async { focus.wrappedValue = tag } }
                     } label: {
-                        Glyph(name: revealed ? .eyeOff : .eye, size: 21, color: Ink.secondary)
+                        Glyph(name: revealed ? .eyeOff : .eye, size: 21, color: revealed ? Ink.accent : Ink.secondary)
+                            .contentTransition(.symbolEffect(.replace))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle(scale: 0.88))
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel(revealed ? "Hide password" : "Show password")
                 }
@@ -476,9 +595,7 @@ struct NoctisField<Tag: Hashable>: View {
             .padding(.leading, 16)
             .padding(.trailing, secure ? 6 : 16)
             .frame(minHeight: Metric.controlHeight)
-            .background(Ink.card, in: shape)
-            .overlay(shape.strokeBorder(isFocused ? Ink.accent : Color.clear, lineWidth: 2))
-            .animation(Pace.instant, value: isFocused)
+            .modifier(LampFocus(shape: shape, on: isFocused))
             .contentShape(shape)
             .onTapGesture { focus.wrappedValue = tag }
         }
@@ -525,9 +642,7 @@ struct NoctisTextBox: View {
                         .accessibilityHidden(true)
                 }
             }
-            .background(Ink.card, in: shape)
-            .overlay(shape.strokeBorder(focused ? Ink.accent : Color.clear, lineWidth: 2))
-            .animation(Pace.instant, value: focused)
+            .modifier(LampFocus(shape: shape, on: focused))
             .onChange(of: text) { _, now in
                 if now.count > limit { text = String(now.prefix(limit)) }
             }
@@ -535,9 +650,28 @@ struct NoctisTextBox: View {
                 Spacer()
                 Text("\(text.count) of \(limit)")
                     .noctis(.footnote, text.count >= limit ? .accent : .secondary, tabular: true)
+                    .contentTransition(.numericText())
+                    .animation(Pace.state, value: text.count)
                     .accessibilityLabel("\(text.count) of \(limit) characters")
             }
         }
+    }
+}
+
+/// What a field sits in: a dark pane that the lamp shines on while you type in it.
+private struct LampFocus: ViewModifier {
+    let shape: RoundedRectangle
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                shape.fill(Ink.card)
+                    .shadow(color: Brand.amber.opacity(on ? 0.34 : 0), radius: on ? 16 : 4)
+            }
+            .overlay(shape.strokeBorder(CardRim.gradient, lineWidth: 0.75).opacity(on ? 0 : 1).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(Ink.accent, lineWidth: 1.5).opacity(on ? 1 : 0).allowsHitTesting(false))
+            .animation(Pace.state, value: on)
     }
 }
 

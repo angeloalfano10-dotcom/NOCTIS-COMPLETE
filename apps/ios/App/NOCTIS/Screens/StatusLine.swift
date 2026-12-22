@@ -11,7 +11,11 @@ struct StatusLine: View {
     /// doesn't flash a spinner; until then the line keeps what it said before.
     @State private var shown: Reach?
 
-    private var reach: Reach? { model.reach == .checking ? shown : model.reach }
+    /// NOCTIS's service can answer while the clock itself is unplugged: that is out of reach all the same.
+    private var reach: Reach? {
+        if model.reach == .online && model.remote?.boardOffline == true { return .offline }
+        return model.reach == .checking ? shown : model.reach
+    }
 
     private var condition: StatusDot.Condition {
         switch reach ?? .checking {
@@ -38,10 +42,12 @@ struct StatusLine: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StatusDot(condition: condition, onNight: onNight)
-            Text(text).noctis(.small, textRole)
+            // A dot starts to breathe when it appears, so each state gets a dot of its own.
+            StatusDot(condition: condition, onNight: onNight).id(condition).transition(.opacity)
+            Text(text).noctis(.small, textRole).contentTransition(.opacity)
         }
         .opacity(reach == nil ? 0 : 1)
+        .animation(Pace.state, value: reach)
         .frame(maxWidth: centered ? .infinity : nil, alignment: centered ? .center : .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("NOCTIS: \(text)")

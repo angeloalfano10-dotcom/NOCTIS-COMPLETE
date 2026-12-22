@@ -1,7 +1,7 @@
 import SwiftUI
 import NoctisCore
 
-/// The owner: their account, what this app sends, and the small print.
+/// The owner: their account, what this app sends, and the small print. A page of Settings, one tap in.
 struct ProfileSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -24,16 +24,19 @@ struct ProfileSheet: View {
     private var person: Person? { model.person }
 
     var body: some View {
-        SheetPage(title: "Account & Privacy", onClose: { dismiss() }) {
-            Tile { header }
-            LabeledSection("Account") { account }
-            LabeledSection("Privacy") { privacy }
+        TabPage(title: "Account & Privacy", pushed: true) {
+            header.arrives(0)
+            LabeledSection("Account") { account }.arrives(1)
+            LabeledSection("Privacy") { privacy }.arrives(2)
             if model.linked {
                 PillButton(title: "Unlink NOCTIS", kind: .destructive, busy: model.isUnlinking) { unlink = true }
+                    .transition(.opacity)
             }
-            LabeledSection("About") { about }
+            LabeledSection("About") { about }.arrives(3)
             footer
         }
+        .animation(Pace.page, value: model.linked)
+        .animation(Pace.page, value: model.sharingAllowed)
         .sheet(isPresented: $signIn) { WelcomeView(signingIn: true) }
         .task { await model.reloadPerson() }
         .confirmationDialog("Unlink NOCTIS?", isPresented: $unlink, titleVisibility: .visible) {
@@ -238,7 +241,7 @@ struct ProfileSheet: View {
 
     // MARK: Pieces
 
-    private var divider: some View { Hairline().padding(.leading, Metric.rowInset) }
+    private var divider: some View { RowDivider() }
 
     private func tapRow(_ glyph: GlyphData.Name, _ title: String, detail: String? = nil, tone: InkRole = .primary,
                         tint: Color = Ink.accent, trailing: Bool = false, busy: Bool = false,
@@ -392,7 +395,6 @@ struct LicencesSheet: View {
         return Tile(padding: 0) {
             VStack(spacing: 0) {
                 Button {
-                    Haptics.selection()
                     withAnimation(Pace.page) {
                         if isOpen { open.remove(id) } else { open.insert(id) }
                     }

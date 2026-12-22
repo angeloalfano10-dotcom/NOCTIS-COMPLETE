@@ -138,7 +138,7 @@ struct MainView: View {
         .sheet(item: $sheet) { which in
             Group {
             switch which {
-            case .profile: ClockSettings().environment(stage)
+            case .profile: ClockSettings().environment(\.noctisActions, actions)
             case .people: PeopleSheet(initial: model.local.contacts)
             case .place: PlaceSheet()
             case .consent: ShareConsentSheet(mode: .ask)

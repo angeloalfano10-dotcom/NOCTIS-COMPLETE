@@ -5,8 +5,43 @@ extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// The frame of a sheet: the system's own navigation bar with a large title and a close button, the content scrolling
-/// under it, and an optional bar of actions pinned below. It follows Light and Dark like everything else.
+/// What a sheet sits on: the same quiet sky as the pages, or the plain night where there is no sky yet (before the app is set up).
+struct SheetBackdrop: View {
+    @Environment(StageState.self) private var stage: StageState?
+
+    var body: some View {
+        if stage != nil { WeatherCanvas(quiet: true) } else { Ink.page.ignoresSafeArea() }
+    }
+}
+
+/// The way out of a sheet: a small round of glass, 44 points to touch.
+struct CloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            if #available(iOS 26.0, *) {
+                mark                                    // the bar puts its own glass behind it
+            } else {
+                mark.font(.footnote.weight(.bold))
+                    .frame(width: 30, height: 30)
+                    .background(Color.white.opacity(0.12), in: Circle())
+                    .overlay(Circle().strokeBorder(CardRim.gradient, lineWidth: 0.75))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+        }
+        .tint(Ink.primary)
+    }
+
+    private var mark: some View { Label("Close", systemImage: "xmark").labelStyle(.iconOnly) }
+}
+
+/// The frame of a sheet: the night behind it, the system's own navigation bar with a large title and a close button, the
+/// content scrolling under it, and an optional bar of actions pinned below.
 struct SheetPage<Content: View, Bar: View>: View {
     let title: String
     var detail: String?
@@ -29,7 +64,7 @@ struct SheetPage<Content: View, Bar: View>: View {
                 VStack(alignment: .leading, spacing: 26) {
                     SampleBanner(inline: true)
                     if let detail {
-                        Text(detail).noctis(.body, .secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(detail).noctis(.body, .secondary).fixedSize(horizontal: false, vertical: true).arrives(0, rise: 10)
                     }
                     content
                 }
@@ -40,15 +75,13 @@ struct SheetPage<Content: View, Bar: View>: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
-            .background(Ink.page)
+            .background { SheetBackdrop() }
             .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(action: onClose) {
-                        Label("Close", systemImage: "xmark").labelStyle(.iconOnly)
-                    }
+                    CloseButton(action: onClose)
                 }
             }
         }
@@ -76,7 +109,13 @@ struct SheetBar<Content: View>: View {
         VStack(spacing: 4) { content }
             .padding(.horizontal, Metric.margin)
             .padding(.vertical, 12)
-            .background(.bar)
-            .overlay(alignment: .top) { Hairline() }
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) {
+                // Lamplight along the edge, fading out to both sides.
+                LinearGradient(colors: [Brand.dawn.opacity(0), Brand.dawn.opacity(0.32), Brand.dawn.opacity(0)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 0.75)
+                    .accessibilityHidden(true)
+            }
     }
 }

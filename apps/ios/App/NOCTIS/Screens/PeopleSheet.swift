@@ -12,6 +12,9 @@ struct PeopleSheet: View {
     @State private var name = ""
     @State private var email = ""
     @State private var error: String?
+    /// Counts the entries that weren't right: each shakes the form once.
+    @State private var shakes: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDiscard = false
     @FocusState private var focus: Tag?
 
@@ -30,8 +33,8 @@ struct PeopleSheet: View {
         ScrollViewReader { proxy in
             SheetPage(title: "People", detail: "Say “tell Maya I’m running late” and NOCTIS writes a short note from your Gmail. It only writes to people here, reads the note back and waits for your yes.",
                       onClose: close) {
-                people
-                addForm.id("add")
+                people.arrives(1)
+                addForm.id("add").arrives(2)
                 if !fits { Notice(text: WireBudget.tooMuch, kind: .error) }
             } bar: {
                 SheetBar {
@@ -55,26 +58,36 @@ struct PeopleSheet: View {
     private var people: some View {
         LabeledSection("People", trailing: list.isEmpty ? nil : "\(list.count) of \(Contact.limit)") {
             if list.isEmpty {
-                Tile {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Nobody yet").noctis(.headline)
-                        Text("Add the people you message most. NOCTIS won’t write to anyone else.")
-                            .noctis(.small, .secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                empty.transition(.opacity)
             } else {
                 Tile(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, contact in
                             if index > 0 { Hairline().padding(.leading, Metric.rowInset) }
                             PersonRow(contact: contact) { remove(contact) }
-                                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
+                                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .leading)))
                         }
                     }
                 }
+                .transition(.opacity)
             }
         }
+    }
+
+    private var empty: some View {
+        HStack(spacing: 18) {
+            DeviceView(interactive: false, seed: 5)
+                .frame(width: 84)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Nobody yet").noctis(.headline)
+                Text("Add the people you message most. NOCTIS won’t write to anyone else.")
+                    .noctis(.small, .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Adding someone
@@ -82,10 +95,13 @@ struct PeopleSheet: View {
     private var addForm: some View {
         LabeledSection("Add someone") {
             VStack(alignment: .leading, spacing: 16) {
-                NoctisField(title: "Name", text: $name, tag: Tag.name, focus: $focus, prompt: "Maya",
-                            capitalization: .words, onSubmit: { focus = .email })
-                NoctisField(title: "Email", text: $email, tag: Tag.email, focus: $focus, prompt: "maya@example.com",
-                            keyboard: .emailAddress, submitLabel: .done, onSubmit: { add() })
+                VStack(alignment: .leading, spacing: 16) {
+                    NoctisField(title: "Name", text: $name, tag: Tag.name, focus: $focus, prompt: "Maya",
+                                capitalization: .words, onSubmit: { focus = .email })
+                    NoctisField(title: "Email", text: $email, tag: Tag.email, focus: $focus, prompt: "maya@example.com",
+                                keyboard: .emailAddress, submitLabel: .done, onSubmit: { add() })
+                }
+                .modifier(Shake(progress: shakes))
                 if let error {
                     Notice(text: error, kind: .error)
                 } else if full {
@@ -94,6 +110,7 @@ struct PeopleSheet: View {
                 PillButton(title: "Add to the list", kind: .secondary, icon: .glyph(.plus)) { add() }
                     .disabled(full)
             }
+            .animation(Pace.state, value: error)
         }
         .onChange(of: name) { _, now in
             if now.count > Contact.nameLimit { name = String(now.prefix(Contact.nameLimit)) }
@@ -120,7 +137,7 @@ struct PeopleSheet: View {
         email = ""
         error = nil
         focus = .name
-        Haptics.selection()
+        Haptics.land()
         return true
     }
 
@@ -128,11 +145,11 @@ struct PeopleSheet: View {
         error = text
         if let field { focus = field }
         Haptics.warning()
+        if !reduceMotion { withAnimation(.linear(duration: 0.4)) { shakes += 1 } }
         return false
     }
 
     private func remove(_ contact: Contact) {
-        Haptics.selection()
         withAnimation(Pace.page) {
             list.removeAll { $0.id == contact.id }
         }
@@ -169,7 +186,7 @@ private struct PersonRow: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PressStyle())
+            .buttonStyle(PressStyle(scale: 0.85))
             .accessibilityLabel("Remove \(contact.name)")
         }
         .padding(.vertical, 8)

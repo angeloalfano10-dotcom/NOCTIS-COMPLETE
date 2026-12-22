@@ -79,8 +79,8 @@ struct RoomSoundChart: View {
                 Rectangle().frame(width: geo.size.width * drawn)
             }
         }
-        .onAppear {
-            if reduceMotion { drawn = 1 } else { withAnimation(Pace.page.delay(0.12)) { drawn = 1 } }
+        .whenFirstSeen {
+            if reduceMotion { drawn = 1 } else { withAnimation(.easeInOut(duration: 0.9).delay(0.1)) { drawn = 1 } }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Room sound timeline")
@@ -99,33 +99,6 @@ struct RoomSoundChart: View {
             parts.append("missing readings \(spokenDuration(night.missingDuration))")
         }
         return span + parts.joined(separator: ", ") + "."
-    }
-}
-
-/// Compact horizontal strip of `.quiet`, `.disturbed`, and `.missing` intervals across a night.
-struct RoomActivityStrip: View {
-    let night: SleepNight
-    var onNight = false
-
-    var body: some View {
-        Canvas { context, size in
-            let total = max(1, night.inBed)
-            for run in night.roomRuns {
-                let x = CGFloat(run.start.timeIntervalSince(night.start) / total) * size.width
-                let w = max(1, CGFloat(run.end.timeIntervalSince(run.start) / total) * size.width)
-                let heightRatio: CGFloat
-                switch run.state {
-                case .disturbed: heightRatio = 0.92
-                case .quiet: heightRatio = 0.54
-                case .missing: heightRatio = 0.16
-                }
-                let h = size.height * heightRatio
-                let rect = CGRect(x: x, y: size.height - h, width: w, height: h)
-                let color = SleepInk.room(run.state, onNight: onNight)
-                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(color))
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

@@ -13,6 +13,8 @@ struct PlaceSheet: View {
     @State private var results: [Place] = []
     @State private var phase = Phase.idle
     @State private var attempt = 0
+    /// The place just tapped: its tick is seen before the sheet goes.
+    @State private var chosen: Place?
     @FocusState private var focus: Tag?
 
     private var trimmedQuery: String { query.trimmed }
@@ -24,8 +26,9 @@ struct PlaceSheet: View {
                 if let place = model.local.place { CurrentPlace(name: place.name) }
                 NoctisField(title: "Place", text: $query, tag: Tag.query, focus: $focus, prompt: "Search for a town or city",
                             capitalization: .words, submitLabel: .search, onSubmit: { attempt += 1 })
-                outcome
+                outcome.animation(Pace.state, value: phase)
             }
+            .arrives(1)
         }
         .task(id: "\(trimmedQuery)#\(attempt)") { await search() }
         .onAppear {
@@ -66,13 +69,14 @@ struct PlaceSheet: View {
     @ViewBuilder private var outcome: some View {
         switch phase {
         case .idle:
-            Text("Type at least two letters, then tap the place.").noctis(.small, .secondary)
+            Text("Type at least two letters, then tap the place.").noctis(.small, .secondary).transition(.opacity)
         case .searching:
             HStack(spacing: 12) {
                 EyesLoader(width: 40, color: Ink.secondary)
                 Text("Searching").noctis(.small, .secondary)
             }
             .accessibilityElement(children: .combine)
+            .transition(.opacity)
         case .failed:
             VStack(alignment: .leading, spacing: 12) {
                 Notice(text: "The search didn’t work. Check this phone is online, then try again.", kind: .error)
@@ -80,21 +84,21 @@ struct PlaceSheet: View {
             }
         case .found:
             if results.isEmpty {
-                Text("No places match “\(trimmedQuery)”. Try the nearest city, or check the spelling.")
-                    .noctis(.small, .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 16) {
+                    DeviceView(mood: .think, interactive: false, seed: 9)
+                        .frame(width: 72)
+                        .accessibilityHidden(true)
+                    Text("No places match “\(trimmedQuery)”. Try the nearest city, or check the spelling.")
+                        .noctis(.small, .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .transition(.opacity)
             } else {
                 Tile(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(Array(results.enumerated()), id: \.element.id) { index, place in
                             if index > 0 { Hairline().padding(.leading, Metric.rowInset) }
-                            Button { choose(place) } label: {
-                                RowItem(glyph: .pin, title: place.name, detail: place.detail) {
-                                    if place == model.local.place { Glyph(name: .check, size: 20, color: Ink.accent) }
-                                }
-                            }
-                            .buttonStyle(RowPressStyle())
-                            .accessibilityElement(children: .combine)
+                            row(place).arrives(index, rise: 12)
                         }
                     }
                 }
@@ -102,10 +106,28 @@ struct PlaceSheet: View {
         }
     }
 
+    private func row(_ place: Place) -> some View {
+        let on = place == (chosen ?? model.local.place)
+        return Button { choose(place) } label: {
+            RowItem(glyph: .pin, title: place.name, detail: place.detail) {
+                if on { TickMark().transition(.opacity) }
+            }
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
     private func choose(_ place: Place) {
-        Haptics.success()
+        guard chosen == nil else { return }
+        focus = nil
+        withAnimation(Pace.state) { chosen = place }
         model.setPlace(place)
-        dismiss()
+        Haptics.success()
+        Task {
+            try? await Task.sleep(for: .milliseconds(520))
+            dismiss()
+        }
     }
 }
 
@@ -116,11 +138,13 @@ private struct CurrentPlace: View {
     var body: some View {
         HStack(spacing: 8) {
             Glyph(name: .pin, size: 17, color: Ink.accent)
-            Text("Now: \(name)").noctis(.label)
+            Text("Now: \(name)").noctis(.label).contentTransition(.opacity)
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 36)
         .background(Capsule().fill(Ink.fill))
+        .overlay(Capsule().strokeBorder(CardRim.gradient, lineWidth: 0.75))
+        .animation(Pace.state, value: name)
         .accessibilityElement(children: .combine)
     }
 }

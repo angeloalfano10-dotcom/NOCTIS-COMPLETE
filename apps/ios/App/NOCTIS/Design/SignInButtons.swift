@@ -10,11 +10,18 @@ struct AppleSignInButton: View {
 
     var body: some View {
         ZStack {
-            AppleButtonView(action: action)
+            AppleButtonView(action: {
+                Haptics.tap()
+                action()
+            })
                 .opacity(busy ? 0.5 : 1)
                 .allowsHitTesting(!busy)
-            if busy { EyesLoader(width: 46, color: Color(hex: 0x1F1F1F)) }
+            if busy {
+                EyesLoader(width: 46, color: Color(hex: 0x1F1F1F))
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
         }
+        .animation(Pace.state, value: busy)
         .frame(maxWidth: .infinity, minHeight: Metric.controlHeight, maxHeight: Metric.controlHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(busy ? "Continue with Apple, working" : "Continue with Apple")
@@ -74,7 +81,9 @@ struct GoogleSignInButton: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 16)
                 .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 46, color: Self.text) }
+                if busy {
+                    EyesLoader(width: 46, color: Self.text).transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
             }
             .frame(maxWidth: .infinity, minHeight: Metric.controlHeight)
             .background(Capsule().fill(Self.fill))
@@ -83,6 +92,7 @@ struct GoogleSignInButton: View {
         }
         .buttonStyle(PressStyle(haptic: true))
         .disabled(busy)
+        .animation(Pace.state, value: busy)
         .accessibilityLabel(busy ? "Continue with Google, working" : "Continue with Google")
     }
 }

@@ -134,68 +134,39 @@ final class BedtimeReminder {
 
 // MARK: - Tonight's plan
 
-/// The top of the Sleep page: what to do tonight. A bedtime worked out from the alarm, the goal and how long the person
-/// takes to settle; one change to try, picked from their own nights, with the numbers that picked it; a reminder.
-struct TonightPlanCard: View {
+/// Tonight's bedtime, worked out from the alarm, the goal and how long the person takes to settle, and the reminder before it.
+/// `leads` sets it straight on the page as the evening's headline; otherwise it is a card further down.
+struct BedtimePlan: View {
     let bedtime: Date?
     let alarm: Date?
-    let tips: [SleepTip]
-    let nights: [SleepNight]
     let streak: Int
     let now: Date
+    var leads = false
 
-    @State private var trials = Trials.shared
     @State private var reminder = BedtimeReminder.shared
     @State private var goal = SleepGoal.shared
-    @State private var index = 0
-
-    private var ideas: [SleepTip] { tips.filter { $0.id != "bedtime" } }
 
     var body: some View {
-        Tile {
-            VStack(alignment: .leading, spacing: 16) {
-                bedtimeBlock
-                if !ideas.isEmpty {
-                    Hairline()
-                    idea(ideas[index % ideas.count])
-                }
-            }
+        if leads {
+            plan.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Tile { plan }
         }
     }
 
-    @ViewBuilder private var bedtimeBlock: some View {
+    private var plan: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Tonight’s plan", systemImage: "moon.zzz.fill")
                 .noctis(.eyebrow, .custom(Brand.dawn))
             if let bedtime, let alarm, bedtime > now {
-                let bits = bedtime.formatted(date: .omitted, time: .shortened).split(separator: " ", maxSplits: 1).map(String.init)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("In bed by").noctis(.section, .night)
-                    Text(bits.first ?? "")
-                        .font(.sora(44, .light, relativeTo: .largeTitle))
-                        .foregroundStyle(.white)
-                        .monospacedDigit()
-                    if bits.count == 2 { Text(bits[1]).font(.sora(18, .light, relativeTo: .title3)).foregroundStyle(.white) }
-                }
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .accessibilityElement(children: .combine)
+                Text("In bed by").noctis(.section, .night).accessibilityHidden(true)
+                BigTime(date: bedtime, size: leads ? 78 : 60)
+                    .foregroundStyle(.white)
+                    .accessibilityLabel("In bed by \(bedtime.formatted(date: .omitted, time: .shortened))")
                 Text("That gives you your \(sleepDuration(goal.seconds)) goal before the \(alarm.formatted(date: .omitted, time: .shortened)) alarm, plus the time you usually take to fall asleep.")
                     .noctis(.small, .custom(CoachInk.soft))
                     .fixedSize(horizontal: false, vertical: true)
-                Toggle(isOn: Binding(get: { reminder.on }, set: { wanted in
-                    Haptics.tap()
-                    Task { await reminder.set(wanted, bedtime: bedtime, streak: streak) }
-                })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Remind me 30 minutes before").noctis(.label, .night)
-                        if !reminder.allowed {
-                            Text("Notifications are off for NOCTIS. Turn them on in Settings.")
-                                .noctis(.footnote, .custom(Brand.amber))
-                        }
-                    }
-                }
-                .tint(Brand.dawn)
-                .padding(.top, 4)
+                remind(bedtime)
             } else if let alarm, alarm > now {
                 Text("Get to bed now").noctis(.hero, .night)
                 Text("It’s past the time that gives you your full \(sleepDuration(goal.seconds)) before the \(alarm.formatted(date: .omitted, time: .shortened)) alarm. Every minute still counts.")
@@ -210,16 +181,73 @@ struct TonightPlanCard: View {
         }
     }
 
-    private func idea(_ tip: SleepTip) -> some View {
-        let promised = trials.pending(tip.id, nights: nights, now: now)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Try one thing tonight").noctis(.eyebrow, .custom(Brand.dawn))
+    private func remind(_ bedtime: Date) -> some View {
+        Toggle(isOn: Binding(get: { reminder.on }, set: { wanted in
+            Haptics.selection()
+            Task { await reminder.set(wanted, bedtime: bedtime, streak: streak) }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Remind me 30 minutes before").noctis(.label, .night)
+                if !reminder.allowed {
+                    Text("Notifications are off for NOCTIS. Turn them on in Settings.")
+                        .noctis(.footnote, .custom(Brand.amber))
+                }
+            }
+        }
+        .tint(Brand.dawn)
+        .frame(minHeight: 44)
+        .padding(.top, 6)
+    }
+}
+
+/// The one change most worth trying tonight, picked from the person's own nights with the numbers that picked it. The others
+/// wait behind "More ideas". `quiet` leaves the page's big button to something else.
+struct IdeaBoard: View {
+    let tips: [SleepTip]
+    let nights: [SleepNight]
+    let now: Date
+    var quiet = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var trials = Trials.shared
+    @State private var open = false
+    @State private var rings = 0
+
+    private var ideas: [SleepTip] { tips.filter { $0.id != "bedtime" } }
+
+    private func promised(_ tip: SleepTip) -> Bool { trials.pending(tip.id, nights: nights, now: now) }
+
+    var body: some View {
+        // A change already promised for tonight leads.
+        if let first = ideas.first(where: { promised($0) }) ?? ideas.first {
+            Tile(padding: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    lead(first).padding(Metric.cardPadding)
+                    if ideas.count > 1 {
+                        Hairline().padding(.leading, Metric.rowPadding)
+                        DropdownRow(title: "More ideas", open: $open) {
+                            VStack(spacing: 0) {
+                                ForEach(ideas.filter { $0.id != first.id }) { tip in
+                                    Hairline().padding(.leading, 62)
+                                    other(tip)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func lead(_ tip: SleepTip) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: tip.symbol)
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(Brand.ink)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 44, height: 44)
                     .background(Brand.dawn, in: Circle())
+                    .background { LampRings(trigger: rings).frame(width: 130, height: 130) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(tip.title).noctis(.section, .night).fixedSize(horizontal: false, vertical: true)
                     Text(tip.because).noctis(.small, .custom(Brand.dawn)).fixedSize(horizontal: false, vertical: true)
@@ -227,52 +255,84 @@ struct TonightPlanCard: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .id(tip.id)
-            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
-            if promised {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(CoachInk.better).font(.title3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("You’re trying it tonight").noctis(.headline, .night)
-                        Text("Tomorrow morning NOCTIS tells you if it made a difference.")
-                            .noctis(.footnote, .custom(CoachInk.soft))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                    Button("Undo") {
-                        Haptics.tap()
-                        withAnimation(.snappy) { trials.cancel(tip.id, now: Date()) }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Brand.dawn)
-                }
-                .padding(12)
-                .background(CoachInk.better.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .transition(.scale(scale: 0.96).combined(with: .opacity))
+            if promised(tip) {
+                kept(tip)
+            } else if quiet {
+                SmallPill(title: "I’ll try it tonight") { promise(tip) }
             } else {
-                HStack(spacing: 10) {
-                    StageButton(title: "I’ll try it tonight") {
-                        withAnimation(.snappy) { trials.promise(tip.id, at: Date()) }
-                        Haptics.success()
-                    }
-                    if ideas.count > 1 {
-                        Button {
-                            Haptics.tap()
-                            withAnimation(.snappy) { index += 1 }
-                        } label: {
-                            Label("Another idea", systemImage: "arrow.triangle.2.circlepath")
-                                .labelStyle(.iconOnly)
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                                .frame(width: 52, height: 52)
-                                .background(CoachInk.iconWell, in: Circle())
-                                .overlay(Circle().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
-                        }
-                        .accessibilityLabel("Another idea")
-                    }
-                }
+                StageButton(title: "I’ll try it tonight") { promise(tip) }
+                    .padding(.horizontal, -12)
             }
         }
+        .id(tip.id)
+        .transition(.opacity)
+    }
+
+    private func kept(_ tip: SleepTip) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(CoachInk.better).font(.title3)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("You’re trying it tonight").noctis(.headline, .night)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Tomorrow morning NOCTIS tells you if it made a difference.")
+                    .noctis(.footnote, .custom(CoachInk.soft))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            undo(tip)
+        }
+        .transition(.scale(scale: reduceMotion ? 1 : 0.96).combined(with: .opacity))
+    }
+
+    private func other(_ tip: SleepTip) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: tip.symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Brand.dawn)
+                .frame(width: 32, height: 32)
+                .background(CoachInk.iconWell, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tip.title).noctis(.headline, .night).fixedSize(horizontal: false, vertical: true)
+                    Text(tip.because).noctis(.small, .custom(Brand.dawn)).fixedSize(horizontal: false, vertical: true)
+                    Text(tip.howTo).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                if promised(tip) {
+                    HStack(spacing: 4) {
+                        Text("You’re trying it tonight").noctis(.eyebrow, .custom(CoachInk.better))
+                        undo(tip)
+                    }
+                } else {
+                    SmallPill(title: "I’ll try it tonight") { promise(tip) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Metric.rowPadding)
+        .padding(.vertical, 14)
+    }
+
+    private func undo(_ tip: SleepTip) -> some View {
+        Button {
+            withAnimation(reduceMotion ? Pace.state : Pace.settle) { trials.cancel(tip.id, now: Date()) }
+        } label: {
+            Text("Undo")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Brand.dawn)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Undo, \(tip.title)")
+    }
+
+    private func promise(_ tip: SleepTip) {
+        withAnimation(reduceMotion ? Pace.state : Pace.settle) { trials.promise(tip.id, at: Date()) }
+        rings += 1
+        Haptics.success()
     }
 }
 
@@ -281,6 +341,7 @@ struct TonightPlanCard: View {
 /// Every change the person tried, and what their nights say about it: the proof, in two bars.
 struct WhatWorksCard: View {
     let results: [SleepTrials.Result]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
     var body: some View {
@@ -294,7 +355,7 @@ struct WhatWorksCard: View {
                 }
             }
         }
-        .onAppear { withAnimation(.smooth(duration: 0.9).delay(0.2)) { shown = true } }
+        .whenFirstSeen { withAnimation(reduceMotion ? nil : .smooth(duration: 0.9).delay(0.2)) { shown = true } }
     }
 }
 
@@ -400,58 +461,67 @@ struct TrialMorning: View {
 // MARK: - Alarm ideas
 
 /// Wake times that fit the person's bedtime: the one that gives their goal, and ones that end a sleep cycle. One tap sets
-/// it on NOCTIS (the alarm sheet opens with the time filled in).
+/// it on NOCTIS (the alarm sheet opens with the time filled in). Closed until asked for.
 struct AlarmIdeasCard: View {
     let nights: [SleepNight]
     let schedule: SleepSchedule
     let now: Date
     @Environment(\.noctisActions) private var actions
     @State private var goal = SleepGoal.shared
+    @State private var open = false
 
-    var body: some View {
-        let (bed, why) = bedtime
+    private var ideas: [AlarmIdea] {
         let settles = nights.compactMap(\.latency)
         let settle = settles.isEmpty ? 15 * 60 : min(45 * 60, settles.reduce(0, +) / Double(settles.count))
-        let ideas = AlarmIdea.ideas(bedtime: bed, settle: settle, goal: goal.seconds) {
+        return AlarmIdea.ideas(bedtime: bedtime.0, settle: settle, goal: goal.seconds) {
             $0.formatted(date: .omitted, time: .shortened)
         }
-        Tile {
-            VStack(alignment: .leading, spacing: 14) {
-                Label("Alarm ideas for tomorrow", systemImage: "alarm.waves.left.and.right.fill")
-                    .noctis(.eyebrow, .custom(Brand.dawn))
-                Text(why).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 10) {
+    }
+
+    var body: some View {
+        Tile(padding: 0) {
+            DropdownRow(glyph: .sun, title: "Alarm ideas for tomorrow", open: $open) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(bedtime.1).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 6)
                     ForEach(ideas) { idea in
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(idea.title)
-                                    .font(.sora(idea.best ? 30 : 24, .light, relativeTo: .title))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
-                                Text(idea.detail).noctis(.footnote, .custom(idea.best ? Brand.dawn : CoachInk.soft))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 8)
-                            Button {
-                                Haptics.tap()
-                                actions.newAlarm(idea.hour, idea.minute)
-                            } label: {
-                                Text("Set").font(.headline)
-                                    .foregroundStyle(idea.best ? Brand.ink : .white)
-                                    .frame(minWidth: 64, minHeight: 44)
-                                    .background(idea.best ? Brand.dawn : CoachInk.iconWell, in: Capsule())
-                            }
-                            .accessibilityLabel("Set an alarm for \(idea.title)")
-                        }
-                        .padding(12)
-                        .background(Color.white.opacity(idea.best ? 0.07 : 0.03), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        row(idea)
+                        Hairline()
                     }
+                    Text("Waking at the end of a sleep cycle (about every 90 minutes) often feels lighter. It’s a rule of thumb, not a measurement.")
+                        .noctis(.footnote, .custom(CoachInk.soft))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
                 }
-                Text("Waking at the end of a sleep cycle (about every 90 minutes) often feels lighter. It’s a rule of thumb, not a measurement.")
-                    .noctis(.footnote, .custom(CoachInk.soft))
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Metric.rowPadding)
+                .padding(.bottom, 8)
             }
         }
+    }
+
+    private func row(_ idea: AlarmIdea) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(idea.title)
+                    .font(.sora(idea.best ? 34 : 25, .light, relativeTo: .title))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                Text(idea.detail).noctis(.footnote, .custom(idea.best ? Brand.dawn : CoachInk.soft))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button {
+                actions.newAlarm(idea.hour, idea.minute)
+            } label: {
+                Text("Set").font(.headline)
+                    .foregroundStyle(idea.best ? Brand.ink : .white)
+                    .frame(minWidth: 64, minHeight: 44)
+                    .background(idea.best ? Brand.dawn : CoachInk.iconWell, in: Capsule())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Set an alarm for \(idea.title)")
+        }
+        .padding(.vertical, 12)
     }
 
     /// The bedtime the ideas start from, and the sentence that says which one it is.
@@ -476,61 +546,120 @@ struct AlarmIdeasCard: View {
 // MARK: - Your schedule
 
 /// When you went to bed and got up, the last seven nights, as bars on a clock: the steadier they line up, the better.
+/// Touch a night to read it.
 struct ScheduleCard: View {
     let schedule: SleepSchedule
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
+    @State private var picked: Int?
+    @State private var letGo: Task<Void, Never>?
 
     var body: some View {
         Tile {
             VStack(alignment: .leading, spacing: 14) {
-                if let bed = schedule.usualBed, let up = schedule.usualUp {
-                    Text("You usually go to bed around \(text(bed)) and get up around \(text(up)).")
-                        .noctis(.headline, .night)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let steadiness = schedule.steadiness {
-                        Text(steadiness).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
-                    }
-                } else {
-                    Text("Three nights and NOCTIS shows your usual bedtime and how steady it is.")
-                        .noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
-                }
+                words
                 if !schedule.nights.isEmpty { chart }
             }
         }
-        .onAppear { withAnimation(reduceMotion ? nil : .smooth(duration: 0.9).delay(0.15)) { shown = true } }
+        .onDisappear { letGo?.cancel() }
+    }
+
+    @ViewBuilder private var words: some View {
+        if let bed = schedule.usualBed, let up = schedule.usualUp {
+            Text("You usually go to bed around \(text(bed)) and get up around \(text(up)).")
+                .noctis(.headline, .night)
+                .fixedSize(horizontal: false, vertical: true)
+            if let steadiness = schedule.steadiness {
+                Text(steadiness).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            Text("Three nights and NOCTIS shows your usual bedtime and how steady it is.")
+                .noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var chart: some View {
         let lo = max(6 * 60, (schedule.nights.map(\.bed).min() ?? 600) - 45)
         let hi = min(24 * 60, (schedule.nights.map(\.up).max() ?? 1140) + 45)
-        let span = max(hi - lo, 60)
-        return VStack(spacing: 7) {
-            ForEach(schedule.nights) { n in
-                HStack(spacing: 10) {
-                    Text(n.start.addingTimeInterval(12 * 3600).formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.caption.weight(.semibold)).foregroundStyle(CoachInk.soft)
-                        .frame(width: 34, alignment: .leading)
-                    GeometryReader { geo in
-                        let x0 = (n.bed - lo) / span * geo.size.width, x1 = (n.up - lo) / span * geo.size.width
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.06))
-                            Capsule()
-                                .fill(LinearGradient(colors: [Color(hex: 0x7C8CFF), Brand.dawn], startPoint: .leading, endPoint: .trailing))
-                                .frame(width: max(8, (x1 - x0) * (shown ? 1 : 0.05)))
-                                .offset(x: x0)
-                        }
-                    }
-                    .frame(height: 12)
+        return VStack(spacing: 6) {
+            VStack(spacing: 0) {
+                ForEach(Array(schedule.nights.enumerated()), id: \.element.id) { i, night in
+                    row(night, i, from: lo, span: max(hi - lo, 60))
                 }
-                .accessibilityElement()
-                .accessibilityLabel("\(n.start.formatted(date: .abbreviated, time: .shortened)) to \(n.end.formatted(date: .omitted, time: .shortened))")
             }
+            .overlay {
+                ScrubPad(onMove: { pick($0.row(of: schedule.nights.count)) },
+                         onEnd: { _ in release() },
+                         onTap: { spot in
+                             pick(spot.row(of: schedule.nights.count))
+                             release()
+                         },
+                         onCancel: { release() })
+                    .accessibilityHidden(true)
+            }
+            .whenFirstSeen { shown = true }
+            foot(lo, hi)
+        }
+    }
+
+    private func row(_ n: SleepSchedule.Night, _ i: Int, from lo: Double, span: Double) -> some View {
+        HStack(spacing: 10) {
+            Text(n.start.addingTimeInterval(12 * 3600).formatted(.dateTime.weekday(.abbreviated)))
+                .font(.caption.weight(.semibold)).foregroundStyle(picked == i ? .white : CoachInk.soft)
+                .frame(minWidth: 34, alignment: .leading)
+            GeometryReader { geo in
+                let from = min(max((n.bed - lo) / span, 0), 1), to = min(max((n.up - lo) / span, 0), 1)
+                let x0 = CGFloat(from) * geo.size.width
+                let wide = max(8, CGFloat(to - from) * geo.size.width)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.06))
+                    Capsule()
+                        .fill(LinearGradient(colors: [Color(hex: 0x7C8CFF), Brand.dawn], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: shown ? wide : 8)
+                        .offset(x: x0)
+                        .opacity(shown ? 1 : 0)
+                }
+            }
+            .frame(height: 12)
+        }
+        .frame(minHeight: 24)
+        .opacity(picked == nil || picked == i ? 1 : 0.4)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.7).delay(0.1 + 0.08 * Double(i)), value: shown)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(n.start.formatted(date: .abbreviated, time: .shortened)) to \(n.end.formatted(date: .omitted, time: .shortened))")
+    }
+
+    /// The clock under the bars, or the night under the finger.
+    @ViewBuilder private func foot(_ lo: Double, _ hi: Double) -> some View {
+        if let picked, schedule.nights.indices.contains(picked) {
+            let n = schedule.nights[picked]
+            Text("\(n.start.formatted(date: .omitted, time: .shortened)) to \(n.end.formatted(date: .omitted, time: .shortened)), \(sleepDuration(n.inBed)) in bed")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 44)
+        } else {
             HStack {
                 Text(label(lo)); Spacer(); Text(label((lo + hi) / 2)); Spacer(); Text(label(hi))
             }
-            .font(.caption2.weight(.medium)).foregroundStyle(CoachInk.soft)
+            .font(.caption.weight(.medium)).foregroundStyle(CoachInk.soft)
             .padding(.leading, 44)
+        }
+    }
+
+    private func pick(_ i: Int) {
+        letGo?.cancel()
+        guard i != picked else { return }
+        Haptics.tick()
+        withAnimation(Pace.state) { picked = i }
+    }
+
+    private func release() {
+        letGo?.cancel()
+        letGo = Task {
+            try? await Task.sleep(for: .seconds(2.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(Pace.page) { picked = nil }
         }
     }
 

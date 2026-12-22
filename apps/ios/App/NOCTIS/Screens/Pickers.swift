@@ -1,24 +1,15 @@
 import SwiftUI
 import NoctisCore
 
-/// A round mark that is filled with a tick when the choice is the one picked.
-struct Radio: View {
-    let on: Bool
-
-    var body: some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-            .font(.title3)
-            .foregroundStyle(on ? Ink.accent : Ink.tertiary)
-            .symbolEffect(.bounce, value: on)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Warm, Calm or Professional, each with a line to show how it sounds.
+/// Warm, Calm or Professional: three of NOCTIS's faces side by side. The lit plate glides to the one you tap, its eyes come
+/// alive, and it says a sentence the way it would say it.
 struct PersonalityPicker: View {
     let selected: Personality
     let name: String
     let onPick: (Personality) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var space
 
     // As on NOCTIS's own Personality page.
     static func summary(_ p: Personality) -> String {
@@ -38,43 +29,78 @@ struct PersonalityPicker: View {
         }
     }
 
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 4))
+    }
+
     var body: some View {
-        VStack(spacing: 12) {
-            ForEach(Personality.allCases) { p in
-                let on = p == selected
-                Button {
-                    guard !on else { return }
-                    Haptics.selection()
-                    onPick(p)
-                } label: {
-                    Tile(selected: on) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .top, spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.rawValue).noctis(.headline)
-                                    Text(Self.summary(p)).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 8)
-                                Radio(on: on)
-                            }
-                            // How it sounds, as NOCTIS would say it.
-                            Text(Self.sample(p, name: name))
-                                .noctis(.small, on ? .primary : .secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(on ? Ink.accent.opacity(0.14) : Ink.fill,
-                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
+        Tile(padding: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                layout {
+                    ForEach(Personality.allCases) { p in choice(p) }
                 }
-                .buttonStyle(PressStyle(scale: 0.985))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(p.rawValue). \(Self.summary(p)). Example: \(Self.sample(p, name: name))")
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                .background {
+                    LitPlate(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .matchedGeometryEffect(id: selected, in: space, isSource: false)
+                }
+                said
             }
         }
-        .animation(Pace.state, value: selected)
+        .animation(reduceMotion ? nil : Pace.settle, value: selected)
+    }
+
+    private func choice(_ p: Personality) -> some View {
+        let on = p == selected
+        return Button {
+            guard !on else { return }
+            Haptics.selection()
+            onPick(p)
+        } label: {
+            VStack(spacing: 12) {
+                CharacterFace(personality: p, on: on).frame(maxWidth: 84)
+                Text(p.rawValue)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(on ? Brand.dawn : Ink.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 18)
+            .padding(.bottom, 13)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(scale: 0.95, haptic: false))
+        .matchedGeometryEffect(id: p, in: space)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(p.rawValue). \(Self.summary(p)). Example: \(Self.sample(p, name: name))")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if !on { onPick(p) } }
+    }
+
+    /// How it sounds, as NOCTIS would say it. The three choices already read all of this out, so VoiceOver skips it.
+    private var said: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Self.summary(selected))
+                .noctis(.small, .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+            HStack(alignment: .top, spacing: 10) {
+                Glyph(name: .quote, size: 15, color: Ink.accent).padding(.top, 4)
+                ZStack(alignment: .topLeading) {
+                    // The tallest of the three keeps the room, so the page below stays still.
+                    ForEach(Personality.allCases) { p in
+                        Text(Self.sample(p, name: name)).noctis(.body).fixedSize(horizontal: false, vertical: true).hidden()
+                    }
+                    TypedLine(text: Self.sample(selected, name: name))
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 18)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHidden(true)
     }
 }
 
@@ -84,16 +110,24 @@ struct PersonalityPicker: View {
 struct VoicePicker: View {
     let selected: Voice
     let onPick: (Voice) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var space
 
     static func isFemale(_ v: Voice) -> Bool { [.emily, .sarah, .skye].contains(v) }
     static func gender(_ v: Voice) -> String { isFemale(v) ? "Female" : "Male" }
 
     var body: some View {
-        HStack(spacing: 12) {
-            option(title: "Female", voice: .emily, on: Self.isFemale(selected))
-            option(title: "Male", voice: .smith, on: !Self.isFemale(selected))
+        Tile(padding: 8) {
+            HStack(spacing: 4) {
+                option(title: "Female", voice: .emily, on: Self.isFemale(selected))
+                option(title: "Male", voice: .smith, on: !Self.isFemale(selected))
+            }
+            .background {
+                LitPlate(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .matchedGeometryEffect(id: Self.gender(selected), in: space, isSource: false)
+            }
         }
-        .animation(Pace.state, value: selected)
+        .animation(reduceMotion ? nil : Pace.settle, value: selected)
     }
 
     private func option(title: String, voice: Voice, on: Bool) -> some View {
@@ -102,45 +136,83 @@ struct VoicePicker: View {
             Haptics.selection()
             onPick(voice)
         } label: {
-            Tile(selected: on) {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        VoiceMark(on: on, low: voice == .smith)
-                        Spacer(minLength: 8)
-                        Radio(on: on)
-                    }
-                    Text(title).noctis(.headline)
-                }
+            VStack(spacing: 12) {
+                VoiceWave(level: on ? 1 : 0, low: voice == .smith)
+                    .frame(height: 38)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(on ? Brand.dawn : Ink.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 13)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle(scale: 0.97))
+        .buttonStyle(PressStyle(scale: 0.96, haptic: false))
+        .matchedGeometryEffect(id: title, in: space)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) voice")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if !on { onPick(voice) } }
     }
 }
 
-/// Five bars like a voice: taller and quicker for the female voice, lower and slower for the male one. They move while the
-/// choice is the one picked.
-private struct VoiceMark: View {
-    let on: Bool
+/// A voice, drawn: quick and fine for the female one, long and slow for the male one. The chosen one keeps talking, softly;
+/// the other lies almost flat.
+private struct VoiceWave: View {
+    let level: Double
     let low: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+
+    private var moving: Bool { level > 0 && !reduceMotion && phase == .active }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !on || reduceMotion)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate * (low ? 3.2 : 4.4)
-            HStack(alignment: .center, spacing: 3) {
-                ForEach(0..<5, id: \.self) { i in
-                    let base: [Double] = low ? [0.35, 0.55, 0.7, 0.5, 0.3] : [0.45, 0.8, 1.0, 0.7, 0.4]
-                    let wave = on && !reduceMotion ? 0.75 + 0.25 * sin(t + Double(i) * 1.3) : 1
-                    Capsule()
-                        .fill(on ? Ink.accent : Ink.tertiary)
-                        .frame(width: 4, height: 26 * base[i] * wave)
-                }
-            }
-            .frame(height: 26)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { time in
+            let t = moving ? time.date.timeIntervalSinceReferenceDate : 0.8
+            VoiceBars(time: t, level: level, low: low)
+                .fill(level > 0 ? Brand.dawn : Ink.tertiary)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The bars at one moment. How awake they are (`level`) animates, so a voice rises when it is chosen and settles when it isn't.
+private struct VoiceBars: Shape {
+    var time: Double
+    var level: Double
+    let low: Bool
+    private static let count = 17
+
+    var animatableData: Double {
+        get { level }
+        set { level = newValue }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let step = r.width / CGFloat(Self.count)
+        let bar = min(step * 0.5, 4)
+        for i in 0..<Self.count {
+            let high = max(bar, r.height * CGFloat(height(i)))
+            let x = r.minX + step * (CGFloat(i) + 0.5)
+            p.addRoundedRect(in: CGRect(x: x - bar / 2, y: r.midY - high / 2, width: bar, height: high),
+                             cornerSize: CGSize(width: bar / 2, height: bar / 2))
+        }
+        return p
+    }
+
+    /// From 0 to 1, tallest in the middle.
+    private func height(_ i: Int) -> Double {
+        let place = (Double(i) + 0.5) / Double(Self.count)
+        let shape = sin(place * .pi)
+        let speed = low ? 2.6 : 4.4, spread = low ? 0.55 : 1.15
+        let first = sin(time * speed + Double(i) * spread)
+        let second = sin(time * speed * 0.43 - Double(i) * spread * 0.6)
+        let voice = 0.28 + 0.72 * abs(first * 0.65 + second * 0.35)
+        return shape * (0.16 * (1 - level) + voice * level)
     }
 }

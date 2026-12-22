@@ -15,7 +15,10 @@ struct EmailSheet: View {
     @State private var busy = false
     @State private var sendingReset = false
     @State private var notice: (text: String, kind: Notice.Kind)?
+    /// Each answer that wasn't right shakes the fields once.
+    @State private var shakes: CGFloat = 0
     @FocusState private var focus: Tag?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var creating: Bool { mode == 1 }
 
@@ -23,20 +26,26 @@ struct EmailSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    // NOCTIS shuts its eyes while the password is typed.
+                    DeviceView(mood: focus == .password ? .sleep : (busy ? .think : .rest), interactive: false)
+                        .frame(width: 96)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
                     Segmented(items: ["Sign in", "Create account"], selection: $mode, title: "Sign in or create an account")
                     VStack(spacing: 16) {
                         if creating {
                             NoctisField(title: "First name", text: $name, tag: Tag.name, focus: $focus, prompt: "What NOCTIS calls you",
-                                        contentType: .name, capitalization: .words)
+                                        contentType: .name, capitalization: .words, onSubmit: { focus = .email })
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                         NoctisField(title: "Email", text: $email, tag: Tag.email, focus: $focus, prompt: "you@example.com",
-                                    keyboard: .emailAddress, contentType: .emailAddress)
+                                    keyboard: .emailAddress, contentType: .emailAddress, onSubmit: { focus = .password })
                         NoctisField(title: "Password", text: $password, tag: Tag.password, focus: $focus,
                                     prompt: creating ? "At least 8 characters" : "Your password", secure: true,
                                     contentType: creating ? .newPassword : .password, submitLabel: .go, onSubmit: submit)
                     }
-                    if let notice { Notice(text: notice.text, kind: notice.kind) }
+                    .modifier(Shake(travel: 6, progress: shakes))
+                    if let notice { Notice(text: notice.text, kind: notice.kind).id(notice.text).transition(.opacity) }
                     if !creating {
                         PillButton(title: "Forgot your password?", kind: .quiet, busy: sendingReset, fills: false) { sendReset() }
                     } else {
@@ -53,7 +62,7 @@ struct EmailSheet: View {
             .background(Ink.page)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 SheetBar {
-                    PillButton(title: creating ? "Create account" : "Sign in", busy: busy) { submit() }
+                    StageButton(title: creating ? "Create account" : "Sign in", busy: busy) { submit() }
                 }
             }
             .navigationTitle("Email")
@@ -65,7 +74,14 @@ struct EmailSheet: View {
             }
         }
         .animation(Pace.page, value: mode)
+        .animation(Pace.state, value: notice?.text)
         .onChange(of: mode) { _, _ in notice = nil }
+        .task {
+            // Ready to type once the sheet is up.
+            guard !OnboardingScene.still else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled, focus == nil { focus = creating ? .name : .email }
+        }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
@@ -92,9 +108,9 @@ struct EmailSheet: View {
                 dismiss()
             } catch let error as AccountError {
                 guard error != .cancelled else { return }
-                notice = (error.message, error == .notConfigured ? .info : .error)
+                refused(error)
             } catch {
-                notice = (AccountError.failed("").message, .error)
+                refused(.failed(""))
             }
         }
     }
@@ -102,7 +118,23 @@ struct EmailSheet: View {
     private func fail(_ text: String, _ field: Tag) {
         notice = (text, .error)
         focus = field
+        shake()
         Haptics.warning()
+    }
+
+    private func shake() {
+        if !reduceMotion { withAnimation(.linear(duration: 0.4)) { shakes += 1 } }
+    }
+
+    /// What the account service said. Only a wrong answer shakes; a build without sign-in just says so.
+    private func refused(_ error: AccountError) {
+        notice = (error.message, error == .notConfigured ? .info : .error)
+        if error == .notConfigured {
+            Haptics.warning()
+        } else {
+            shake()
+            Haptics.error()
+        }
     }
 
     private func sendReset() {
@@ -116,11 +148,12 @@ struct EmailSheet: View {
             do {
                 try await model.account.sendPasswordReset(email: address)
                 notice = ("If there’s an account for \(address), a reset link is on its way.", .info)
+                Haptics.land()
             } catch let error as AccountError {
                 guard error != .cancelled else { return }
-                notice = (error.message, error == .notConfigured ? .info : .error)
+                refused(error)
             } catch {
-                notice = (AccountError.failed("").message, .error)
+                refused(.failed(""))
             }
         }
     }

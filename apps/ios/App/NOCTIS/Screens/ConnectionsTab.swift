@@ -13,23 +13,25 @@ struct ConnectionsTab: View {
     var body: some View {
         TabPage(title: "Connections", pushed: pushed) {
             PageIntro("Say “move my dentist to Friday” or “tell Maya I’m late”. NOCTIS uses these to do it. Disconnect any time.")
+                .arrives(0)
             if model.linked {
                 if model.reach == .offline {
                     Notice(text: "\(model.reachNote ?? "NOCTIS isn’t answering right now.") Connecting waits until it’s back.")
                 }
-                LabeledSection("Calendar") { calendar }
-                LabeledSection("Email") { email }
+                LabeledSection("Calendar") { calendar }.arrives(1)
+                LabeledSection("Email") { email }.arrives(2)
             } else {
-                unlinked
+                unlinked.arrives(1)
                 LabeledSection("Calendar") {
                     VStack(spacing: 12) {
                         AppleCalendarCard()
                         UpcomingTile()
                     }
                 }
+                .arrives(2)
             }
-            LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: sleep.book.latest) }
-            LabeledSection("Weather") { weather }
+            LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: sleep.book.latest) }.arrives(3)
+            LabeledSection("Weather") { weather }.arrives(4)
         }
     }
 
@@ -39,7 +41,7 @@ struct ConnectionsTab: View {
         Tile {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 14) {
-                    Glyph(name: .link, size: 24, color: Ink.accent).frame(width: 30)
+                    LitWell(side: 44) { Glyph(name: .link, size: 22, color: Ink.accent) }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Link your NOCTIS first").noctis(.headline).fixedSize(horizontal: false, vertical: true)
                         Text("Google Calendar and Gmail connect to NOCTIS, not to this phone. Apple Calendar works now, below.")
@@ -86,26 +88,30 @@ struct ConnectionsTab: View {
         }
     }
 
+    /// The way to the list of people: a row of this card under a line, not a box inside it.
     private var peopleRow: some View {
-        Button(action: actions.people) {
-            HStack(spacing: 14) {
-                Glyph(name: .people, size: 23, color: Ink.accent).frame(width: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("People NOCTIS can email").noctis(.label).fixedSize(horizontal: false, vertical: true)
-                    Text(peopleLine).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 6) {
+            Hairline()
+            Button(action: actions.people) {
+                HStack(spacing: 14) {
+                    LitWell { Glyph(name: .people, size: 18, color: Ink.accent) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("People NOCTIS can email").noctis(.label).fixedSize(horizontal: false, vertical: true)
+                        Text(peopleLine).noctis(.small, .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
+                    }
+                    Spacer(minLength: 8)
+                    Chevron()
                 }
-                Spacer(minLength: 8)
-                Chevron()
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 56)
-            .background(Ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .buttonStyle(RowPressStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens the list")
         }
-        .buttonStyle(PressStyle(scale: 0.985))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the list")
+        .animation(Pace.state, value: peopleLine)
     }
 
     private var peopleLine: String {
@@ -190,7 +196,7 @@ private struct EventList: View {
                 Text("Nothing in the next week.").noctis(.small, .secondary)
             } else {
                 VStack(alignment: .leading, spacing: 16) {
-                    ForEach(days(events)) { day in
+                    ForEach(Array(days(events).enumerated()), id: \.element.id) { index, day in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(Words.dayLabel(day.key, now: adjustNow(Date()))).noctis(.eyebrow, .accent)
                             ForEach(day.events) { event in
@@ -203,6 +209,7 @@ private struct EventList: View {
                                 .accessibilityElement(children: .combine)
                             }
                         }
+                        .arrives(index, rise: 10)
                     }
                 }
             }

@@ -37,25 +37,6 @@ struct AccountCard<Extra: View>: View {
         model.linked && conn?.available != false && !(conn == nil && model.reach != .online)
     }
 
-    private var glyphBox: some View {
-        Glyph(name: glyph, size: 22, color: Ink.accent)
-            .frame(width: 44, height: 44)
-            .background(Ink.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func words(oneLine: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // On one line both words stay whole (so the words and the button only sit side by side when they truly fit);
-            // otherwise they wrap, with the button under them.
-            Text(toolkit.title).noctis(.label).fixedSize(horizontal: oneLine, vertical: true)
-            if oneLine {
-                Text(subtitle).noctis(.small, .secondary).lineLimit(1).fixedSize(horizontal: true, vertical: false)
-            } else {
-                Text(subtitle).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
     @ViewBuilder private var action: some View {
         if showsAction {
             if conn?.linked == true {
@@ -69,29 +50,13 @@ struct AccountCard<Extra: View>: View {
     var body: some View {
         Tile {
             VStack(alignment: .leading, spacing: 14) {
-                // Words and button side by side. When they don't fit (a long address, a narrow phone, a large text size) the
-                // button goes under the words, lined up with them.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) {
-                        glyphBox
-                        words(oneLine: true).padding(.leading, 14)
-                        Spacer(minLength: 8)
-                        action
-                    }
-                    HStack(alignment: .top, spacing: 14) {
-                        glyphBox
-                        VStack(alignment: .leading, spacing: 12) {
-                            words(oneLine: false)
-                            action
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
+                ConnectionHeader(glyph: glyph, title: toolkit.title, subtitle: subtitle, linked: conn?.linked) { action }
                 Text(why).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
                 if let error { Notice(text: error, kind: .error) }
                 extra
             }
         }
+        .animation(Pace.state, value: error)
         .sheet(isPresented: $showExplainer, onDismiss: {
             guard proceedAfterExplainer else { return }
             proceedAfterExplainer = false
@@ -173,7 +138,7 @@ struct GoogleExplainer: View {
 
     var body: some View {
         ZStack {
-            Ink.page.ignoresSafeArea()
+            SheetBackdrop()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 10) {

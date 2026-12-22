@@ -7,10 +7,22 @@ import NoctisCore
 final class LinkFlow {
     var code = ""
     var localError: String?
-    /// True for a moment after linking succeeds, while the screen says so.
-    var celebrating = false
     /// True while the sheet that asks the owner to agree to sharing is open.
     var showsConsent = false
+    /// A wrong code has shaken and been cleared away: the domes are ready again while the words still say what was wrong.
+    private(set) var cleared = false
+    /// The last code didn't get through, but it may well be right: it stays in the domes.
+    private(set) var kept = false
+    /// From the moment a code is sent until its answer has been shown.
+    private var sent = false
+    @ObservationIgnored private weak var model: AppModel?
+
+    /// True for a moment after linking succeeds, while the screen says so. Worked out from the link itself, so no screen sees
+    /// "linked" for an instant without the celebration.
+    var celebrating: Bool {
+        guard sent, let model else { return false }
+        return model.linked && model.pairing == .idle
+    }
 
     func submit(_ model: AppModel) {
         guard model.pairing != .working, !model.linked else { return }
@@ -25,38 +37,138 @@ final class LinkFlow {
             return
         }
         localError = nil
+        cleared = false
+        kept = false
+        self.model = model
+        sent = true
         model.pair(code: normalized)
+    }
+
+    /// What went wrong, in words, or nil.
+    func problem(_ model: AppModel) -> String? {
+        if let localError { return localError }
+        if case .failed(let message) = model.pairing { return message }
+        return nil
+    }
+
+    func phase(_ model: AppModel) -> CodeInput.Phase {
+        if celebrating { return .success }
+        switch model.pairing {
+        case .working: return .working
+        case .failed: return cleared ? .idle : .failed
+        case .idle: return .idle
+        }
+    }
+
+    /// The celebration has been seen: the screen may move on. The used code goes once the domes are out of sight.
+    fileprivate func finish() {
+        sent = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !sent { code = "" }
+        }
+    }
+
+    /// The answer was no. A code that may be wrong is cleared away once the shake is over; when the phone was offline the code
+    /// stays, ready to send again. Gives back whether it was cleared.
+    fileprivate func failed(_ message: String, on model: AppModel) async -> Bool {
+        sent = false
+        let unsure = [BridgeError.noAnswerToCode, .invalidCode, .linkNotChecked].map(\.message)
+        guard unsure.contains(message) else {
+            kept = true
+            return false
+        }
+        let wrong = code
+        try? await Task.sleep(for: .milliseconds(750))
+        guard case .failed = model.pairing, code == wrong else { return false }
+        cleared = true
+        code = ""
+        return true
+    }
+
+    /// Something was typed: the last error is over.
+    fileprivate func typed(_ model: AppModel) {
+        guard !code.isEmpty else { return }
+        localError = nil
+        model.dismissPairingError()
+        cleared = false
+        kept = false
+    }
+
+    /// A whole code is waiting and nothing is sending it: after saying "Not now" to sharing, or when there was no connection.
+    func canSendAgain(_ model: AppModel) -> Bool {
+        guard code.count == 6 else { return false }
+        switch phase(model) {
+        case .idle: return true
+        case .failed: return kept
+        case .working, .success: return false
+        }
     }
 }
 
-/// Link this phone to NOCTIS with the code it reads out. Used in setup and on the NOCTIS tab.
+/// The six domes, what went wrong, and everything linking needs around them: the agreement before the first code is sent,
+/// links opened from elsewhere, and the moment it works.
+struct LinkCode: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var flow: LinkFlow
+    var focus: FocusState<Bool>.Binding
+    let onLinked: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            CodeInput(code: $flow.code, phase: flow.phase(model), focus: focus) { _ in flow.submit(model) }
+            if let problem = flow.problem(model) {
+                Notice(text: problem, kind: .error)
+                    .id(problem)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Pace.state, value: flow.problem(model))
+        .sheet(isPresented: $flow.showsConsent) {
+            ShareConsentSheet(mode: .ask) { flow.submit(model) }
+        }
+        .onOpenURL { url in
+            if let extracted = Pairing.parseCodeOrLink(url.absoluteString) {
+                // A new code in the domes sends itself; the same one again needs asking.
+                if flow.code == extracted { flow.submit(model) } else { flow.code = extracted }
+            }
+        }
+        .onChange(of: flow.showsConsent) { _, shows in
+            // The keyboard goes down before the agreement comes up.
+            if shows { focus.wrappedValue = false; Haptics.bloom() }
+        }
+        .onChange(of: model.pairing) { old, new in answered(old, new) }
+        .onChange(of: flow.code) { _, _ in flow.typed(model) }
+    }
+
+    private func answered(_ old: PairingState, _ new: PairingState) {
+        guard old == .working else { return }
+        if case .failed(let message) = new {
+            Task { if await flow.failed(message, on: model) { focus.wrappedValue = true } }
+        } else if new == .idle, model.linked {
+            focus.wrappedValue = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(1300))
+                flow.finish()
+                onLinked()
+            }
+        }
+    }
+}
+
+/// Link this phone to NOCTIS with the code it reads out, as the NOCTIS tab shows it.
 struct LinkPanel: View {
     @Environment(AppModel.self) private var model
     @Bindable var flow: LinkFlow
     var focus: FocusState<Bool>.Binding
-    /// How big the heading is: `.display` on the first-run screen, where it is the heading of the page.
+    /// How big the heading is: `.display` where it is the heading of the page.
     var headingSpec: TypeSpec = .title
     /// False where the page's own title already says "Link NOCTIS", so the words aren't there twice. (Saying it is done always shows.)
     var showsHeading = true
     let onLinked: () -> Void
 
-    private var phase: CodeInput.Phase {
-        if flow.celebrating { return .success }
-        switch model.pairing {
-        case .working: return .working
-        case .failed: return .failed
-        case .idle: return .idle
-        }
-    }
-
-    private var errorText: String? {
-        if let local = flow.localError { return local }
-        if case .failed(let message) = model.pairing { return message }
-        return nil
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             if model.linked && !flow.celebrating {
                 PageHeading("Linked to \(model.boardName).", spec: headingSpec)
                 Text("This phone can change NOCTIS’s settings. You can unlink it any time in Settings.")
@@ -66,41 +178,13 @@ struct LinkPanel: View {
                 if showsHeading || flow.celebrating {
                     PageHeading(flow.celebrating ? "Linked to \(model.boardName)." : "Link your NOCTIS.", spec: headingSpec)
                 }
-                Tile {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Instruction(number: 1, title: "Hold NOCTIS’s face and say “Link my phone.”", detail: "No wake word. It only listens while you hold it.")
-                        Instruction(number: 2, title: "NOCTIS reads out a six-digit code.", detail: "Type it here. It works for 10 minutes.")
-                    }
+                VStack(alignment: .leading, spacing: 12) {
+                    Instruction(number: 1, title: "Hold NOCTIS’s face and say “Link my phone.”", detail: "Keep holding while you talk.")
+                    Instruction(number: 2, title: "Type the six digits it reads out.", detail: "A code works for 10 minutes.")
                 }
-                CodeInput(code: $flow.code, phase: phase, focus: focus) { _ in flow.submit(model) }
-                if let errorText { Notice(text: errorText, kind: .error) }
+                LinkCode(flow: flow, focus: focus, onLinked: onLinked)
                 LookAround()
             }
-        }
-        .sheet(isPresented: $flow.showsConsent) {
-            ShareConsentSheet(mode: .ask) { flow.submit(model) }
-        }
-        .onOpenURL { url in
-            if let extracted = Pairing.parseCodeOrLink(url.absoluteString) {
-                flow.code = extracted
-                flow.submit(model)
-            }
-        }
-        .onChange(of: flow.showsConsent) { _, shows in
-            if shows { focus.wrappedValue = false }       // the keyboard goes down before the agreement comes up
-        }
-        .onChange(of: model.pairing) { old, new in
-            guard old == .working, new == .idle, model.linked else { return }
-            flow.celebrating = true
-            Task {
-                try? await Task.sleep(for: .milliseconds(1100))
-                flow.celebrating = false
-                onLinked()
-            }
-        }
-        .onChange(of: flow.code) { _, _ in
-            flow.localError = nil
-            model.dismissPairingError()
         }
     }
 }

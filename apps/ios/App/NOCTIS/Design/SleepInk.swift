@@ -38,6 +38,20 @@ enum SleepInk {
         }
     }
 
+    /// The night as a landscape, from the ground up: calm lies low and blue, and only what was louder climbs into the
+    /// lamplight. The change of colour sits between the loudest calm reading (0.32) and the softest loud one (0.42).
+    static let heat = Gradient(stops: [
+        .init(color: Color(hex: 0x1C2F78), location: 0), .init(color: Color(hex: 0x3B62C8), location: 0.18),
+        .init(color: Color(hex: 0x6F96EE), location: 0.32), .init(color: Color(hex: 0xC08F95), location: 0.42),
+        .init(color: Color(hex: 0xFFB36B), location: 0.54), .init(color: Color(hex: 0xFFD9AE), location: 1),
+    ])
+
+    /// The light along the top of that ground.
+    static let heatEdge = Gradient(stops: [
+        .init(color: Color(hex: 0x8FB6FF), location: 0), .init(color: Color(hex: 0xB9D3FF), location: 0.32),
+        .init(color: Color(hex: 0xFFD2A2), location: 0.46), .init(color: Color(hex: 0xFFF1DE), location: 1),
+    ])
+
     /// Top of the chart to bottom.
     static let order: [SleepStage] = SleepStage.allCases.sorted()
 }

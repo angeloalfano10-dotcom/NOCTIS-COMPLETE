@@ -1,116 +1,124 @@
 import SwiftUI
 import NoctisCore
 
-/// The first screen: NOCTIS waking up, and the ways in.
+/// The way in. On a new phone it is the opening scene (`OnboardingView`); opened from the account page it asks for a sign-in.
 struct WelcomeView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.noctisNow) private var adjustNow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openURL) private var openURL
-
-    @Environment(\.preview) private var preview
-    @Environment(\.dismiss) private var dismiss
     var signingIn = false
+
+    var body: some View {
+        if signingIn { SignInPage() } else { OnboardingView() }
+    }
+}
+
+/// Signing in, over the app. NOCTIS is the drawn one here: the page underneath is still showing the other.
+private struct SignInPage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private enum Provider { case google, apple }
 
     @State private var showEmail = LaunchState.current.showsEmail
     @State private var busy: Provider?
     @State private var notice: (text: String, kind: Notice.Kind)?
-    @State private var arrived = false
+    /// Each sign-in that worked makes the eyes hop.
+    @State private var hops = 0
+
+    private var pinned: Bool { !typeSize.isAccessibilitySize }
 
     var body: some View {
         ZStack {
             NightSky(strength: 2.2).ignoresSafeArea()
             GeometryReader { geo in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        OffhoursMark()
-                            .padding(.top, 12)
-                            .opacity(arrived ? 1 : 0)
-                        Spacer(minLength: 12)
-                        DeviceView(wakeUp: true)
-                            .frame(width: deviceWidth(in: geo.size))
-                            .frame(maxWidth: .infinity)
-                            .scaleEffect(arrived || reduceMotion ? 1 : 0.9)
-                            .offset(y: arrived || reduceMotion ? 0 : 24)
-                            .opacity(arrived ? 1 : 0)
-                        Spacer(minLength: 20)
-                        words
-                            .opacity(arrived ? 1 : 0)
-                            .offset(y: arrived || reduceMotion ? 0 : 10)
-                    }
-                    .padding(.horizontal, Metric.margin)
-                    .padding(.bottom, 16)
-                    .frame(minHeight: geo.size.height)
+                    page(geo.size)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
-        .onChange(of: model.person != nil) { _, signed in if signed && signingIn { dismiss() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinned { actions.padding(.horizontal, Metric.margin).padding(.bottom, 6).background { shade } }
+        }
+        .onChange(of: model.person != nil) { _, signed in if signed { welcomeBack() } }
         .preferredColorScheme(.dark)
+        .presentationDragIndicator(.visible)
         .sheet(isPresented: $showEmail) { EmailSheet().toasts() }
-        .onAppear {
-            guard !arrived else { return }
-            if reduceMotion { arrived = true } else { withAnimation(Pace.page.delay(0.12)) { arrived = true } }
-        }
     }
 
-    private func deviceWidth(in size: CGSize) -> CGFloat {
-        min(max(min(size.width - 72, size.height * 0.36), 190), 340)
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                EyeDots(color: .white, dot: 7)
-                TimelineView(.everyMinute) { timeline in
-                    Text(Words.nowLine(at: adjustNow(timeline.date))).noctis(.small, .nightSecondary, tabular: true)
-                }
+    private func page(_ size: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            OffhoursMark().padding(.top, 24).arrives(0)
+            Spacer(minLength: 12)
+            DeviceView(wakeUp: true, hopSignal: hops)
+                .frame(width: min(max(min(size.width - 72, size.height * 0.4), 160), 340))
+                .frame(maxWidth: .infinity)
+                .arrives(1)
+            Spacer(minLength: 20)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Sign in")
+                    .noctis(.display, .night)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .secretDemoUnlock()
+                Text("Your clock stays linked to this phone.")
+                    .noctis(.body, .nightSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text(signingIn ? "Sign in" : "Own your off hours.")
-                .noctis(.display, .night)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .secretDemoUnlock()
-            Text(signingIn ? "Your clock stays linked to this phone." : "Set your alarm on the clock and put your phone away.")
-                .noctis(.body, .nightSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .arrives(2)
+            if !pinned { actions.padding(.top, 24) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Metric.margin)
+        .padding(.bottom, 16)
+        .frame(minHeight: size.height)
+    }
+
+    private var shade: some View {
+        LinearGradient(colors: [Ink.night.opacity(0), Ink.night.opacity(0.9)], startPoint: .top, endPoint: .center)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
     }
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if let notice { Notice(text: notice.text, kind: notice.kind).padding(.bottom, 2) }
-            if !signingIn {
-                StageButton(title: model.local.onboarded ? "Continue" : "Link my NOCTIS") { model.continueAsGuest() }
-                Button("Explore without a device") { preview.start() }
-                    .frame(minHeight: 44).accessibilityHint("Uses sample data only")
-            } else {
-                // Apple's own button and Google's button as its branding guidelines draw it: not redrawn by us.
-                if model.appleSignInEnabled {
-                    AppleSignInButton(busy: busy == .apple) { start(.apple) }
-                        .disabled(busy != nil)
-                }
-                GoogleSignInButton(busy: busy == .google) { start(.google) }
-                    .disabled(busy != nil)
-                PillButton(title: "Continue with email", kind: .secondary, icon: .glyph(.mail)) {
-                    notice = nil
-                    showEmail = true
-                }
-                .disabled(busy != nil)
-                Button("Cancel") { dismiss() }.frame(minHeight: 44)
+            if let notice {
+                Notice(text: notice.text, kind: notice.kind).padding(.bottom, 2).transition(.opacity)
             }
-            SwiftUI.Link("Privacy", destination: Legal.privacy).font(.footnote).frame(minHeight: 44)
+            // Apple's own button and Google's button as its branding guidelines draw it: not redrawn by us.
+            if model.appleSignInEnabled {
+                AppleSignInButton(busy: busy == .apple) { start(.apple) }
+                    .disabled(busy != nil)
+            }
+            GoogleSignInButton(busy: busy == .google) { start(.google) }
+                .disabled(busy != nil)
+            PillButton(title: "Continue with email", kind: .secondary, icon: .glyph(.mail)) {
+                notice = nil
+                showEmail = true
+                Haptics.bloom()
+            }
+            .disabled(busy != nil)
+            HStack {
+                QuietButton(title: "Cancel") { dismiss() }
+                Spacer(minLength: 12)
+                SwiftUI.Link(destination: Legal.privacy) {
+                    Text("Privacy").noctis(.small, .nightSecondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+            }
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, Metric.margin)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
-        .background {
-            LinearGradient(colors: [Ink.night.opacity(0), Ink.night.opacity(0.9)], startPoint: .top, endPoint: .center)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
+        .padding(.top, 14)
+        .animation(Pace.state, value: notice?.text)
+    }
+
+    /// The eyes hop, then the page closes by itself.
+    private func welcomeBack() {
+        Haptics.success()
+        hops += 1
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            dismiss()
         }
     }
 
@@ -124,11 +132,16 @@ struct WelcomeView: View {
                 if provider == .google { try await model.signInWithGoogle() } else { try await model.signInWithApple() }
             } catch let error as AccountError {
                 guard error != .cancelled else { return }
-                notice = (error.message, error == .notConfigured ? .info : .error)
+                show(error.message, error == .notConfigured ? .info : .error)
             } catch {
-                notice = (AccountError.failed("").message, .error)
+                show(AccountError.failed("").message, .error)
             }
         }
+    }
+
+    private func show(_ text: String, _ kind: Notice.Kind) {
+        notice = (text, kind)
+        if kind == .error { Haptics.error() } else { Haptics.warning() }
     }
 }
 

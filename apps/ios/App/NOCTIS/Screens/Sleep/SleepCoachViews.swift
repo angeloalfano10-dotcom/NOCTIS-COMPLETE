@@ -38,62 +38,69 @@ enum CoachInk {
 
 // MARK: - Last night
 
-/// The top of the Sleep tab and of the morning: a verdict with some personality, the big number, the night drawn out.
+/// Last night at a glance: a verdict with some personality, the big number, the night as a landscape to touch, the goal.
+/// `boxed` puts it on a card, for a page whose sky may be bright.
 struct LastNightHero: View {
     let night: SleepNight
     let nights: [SleepNight]
     var eyebrow: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
-    @State private var goal = SleepGoal.shared
+    var boxed = true
 
     var body: some View {
-        let verdict = SleepCoach.verdict(for: night, among: nights)
-        Tile {
-            VStack(alignment: .leading, spacing: 14) {
-                if let eyebrow {
-                    Text(eyebrow.uppercased()).font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(Brand.dawn)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verdict.title).noctis(.hero, .night).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verdict.line).noctis(.body, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
-                }
-                if night.inBed > 0 {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(sleepDuration(night.inBed))
-                                .font(.sora(52, .light, relativeTo: .largeTitle))
-                                .monospacedDigit()
-                                .foregroundStyle(.white)
-                                .lineLimit(1).minimumScaleFactor(0.5)
-                                .contentTransition(.numericText())
-                            Text("in bed").noctis(.headline, .custom(Brand.dawn))
-                        }
-                        GoalBar(inBed: night.inBed, goal: goal.seconds, shown: shown)
-                    }
-                    .opacity(shown ? 1 : 0)
-                    .offset(y: shown ? 0 : 8)
-                }
-                if night.totalSlotCount > 0 {
-                    RoomSoundChart(night: night, height: 120)
-                    Text("Taller bars mean a louder room. Short, flat bars mean it was calm.")
-                        .font(.footnote).foregroundStyle(CoachInk.soft)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        TimeMark(symbol: "bed.double.fill", title: "In bed", time: night.start)
-                        Spacer()
-                        if let settled = night.fellAsleep {
-                            TimeMark(symbol: "moon.fill", title: "Settled", time: settled)
-                            Spacer()
-                        }
-                        TimeMark(symbol: "alarm.fill", title: "Up", time: night.end)
-                    }
-                }
-            }
+        if boxed {
+            Tile { story }
+        } else {
+            story.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onAppear {
-            if reduceMotion { shown = true } else { withAnimation(.spring(duration: 0.6, bounce: 0.25).delay(0.15)) { shown = true } }
+    }
+
+    private var story: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            words
+            if night.totalSlotCount > 0 { scape }
+            if night.inBed > 0 { GoalBar(inBed: night.inBed, goal: SleepGoal.shared.seconds) }
+        }
+    }
+
+    private var words: some View {
+        let verdict = SleepCoach.verdict(for: night, among: nights)
+        return VStack(alignment: .leading, spacing: 6) {
+            if let eyebrow {
+                Text(eyebrow).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.dawn)
+            }
+            Text(verdict.title).noctis(.hero, .night).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if night.inBed > 0 {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    RollingNumber(value: night.inBed) { sleepDuration($0) }
+                        .font(.sora(56, .light, relativeTo: .largeTitle))
+                        .foregroundStyle(.white)
+                    Text("in bed").noctis(.headline, .custom(Brand.dawn))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            }
+            Text(verdict.line).noctis(.body, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var scape: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            NightScape(night: night)
+            HStack {
+                TimeMark(symbol: "bed.double.fill", title: "In bed", time: night.start)
+                Spacer()
+                if let settled = night.fellAsleep {
+                    TimeMark(symbol: "moon.fill", title: "Settled", time: settled)
+                    Spacer()
+                }
+                TimeMark(symbol: "alarm.fill", title: "Up", time: night.end)
+            }
+            Text(night.missingSlotCount > 0
+                 ? "Higher and amber means a louder room. Low and blue means calm. Hatched means no reading."
+                 : "Higher and amber means a louder room. Low and blue means calm.")
+                .font(.footnote).foregroundStyle(CoachInk.soft)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -102,7 +109,8 @@ struct LastNightHero: View {
 struct GoalBar: View {
     let inBed: TimeInterval
     let goal: TimeInterval
-    var shown = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
 
     private var met: Bool { SleepStreak.meets(inBed, goal: goal) }
 
@@ -117,7 +125,8 @@ struct GoalBar: View {
                         .frame(width: geo.size.width * (shown ? min(1, inBed / max(goal, 1)) : 0))
                 }
             }
-            .frame(height: 10)
+            .frame(height: 8)
+            .whenFirstSeen { withAnimation(reduceMotion ? nil : .easeOut(duration: 1.1).delay(0.3)) { shown = true } }
             Label(met ? "Goal reached: \(sleepDuration(goal)) or more"
                   : "\(sleepDuration(goal - inBed)) short of your \(sleepDuration(goal)) goal",
                   systemImage: met ? "checkmark.circle.fill" : "target")
@@ -161,11 +170,11 @@ struct FigureGrid: View {
                     PlainFigure(figure: figure, shown: shown)
                         .opacity(shown ? 1 : 0)
                         .offset(y: shown ? 0 : 6)
-                        .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.25).delay(0.07 * Double(index)), value: shown)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.25).delay(0.12 * Double(index)), value: shown)
                 }
             }
         }
-        .onAppear { shown = true }
+        .whenFirstSeen { shown = true }
     }
 }
 
@@ -210,6 +219,13 @@ private struct PlainFigure: View {
         }
     }
 
+    /// A figure of this kind as the end of its bar says it.
+    private func written(_ amount: Double) -> String {
+        guard figure.kind == .restless else { return sleepDuration(amount) }
+        let n = Int(amount.rounded())
+        return n == 1 ? "once" : "\(n) times"
+    }
+
     /// Good or not, said plainly.
     private var meaning: String? {
         switch figure.trend {
@@ -241,7 +257,7 @@ private struct PlainFigure: View {
                     .foregroundStyle(CoachInk.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 if let usual = figure.usual, usual > 0 || figure.amount > 0 {
-                    CompareBars(tonight: figure.amount, usual: usual, color: trendColor, shown: shown)
+                    CompareBars(tonight: figure.amount, usual: usual, color: trendColor, shown: shown) { written($0) }
                     HStack(spacing: 4) {
                         Text(meaning ?? "").fontWeight(.semibold).foregroundStyle(trendColor)
                         if let comparison = figure.comparison, figure.trend != .same {
@@ -271,33 +287,39 @@ private struct PlainFigure: View {
     }
 }
 
-/// Two short bars: last night (coloured by whether it was better or worse) and your usual (white), same scale.
+/// Two short bars: last night (coloured by whether it was better or worse) and your usual (white), same scale, each with its
+/// number at the end.
 private struct CompareBars: View {
     let tonight: Double
     let usual: Double
     let color: Color
     let shown: Bool
+    let text: (Double) -> String
 
     var body: some View {
         let top = max(tonight, usual, 0.0001)
         VStack(alignment: .leading, spacing: 5) {
-            bar("Last night", tonight / top, color)
-            bar("Usual", usual / top, Color.white.opacity(0.55))
+            bar("This night", tonight, tonight / top, color)
+            bar("Usual", usual, usual / top, Color.white.opacity(0.55))
         }
-        .accessibilityHidden(true)
     }
 
-    private func bar(_ label: String, _ fraction: Double, _ fill: Color) -> some View {
+    private func bar(_ label: String, _ amount: Double, _ fraction: Double, _ fill: Color) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(CoachInk.soft).frame(width: 62, alignment: .leading)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(CoachInk.soft).frame(minWidth: 58, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.08))
-                    Capsule().fill(fill).frame(width: max(6, geo.size.width * (shown ? fraction : 0)))
+                    Capsule().fill(fill).frame(width: max(6, geo.size.width * CGFloat(shown ? fraction : 0)))
                 }
             }
             .frame(height: 6)
+            Text(text(amount)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(CoachInk.soft)
+                .frame(minWidth: 48, alignment: .trailing)
         }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label), \(text(amount))")
     }
 }
 
@@ -344,62 +366,130 @@ struct FeelingFace: View {
     }
 }
 
-/// Five faces to tap after waking. The answer is kept with the night and NOCTIS says something back.
+/// One of the five: the face, its name, and the lamp behind it when it is the one.
+private struct FeelingSpot: View {
+    let feeling: MorningFeeling
+    let active: MorningFeeling?
+    let rings: Int
+    let lamp: Namespace.ID
+    let still: Bool
+
+    private var on: Bool { active == feeling }
+
+    /// The other faces look toward the one that is lit.
+    private var glance: CGFloat {
+        guard let active, !on, !still else { return 0 }
+        return active.rawValue > feeling.rawValue ? 4 : -4
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                if on {
+                    Circle()
+                        .fill(LinearGradient(colors: [Color(hex: 0xFFE2C2), Brand.dawn], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: Brand.amber.opacity(0.45), radius: 14)
+                        .matchedGeometryEffect(id: "lamp", in: lamp)
+                } else {
+                    Circle().fill(Color.white.opacity(0.07))
+                }
+                FeelingFace(feeling: feeling, size: 38, color: on ? Brand.ink : .white)
+                    .offset(x: glance)
+                if on && feeling == .great { LampRings(trigger: rings).frame(width: 110, height: 110) }
+            }
+            .frame(width: 54, height: 54)
+            .scaleEffect(active == nil || still ? 1 : on ? 1.14 : 0.88)
+            .offset(y: on && !still ? -5 : 0)
+            Text(feeling.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(on ? Brand.dawn : CoachInk.soft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, minHeight: 88)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Five faces to tap after waking, or to slide along: they watch the finger, the one under it rises into the lamplight and
+/// the rest settle. The answer is kept with the night and NOCTIS says something back.
 struct FeelingPicker: View {
     let night: SleepNight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var feelings = Feelings.shared
-    @State private var bounce: MorningFeeling?
+    /// The face under the finger, before it is let go.
+    @State private var leaning: MorningFeeling?
+    @State private var rings = 0
+    @Namespace private var lamp
+
+    private static let all = MorningFeeling.allCases
 
     var body: some View {
         let chosen = feelings.byNight[night.id]
         VStack(alignment: .leading, spacing: 14) {
             Text(chosen == nil ? "How did you sleep?" : "You said").noctis(.headline, .night)
-            HStack(spacing: 8) {
-                ForEach(MorningFeeling.allCases, id: \.self) { feeling in
-                    Button {
-                        Haptics.selection()
-                        withAnimation(.spring(duration: 0.45, bounce: 0.5)) {
-                            feelings.set(feeling, for: night.id)
-                            bounce = feeling
-                        }
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(140))
-                            feeling >= .good ? Haptics.success() : Haptics.land()
-                        }
-                    } label: {
-                        VStack(spacing: 6) {
-                            FeelingFace(feeling: feeling, size: 40, color: chosen == feeling ? Brand.ink : .white)
-                                .frame(height: 30)
-                            Text(feeling.title).font(.caption.weight(.semibold))
-                                .foregroundStyle(chosen == feeling ? Brand.ink : CoachInk.soft)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 72)
-                        .background(chosen == feeling ? Brand.dawn : Color.white.opacity(0.07),
-                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .scaleEffect(bounce == feeling ? 1.06 : 1)
-                    }
-                    .buttonStyle(PressStyle())
+                .contentTransition(.opacity)
+            faces(chosen)
+            if let chosen { reply(chosen) }
+        }
+    }
+
+    private func faces(_ chosen: MorningFeeling?) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Self.all, id: \.self) { feeling in
+                FeelingSpot(feeling: feeling, active: leaning ?? chosen, rings: rings, lamp: lamp, still: reduceMotion)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(feeling.title)
-                    .accessibilityAddTraits(chosen == feeling ? .isSelected : [])
-                }
-            }
-            if let chosen {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(chosen.reply).noctis(.body, .night).fixedSize(horizontal: false, vertical: true)
-                    if let aside = Self.aside(chosen, night) {
-                        Text(aside).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
-                .id(chosen)
+                    .accessibilityAddTraits(chosen == feeling ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { choose(feeling) }
             }
         }
-        .onChange(of: bounce) { _, now in
-            guard now != nil else { return }
-            Task {
-                try? await Task.sleep(for: .milliseconds(260))
-                withAnimation(.spring(duration: 0.3)) { bounce = nil }
+        .overlay {
+            ScrubPad(onMove: { lean(to: $0, felt: true) },
+                     onEnd: { choose(Self.all[$0.column(of: Self.all.count)]) },
+                     onTap: { choose(Self.all[$0.column(of: Self.all.count)]) },
+                     onDown: { lean(to: $0, felt: false) },
+                     onLift: { withAnimation(settle) { leaning = nil } })
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func reply(_ chosen: MorningFeeling) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(chosen.reply).noctis(.body, .night).fixedSize(horizontal: false, vertical: true)
+            if let aside = Self.aside(chosen, night) {
+                Text(aside).noctis(.small, .custom(CoachInk.soft)).fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .transition(reduceMotion ? AnyTransition.opacity
+                    : AnyTransition.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+        .id(chosen)
+    }
+
+    private var settle: Animation { reduceMotion ? Pace.state : Pace.settle }
+
+    private func lean(to spot: ScrubPad.Spot, felt: Bool) {
+        let next = Self.all[spot.column(of: Self.all.count)]
+        guard next != leaning else { return }
+        if felt { Haptics.selection() }
+        withAnimation(settle) { leaning = next }
+    }
+
+    private func choose(_ feeling: MorningFeeling) {
+        withAnimation(settle) {
+            feelings.set(feeling, for: night.id)
+            leaning = nil
+        }
+        // Each answer has its own touch, from a slow heavy one to a lift.
+        switch feeling {
+        case .awful: Haptics.heartbeat()
+        case .meh: Haptics.land()
+        case .okay: Haptics.tap()
+        case .good: Haptics.bloom()
+        case .great:
+            Haptics.success()
+            rings += 1
         }
     }
 

@@ -17,6 +17,15 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
         }
     }
 
+    var glyph: GlyphData.Name {
+        switch self {
+        case .shared: return .send
+        case .receivers: return .people
+        case .kept: return .lock
+        case .choices: return .check
+        }
+    }
+
     struct Line: Identifiable {
         let glyph: GlyphData.Name
         let title: String
@@ -108,12 +117,12 @@ struct DropdownRow<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : Pace.state) { open.toggle() }
+                withAnimation(reduceMotion ? Pace.state : Pace.page) { open.toggle() }
             } label: {
                 RowItem(glyph: glyph, title: title) {
                     Image(systemName: "chevron.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Ink.tertiary)
+                        .foregroundStyle(open ? Ink.accent : Ink.tertiary)
                         .rotationEffect(.degrees(open ? 180 : 0))
                         .accessibilityHidden(true)
                 }
@@ -139,8 +148,8 @@ struct PrivacyDropdowns: View {
         Tile(padding: 0) {
             VStack(spacing: 0) {
                 ForEach(Array(PrivacyPart.allCases.enumerated()), id: \.element) { index, part in
-                    if index > 0 { Hairline().padding(.leading, Metric.rowPadding) }
-                    DropdownRow(title: part.title, open: binding(part)) {
+                    if index > 0 { RowDivider() }
+                    DropdownRow(glyph: part.glyph, title: part.title, open: binding(part)) {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(part.lines) { line in
                                 VStack(alignment: .leading, spacing: 2) {
@@ -151,7 +160,8 @@ struct PrivacyDropdowns: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Metric.rowPadding)
+                        .padding(.leading, Metric.rowInset)
+                        .padding(.trailing, Metric.rowPadding)
                     }
                 }
             }

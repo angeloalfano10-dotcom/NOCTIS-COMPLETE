@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 import NoctisCore
 
@@ -9,20 +8,20 @@ struct NightReport: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             LabeledSection("Room activity") { NightSummary(night: night) }
-            if night.totalSlotCount > 0 {
-                LabeledSection("Room sound through the night") {
-                    Tile {
-                        VStack(alignment: .leading, spacing: 14) {
-                            RoomSoundChart(night: night)
+            LabeledSection("What did NOCTIS hear?") {
+                Tile {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if night.totalSlotCount > 0 {
+                            RoomSoundChart(night: night, height: 150)
                             Text(Self.breakdown(night))
                                 .noctis(.small, .secondary, tabular: true)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityHidden(true)
                         }
+                        RoomActivity(night: night)
                     }
                 }
             }
-            LabeledSection("What did NOCTIS hear?") { sounds }
         }
     }
 
@@ -40,10 +39,6 @@ struct NightReport: View {
         case 1: return "1 louder period"
         default: return "\(count) louder periods"
         }
-    }
-
-    private var sounds: some View {
-        Tile { RoomActivity(night: night) }
     }
 
     /// Legacy formatted tag description so older imported reports remain readable.
@@ -130,29 +125,15 @@ extension SleepNight {
     }
 }
 
-/// Room-level amplitude and disturbance bursts, leaving explicit gaps for missing (`0xFF`) readings.
+/// What the chart above means in words, with every stretch that has no readings.
 private struct RoomActivity: View {
     let night: SleepNight
 
     var body: some View {
-        let readings = night.roomReadings
         let missing = night.missingPeriods
         VStack(alignment: .leading, spacing: 12) {
-            if !readings.isEmpty {
+            if night.observedSlotCount > 0 {
                 Text(NightReport.soundPeriods(night.soundPeriodCount)).noctis(.headline)
-                Chart(readings, id: \.start) { slice in
-                    RectangleMark(
-                        xStart: .value("Start", slice.start),
-                        xEnd: .value("End", min(night.end, slice.start.addingTimeInterval(SleepEpoch.seconds))),
-                        yStart: .value("Floor", 0.0),
-                        yEnd: .value("Room level", max(0.7, slice.level))
-                    )
-                    .foregroundStyle(slice.isQuietRoomSample ? SleepInk.room(.quiet) : SleepInk.room(.disturbed))
-                }
-                .chartXScale(domain: night.start...max(night.end, night.start.addingTimeInterval(SleepEpoch.seconds)))
-                .chartYAxis(.hidden)
-                .frame(height: 90)
-                .accessibilityHidden(true)
                 Text("Amber marks a louder reading or a burst. Adjacent amber intervals count as one period, not a wake-up. Gaps break a period.")
                     .noctis(.small, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
