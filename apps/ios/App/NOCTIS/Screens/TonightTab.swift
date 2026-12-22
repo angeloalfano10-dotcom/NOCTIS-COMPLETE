@@ -28,10 +28,10 @@ struct TonightTab: View {
             } ?? noAlarmHeadline(for: state.kind)
             StagePage(title: "NOCTIS", mood: mood(state, now: now), active: active,
                       startSleep: state.primaryAction == .startSleep && !starting ? beginSleep : nil,
-                      greeting: greeting, deadline: next?.at, caption: caption, knock: knockForTesting,
+                      greeting: greeting, deadline: next?.at, caption: caption,
                       openDeadline: next.flatMap { item in
                           state.canEditAlarm && model.alarms != nil && model.reach == .online ? { actions.editAlarm(item.alarm) } : nil
-                      }) {
+                      }, knock: knockForTesting) {
                 VStack(alignment: .leading, spacing: 14) {
                     if let next {
                         alarmLine(next, state: state)
