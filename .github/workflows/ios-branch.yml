@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: ios-branch-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   pictures:
@@ -96,8 +96,11 @@ jobs:
           xcodebuild test-without-building -project NOCTIS.xcodeproj -scheme NOCTIS \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
             -only-testing:NOCTISUITests/ReviewerPathTests -only-testing:NOCTISUITests/AlarmInteractionTests \
-            -parallel-testing-enabled NO > "$RUNNER_TEMP/ui.log" 2>&1 || true
+            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" -parallel-testing-enabled NO > "$RUNNER_TEMP/ui.log" 2>&1 || true
           grep -E "Test Case .*(passed|failed)|error:|Executed" "$RUNNER_TEMP/ui.log" > "$OUT/ui.log" || true
+          # What the tests saw on the way, small.
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$OUT/seen" || true
+          find "$OUT/seen" -name '*.png' -exec sips -Z 1100 {} \; > /dev/null 2>&1 || true
 
       - name: Push them
         if: always()
