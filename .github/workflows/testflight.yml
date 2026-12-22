@@ -177,10 +177,11 @@ jobs:
               grep -iE "error|entitle|provision|capab" "$RUNNER_TEMP/export.log" | sort -u | head -30 || true
               # Apple's own reasons, without anything that identifies the key or a person.
               find "${TMPDIR:-/tmp}" /var/folders -name '*.xcdistributionlogs' -type d 2>/dev/null | tail -1 | while read -r d; do
-                cat "$d"/*.log 2>/dev/null | grep -iE "\"(detail|title|code|status)\"|authentication failed|not (allowed|permitted|authorized)|forbidden|capabilit|agreement" \
+                cat "$d"/*.log 2>/dev/null | grep -iE "\"(detail|title|code|status)\" *:|authentication failed|not (allowed|permitted|authorized)|forbidden|agreement" \
                   | grep -viE "bearer|token" | cut -c1-300 | sort | uniq -c | sort -rn | head -40 || true
               done
-            } | out | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/EMAIL/g' | tee "$report/signing.txt"
+            } | out | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/EMAIL/g' > "$report/signing.txt" || true   # a report never stops the build
+            cat "$report/signing.txt"
             echo "ok=no" >> "$GITHUB_OUTPUT"; exit 0
           fi
           mkdir -p build/look && unzip -q build/local/*.ipa -d build/look
@@ -215,6 +216,7 @@ jobs:
           echo "No go: nothing is sent."
 
       - name: Send it to TestFlight
+        id: sent
         if: inputs.upload || (github.event_name == 'push' && (steps.ask.outputs.what == 'upload' || steps.go.outputs.go == 'yes'))
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -232,3 +234,14 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Say how it ended
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"; cd "$RUNNER_TEMP/report"; echo "${{ github.sha }}" > sha.txt; echo "${{ steps.sent.outcome }}" > sent.txt; echo "${{ job.status }}" > ready.txt
+          git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f "https://github.com/${{ github.repository }}.git" ci-ios-testflight
