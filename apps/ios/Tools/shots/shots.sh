@@ -30,6 +30,8 @@ while IFS='|' read -r kind name wait args <&3; do
     sim launch "$U" $ID $args "${LANGS[@]}" >/dev/null
     sleep "$wait"; snap "$OUT/$name.png"
     for i in 1 2 3 4 5; do drawn "$OUT/$name.png" && break; sleep 3; snap "$OUT/$name.png"; done
+    # Full size too, as JPEG (no transparency): the App Store pictures, 1206 x 2622 on an iPhone 17 Pro.
+    mkdir -p "$OUT/full"; sips -s format jpeg -s formatOptions 92 "$OUT/$name.png" --out "$OUT/full/$name.jpg" >/dev/null 2>&1
     sips -Z 1400 -s format jpeg -s formatOptions 88 "$OUT/$name.png" --out "$OUT/$name.jpg" >/dev/null 2>&1 && rm -f "$OUT/$name.png"
   fi
   sim spawn "$U" launchctl list 2>/dev/null | grep -q "$ID" || echo "$name: the app was not running at the end" >> "$OUT/crashes.txt"
