@@ -9,12 +9,12 @@ enum Brand {
     static let amber = Color(hex: 0xFFB36B)
     static let dawn = Color(hex: 0xFFD2A2)
     static let cream = Color(hex: 0xF5F2EC)
-    static let night = Color(hex: 0x0B0A0C)
+    static let night = Color.black
     /// Words on cream.
     static let ink = Color(hex: 0x151311)
     /// A card on the night, one step up from it.
-    static let card = Color(hex: 0x17161B)
-    static let cardRaised = Color(hex: 0x201E24)
+    static let card = Color(hex: 0x1C1C1E)
+    static let cardRaised = Color(hex: 0x2C2C2E)
     /// Second lines on the night and on the glass over the sky.
     static let soft = Color.white.opacity(0.78)
     static let hairline = Color.white.opacity(0.12)
@@ -42,9 +42,10 @@ enum SoraWeight: CaseIterable {
 }
 
 extension Font {
-    /// Sora at a fixed size, growing with the reader's text size from `relativeTo`.
+    /// The big numbers, in the system's own numerals, growing with the reader's text size. (Sora still ships: the widgets use it.)
     static func sora(_ size: CGFloat, _ weight: SoraWeight = .thin, relativeTo style: Font.TextStyle = .largeTitle) -> Font {
-        .custom(weight.fontName, size: size, relativeTo: style)
+        let system: Font.Weight = weight == .semibold ? .semibold : weight == .regular ? .regular : weight == .light ? .light : .thin
+        return .system(size: UIFontMetrics(forTextStyle: .largeTitle).scaledValue(for: size), weight: system)
     }
 }
 
@@ -198,7 +199,7 @@ struct PanelRow: View {
     }
 }
 
-/// The one big button of a page: a bar of lamplight. It glows a little on the night, sinks under the finger and springs back.
+/// The one big button of a page: white on the night. It sinks under the finger and springs back.
 struct StageButton: View {
     let title: String
     var icon: String?
@@ -217,9 +218,9 @@ struct StageButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
                 }
-                .foregroundStyle(Brand.ink)
+                .foregroundStyle(.black)
                 .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 46, color: Brand.ink).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                if busy { EyesLoader(width: 46, color: .black).transition(.scale(scale: 0.6).combined(with: .opacity)) }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
@@ -229,8 +230,6 @@ struct StageButton: View {
         .buttonStyle(LampButtonStyle())
         .disabled(busy)
         .animation(Pace.state, value: busy)
-        .padding(.horizontal, 12)
-        .padding(.top, 2)
         .accessibilityLabel(busy ? "\(title), working" : title)
     }
 }
@@ -242,10 +241,7 @@ private struct LampButtonStyle: ButtonStyle {
         configuration.label
             .background {
                 Capsule()
-                    .fill(LinearGradient(colors: [Color(hex: 0xFFE2C2), Brand.dawn, Color(hex: 0xFFBE80)], startPoint: .top, endPoint: .bottom))
-                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0)],
-                                                                   startPoint: .top, endPoint: .center), lineWidth: 1))
-                    .shadow(color: Brand.amber.opacity(configuration.isPressed ? 0.5 : 0.24), radius: configuration.isPressed ? 26 : 18, y: 5)
+                    .fill(configuration.isPressed ? Color(white: 0.86) : .white)
             }
             .opacity(enabled ? 1 : 0.5)
             .modifier(Give(pressed: configuration.isPressed, scale: 0.965))

@@ -42,9 +42,9 @@ enum InkUI {
     /// Text and icons on an accent fill.
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1B1005)
     /// The night the pages sit on, and the cards on it. In Light (which the app doesn't use) the system's own.
-    static let page = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.043, green: 0.039, blue: 0.047, alpha: 1)
+    static let page = UIColor { $0.userInterfaceStyle == .dark ? UIColor.black
         : UIColor.systemGroupedBackground.resolvedColor(with: $0) }
-    static let card = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.090, green: 0.086, blue: 0.106, alpha: 1)
+    static let card = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.110, green: 0.110, blue: 0.118, alpha: 1)
         : UIColor.secondarySystemGroupedBackground.resolvedColor(with: $0) }
     /// Errors and the ways to delete: the system's red is under 4.5 to 1 as text on white, so this is a touch deeper in Light.
     static let red = dynamic(light: 0xC4261D, dark: 0xFF7A6E, lightContrast: 0x9E1B14, darkContrast: 0xFF9A90)
@@ -120,7 +120,7 @@ enum InkRole {
 enum Metric {
     /// The page's side margins.
     static let margin: CGFloat = 20
-    static let cardRadius: CGFloat = 26
+    static let cardRadius: CGFloat = 24
     static let cardPadding: CGFloat = 18
     /// Inside a card that holds rows.
     static let rowPadding: CGFloat = 16

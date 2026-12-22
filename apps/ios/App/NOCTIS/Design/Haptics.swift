@@ -28,7 +28,7 @@ enum Haptics {
     private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
 
     /// A poke at NOCTIS: a giggle is a flick, and each step crosser hits harder, until a furious NOCTIS rumbles.
-    static func poke(_ level: NoctisScene.Temper) {
+    static func poke(_ level: FaceLife.Temper) {
         switch level {
         case .giggle: light.impactOccurred(intensity: 0.7)
         case .hey: medium.impactOccurred(intensity: 0.7)

@@ -65,7 +65,7 @@ struct PillButton: View {
 
     private var role: InkRole {
         switch kind {
-        case .primary: return .onAccent
+        case .primary: return .custom(.black)
         case .secondary: return .primary
         case .quiet: return .accent
         case .destructive: return .error
@@ -103,22 +103,16 @@ struct PillButton: View {
     @ViewBuilder private var backdrop: some View {
         switch kind {
         case .primary:
-            Capsule().fill(Ink.accent).overlay(rim(0.5))
+            Capsule().fill(.white)
         case .secondary:
-            Capsule().fill(Ink.fill).overlay(rim(0.2))
+            Capsule().fill(Ink.fill)
         case .quiet:
             Color.clear
         case .destructive:
-            Capsule().fill(Ink.red.opacity(0.12)).overlay(Capsule().strokeBorder(Ink.red.opacity(0.22), lineWidth: 0.75))
+            Capsule().fill(Ink.card)
         case .light:
             Capsule().fill(Color.white)
         }
-    }
-
-    /// Light catching the top edge.
-    private func rim(_ strength: Double) -> some View {
-        Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(strength), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom),
-                               lineWidth: 0.75)
     }
 
     @ViewBuilder private func iconView(_ icon: ButtonIcon) -> some View {
@@ -151,21 +145,20 @@ struct SmallPill: View {
                 // One line at every ordinary text size, never broken across lines. At the accessibility sizes the words can
                 // be wider than the screen, so there they wrap.
                 Text(title)
-                    .noctis(.eyebrow, prominent ? .onAccent : tone)
+                    .noctis(.eyebrow, prominent ? .custom(.black) : tone)
                     .multilineTextAlignment(.center)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: typeSize.isAccessibilitySize)
                     .opacity(busy ? 0 : 1)
                 if busy {
-                    EyesLoader(width: 34, color: prominent ? Ink.onAccent : Ink.secondary)
+                    EyesLoader(width: 34, color: prominent ? .black : Ink.secondary)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
             .frame(minHeight: 34)
-            .background(Capsule().fill(prominent ? Ink.accent : Ink.fill))
-            .overlay(Capsule().strokeBorder(CardRim.gradient, lineWidth: 0.75))
+            .background(Capsule().fill(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(Ink.fill)))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -180,7 +173,7 @@ struct SmallPill: View {
 
 // MARK: - Surfaces
 
-/// A card: a pane of dark glass on the night, a little lighter at the top where the light falls on it. It holds rows or one
+/// A card on the night, in the system's own grey. It holds rows or one
 /// complete thought, never another card.
 struct Tile<Content: View>: View {
     var selected = false
@@ -200,8 +193,6 @@ struct Tile<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { pane }
-            // Lit from above, like glass: a brighter top edge fading down the sides.
-            .overlay(shape.strokeBorder(CardRim.gradient, lineWidth: 0.75).allowsHitTesting(false))
             .overlay(shape.strokeBorder(Ink.accent, lineWidth: 2).opacity(selected ? 1 : 0).allowsHitTesting(false))
             .clipShape(shape)
             .animation(Pace.state, value: selected)
@@ -213,8 +204,7 @@ struct Tile<Content: View>: View {
     }
 
     private var pane: some View {
-        shape.fill(Ink.card.opacity(0.66))
-            .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.055), .white.opacity(0)], startPoint: .top, endPoint: .center)))
+        shape.fill(Ink.card)
     }
 }
 
