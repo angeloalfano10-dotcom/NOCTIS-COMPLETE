@@ -123,6 +123,8 @@ jobs:
           report="$RUNNER_TEMP/report"; mkdir -p "$report"
           exec > >(tee "$report/rights.txt") 2>&1
           set -eux
+          # The archive as it was built: what is sent if Apple won't sign the one with permissions.
+          cp -R build/NOCTIS.xcarchive build/Plain.xcarchive
           app=build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app
           # Read to the end, into a file: closing the pipe early makes xcodebuild fail.
           xcodebuild -project NOCTIS.xcodeproj -scheme NOCTIS -configuration Release -destination 'generic/platform=iOS' -showBuildSettings > "$RUNNER_TEMP/settings.txt" 2>/dev/null || true
@@ -163,16 +165,30 @@ jobs:
           options upload build/ExportOptions.plist
           out() { sed -e "s/$TEAM_ID/TEAM/g" -e "s/$KEY_ID/KEY/g" -e "s/$ISSUER_ID/ISSUER/g"; }
           report="$RUNNER_TEMP/report"; mkdir -p "$report"
-          if ! xcodebuild -exportArchive -archivePath build/NOCTIS.xcarchive -exportPath build/local -exportOptionsPlist build/ExportLocal.plist \
+          sign() {
+            rm -rf build/local
+            xcodebuild -exportArchive -archivePath build/NOCTIS.xcarchive -exportPath build/local -exportOptionsPlist build/ExportLocal.plist \
             -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1; then
-            grep -iE "error|entitle|provision|capab" "$RUNNER_TEMP/export.log" | out | sort -u | head -40 | tee "$report/signing.txt"; exit 1
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1
+          }
+          if ! sign && ! { sleep 20; sign; }; then
+            {
+              echo "Not signed with permissions."
+              grep -iE "error|entitle|provision|capab" "$RUNNER_TEMP/export.log" | sort -u | head -30 || true
+              # Apple's own reasons, without anything that identifies the key or a person.
+              find "${TMPDIR:-/tmp}" /var/folders -name '*.xcdistributionlogs' -type d 2>/dev/null | tail -1 | while read -r d; do
+                cat "$d"/*.log 2>/dev/null | grep -iE "\"(detail|title|code|status)\"|authentication failed|not (allowed|permitted|authorized)|forbidden|capabilit|agreement" \
+                  | grep -viE "bearer|token" | cut -c1-300 | sort | uniq -c | sort -rn | head -40 || true
+              done
+            } | out | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/EMAIL/g' | tee "$report/signing.txt"
+            echo "ok=no" >> "$GITHUB_OUTPUT"; exit 0
           fi
           mkdir -p build/look && unzip -q build/local/*.ipa -d build/look
           for part in build/look/Payload/NOCTIS.app build/look/Payload/NOCTIS.app/PlugIns/NoctisWidgets.appex; do
             echo "== $(basename "$part")"; codesign -d --entitlements - --xml "$part" 2>/dev/null | plutil -convert xml1 -o - - | grep -E "key|string" || true
           done | out | tee "$report/signing.txt"
-          [ "$(grep -c 'group.tech.offhours.noctis' "$report/signing.txt")" -ge 2 ] || { echo "::error::The App Group is missing, so the widgets would be empty."; exit 1; }
+          [ "$(grep -c 'group.tech.offhours.noctis' "$report/signing.txt")" -ge 2 ] || { echo "::warning::The App Group is missing, so the widgets would be empty."; echo "ok=no" >> "$GITHUB_OUTPUT"; exit 0; }
+          echo "ok=yes" >> "$GITHUB_OUTPUT"
 
       - name: Say it is ready
         if: always()
@@ -205,8 +221,13 @@ jobs:
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
+          archive=build/NOCTIS.xcarchive
+          if [ "${{ steps.signed.outputs.ok }}" != yes ]; then
+            echo "::warning::Sent without the app's permissions: widgets can't read from the app until Apple signs them."
+            archive=build/Plain.xcarchive
+          fi
           xcodebuild -exportArchive \
-            -archivePath build/NOCTIS.xcarchive \
+            -archivePath "$archive" \
             -exportOptionsPlist build/ExportOptions.plist \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
