@@ -97,13 +97,16 @@ final class OnboardingScene {
     func go(_ next: Step) {
         guard next != step else { return }
         begun = true
+        opening?.cancel()
         if !lit { withAnimation(.easeOut(duration: 0.3)) { settle() } }
         withAnimation(Pace.page) { step = next }
+        Haptics.bloom()
         world.faint.target = 1
         world.arrive(place(next))
         // The link and wake steps say for themselves where the eyes look.
         if next == .welcome || next == .done { mood = .open }
         if next == .done, let alarm { world.show(time: Double(alarm.hour * 60 + alarm.minute)) }
+        if next == .done { opening = Task { await playNight() } }
     }
 
     private func place(_ step: Step) -> World.Place {
@@ -129,6 +132,42 @@ final class OnboardingScene {
         // Anything but a look lets the eyes go where they like again.
         if case .look = mood {} else { world.face.look(0, 0, for: 0.1) }
         world.stir()
+    }
+
+    /// The alarm is set, so here is the night it ends: the sun goes, the stars turn, NOCTIS sleeps, and the first light comes up at
+    /// the very minute it will ring.
+    private func playNight() async {
+        guard let alarm, !holdsStill, await pause(3300) else { return }
+        let ring = alarm.hour * 60 + alarm.minute
+        mood = .sleepy
+        world.visiting = true
+        world.star.target = 1
+        world.house.target = 0.35
+        world.day.feel(1.5, 2.45)
+        world.day.target = Double(ring) > world.now ? Double(ring) : Double(ring) + 1440
+        guard await pause(700) else { return }
+        mood = .closed
+        for beat in 0..<9 {
+            Haptics.room(0.08 + 0.05 * Double(beat % 3))
+            world.stir()
+            guard await pause(330) else { return }
+        }
+        world.star.target = 0
+        world.house.target = 1
+        mood = .happy
+        world.face.act(.proud)
+        Haptics.heartbeat()
+    }
+
+    /// A digit of the code went in, or came out: NOCTIS looks at it, and the water under it feels it.
+    func typed(_ count: Int, of all: Int, more: Bool) {
+        guard step == .link, !holdsStill else { return }
+        let x = (Double(max(0, count - 1)) / Double(max(1, all - 1)) - 0.5) * 2
+        if more {
+            world.drop(x * 9, 9, 0.8)
+            world.face.act(.blink)
+            if count == all { world.jump(0.5) }
+        }
     }
 
     /// NOCTIS has confirmed something. The haptic belongs to whoever learned it.

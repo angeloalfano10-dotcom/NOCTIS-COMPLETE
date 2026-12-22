@@ -19,6 +19,12 @@ struct OnboardingView: View {
                 }
             }
             .opacity(scene.leaving ? 0 : 1)
+            if scene.step != .welcome {
+                StepsLine(step: scene.step)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .opacity(scene.leaving ? 0 : 1)
+                    .transition(.opacity)
+            }
         }
         .preferredColorScheme(.dark)
         .onChange(of: reduceMotion) { _, now in
@@ -68,18 +74,15 @@ struct WelcomePage: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Own your off hours.")
-                .noctis(.display, .night)
-                .fixedSize(horizontal: false, vertical: true)
+            WordByWord(text: "Own your off hours.", shown: scene.words)
                 .accessibilityAddTraits(.isHeader)
                 .secretDemoUnlock()
             Text("Set your alarm on the clock and put your phone away.")
                 .noctis(.body, .nightSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .rises(scene.words, after: 0.55)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(scene.words ? 1 : 0)
-        .offset(y: scene.words ? 0 : 16)
     }
 
     private var actions: some View {
@@ -222,5 +225,74 @@ struct QuietButton: View {
         }
         .buttonStyle(PressStyle())
         .opacity(enabled ? 1 : 0.4)
+    }
+}
+
+/// How far along: three short lines under the clock of the phone, the ones behind you lit.
+private struct StepsLine: View {
+    let step: OnboardingScene.Step
+    private var at: Int { step == .link ? 0 : step == .wake ? 1 : 2 }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3, id: \.self) { i in
+                Capsule()
+                    .fill(.white.opacity(i <= at ? 0.95 : 0.28))
+                    .frame(width: i == at ? 26 : 12, height: 4)
+            }
+        }
+        .animation(Pace.settle, value: at)
+        .padding(.top, 8)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(at + 1) of 3")
+    }
+}
+
+/// A headline that comes out of the dark one word after another.
+struct WordByWord: View {
+    let text: String
+    let shown: Bool
+
+    var body: some View {
+        WordFlow(gap: 9, line: 2) {
+            ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { i, word in
+                Text(String(word))
+                    .noctis(.display, .night)
+                    .fixedSize()
+                    .rises(shown, after: Double(i) * 0.13)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+/// Words side by side, on to the next line where one doesn't fit.
+private struct WordFlow: Layout {
+    let gap: CGFloat
+    let line: CGFloat
+
+    private func places(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, tall: CGFloat = 0, wide: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += tall + line; tall = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + gap
+            wide = max(wide, x - gap)
+            tall = max(tall, size.height)
+        }
+        return (points, CGSize(width: wide, height: y + tall))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        places(subviews, width: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, point) in zip(subviews, places(subviews, width: bounds.width).points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
     }
 }

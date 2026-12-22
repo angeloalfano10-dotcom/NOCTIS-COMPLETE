@@ -56,6 +56,7 @@ private struct LinkStep: View {
                 .animation(Pace.state, value: flow.code.isEmpty)
         }
         .onChange(of: mood, initial: true) { _, now in scene.mood = now }
+        .onChange(of: flow.code) { old, new in scene.typed(new.count, of: 6, more: new.count > old.count) }
         .onChange(of: phase) { _, now in if now == .success { scene.celebrate() } }
         .task {
             // The keyboard comes up by itself, once NOCTIS has moved to its place.
@@ -356,7 +357,7 @@ private struct DoneStep: View {
 
     var body: some View {
         StepPage(start: 600, touch: 250...590) {
-            StepWords(title: title, detail: "NOCTIS has confirmed it. You can put your phone away tonight.").arrives(0)
+            StepWords(title: title, detail: "NOCTIS has it. Put your phone away tonight, and see your night as mountains in the morning.").arrives(0)
         } bar: {
             StageButton(title: "Done", action: leave).arrives(2)
         }

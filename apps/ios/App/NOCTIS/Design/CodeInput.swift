@@ -8,7 +8,7 @@ struct DomeShape: Shape {
     }
 }
 
-/// Where the six-digit code NOCTIS read out is typed. Each digit drops into a dome that lights up like an eye, and a glow
+/// Where the six-digit code NOCTIS read out is typed. Each digit drops into a box that lights up, and a glow
 /// travels ahead of it to the next one. The digits are typed into one real text field laid over them, so paste, the
 /// keyboard's code suggestion and VoiceOver all work.
 struct CodeInput: View {
@@ -25,7 +25,7 @@ struct CodeInput: View {
     @State private var hopTick = 0
     @State private var breathing = false
     @State private var submitted = ""
-    /// The last digit each dome held, so a digit can be seen leaving.
+    /// The last digit each box held, so a digit can be seen leaving.
     @State private var held: [Int: Character] = [:]
     /// How many digits were there before the last change: a pasted code lands one digit after another.
     @State private var before = 0
@@ -143,7 +143,7 @@ struct CodeInput: View {
         return Double(max(0, i - before)) * 0.045
     }
 
-    /// The glow round the dome the next digit goes in. It travels from dome to dome as the digits land.
+    /// The glow round the box the next digit goes in. It travels from box to box as the digits land.
     private var caret: some View {
         GeometryReader { geo in
             let width = (geo.size.width - Self.gap * CGFloat(length - 1)) / CGFloat(length)
@@ -160,7 +160,7 @@ struct CodeInput: View {
     }
 }
 
-/// One dome of the code: dark until its digit drops in.
+/// One box of the code: dark until its digit drops in.
 private struct CodeCell: View {
     let digit: String
     let filled: Bool
@@ -168,26 +168,26 @@ private struct CodeCell: View {
     let wait: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var light: Color { phase == .success ? Brand.dawn : Brand.cream }
+    private var light: Color { phase == .success ? Color(hex: 0x5FD68B) : .white }
 
     private var edge: Color {
         switch phase {
         case .failed: return Ink.red
-        case .success: return Brand.dawn
+        case .success: return .clear
         default: return Color.white.opacity(filled ? 0 : 0.2)
         }
     }
 
     var body: some View {
         ZStack {
-            DomeShape().fill(Ink.card)
-            DomeShape()
+            CodeShape().fill(Ink.card)
+            CodeShape()
                 .fill(light)
                 .scaleEffect(filled || reduceMotion ? 1 : 0.5)
                 .opacity(filled ? 1 : 0)
-            DomeShape().stroke(edge, lineWidth: phase == .failed ? 2 : 1)
+            CodeShape().stroke(edge, lineWidth: phase == .failed ? 2 : 1)
             Text(digit)
-                .noctis(.code, .custom(Brand.ink), tabular: true)
+                .noctis(.code, .custom(.black), tabular: true)
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
                 .padding(.horizontal, 4)
@@ -204,22 +204,22 @@ private struct CodeCell: View {
     }
 }
 
-/// Lamplight round the dome that is waiting, slowly brighter and dimmer.
+/// Lamplight round the box that is waiting, slowly brighter and dimmer.
 private struct CaretGlow: View {
     let alive: Bool
     @State private var bright = false
 
     var body: some View {
-        DomeShape()
-            .stroke(Brand.dawn, lineWidth: 5)
-            .shadow(color: Brand.amber.opacity(0.9), radius: 9)
+        CodeShape()
+            .stroke(.white, lineWidth: 3)
+            .shadow(color: .white.opacity(0.6), radius: 8)
             .opacity(alive && bright ? 0.5 : 1)
             .animation(alive ? Pace.ambient(0.9) : Pace.state, value: bright)
             .onChange(of: alive, initial: true) { _, now in bright = now }
     }
 }
 
-/// The domes breathe one after another while NOCTIS checks the code: a wave, not a spinner.
+/// The boxs breathe one after another while NOCTIS checks the code: a wave, not a spinner.
 private struct Breath: ViewModifier {
     let on: Bool
     let index: Int
@@ -230,4 +230,9 @@ private struct Breath: ViewModifier {
             .scaleEffect(on ? 0.95 : 1)
             .animation(on ? Pace.ambient(0.6).delay(Double(index) * 0.1) : Pace.state, value: on)
     }
+}
+
+/// The outline of one box of the code.
+private struct CodeShape: Shape {
+    func path(in rect: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: min(16, rect.width * 0.32), style: .continuous) }
 }
