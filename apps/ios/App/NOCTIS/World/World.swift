@@ -119,8 +119,8 @@ final class World {
     /// Set by the clock view: called after every step.
     var painters: [ObjectIdentifier: (Double) -> Void] = [:]
 
-    init(ranges: Ranges = Ranges()) {
-        self.ranges = ranges
+    init(ranges: Ranges? = nil) {
+        self.ranges = ranges ?? Ranges()
         face.feeling = .open
     }
 
