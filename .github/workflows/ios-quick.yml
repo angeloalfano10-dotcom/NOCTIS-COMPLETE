@@ -4,6 +4,9 @@ name: iOS quick pictures
 # uses. They land on the branch ci-ios-quick. The whole app with its tests is ios-branch.yml.
 on:
   workflow_dispatch:
+  push:
+    branches: ["ios-*"]
+    paths: [".github/ios-quick-request"]
 
 concurrency:
   group: ios-quick-${{ github.ref }}

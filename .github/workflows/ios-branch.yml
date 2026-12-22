@@ -1,8 +1,8 @@
 name: iOS branch tests
 
 # For design work on a branch named ios-*: builds the whole app, runs the unit tests and walks through it in the simulator, and
-# pushes the logs to the branch ci-ios-pictures, so the work can be checked from a computer without a Mac.
-# Runs when .github/ios-full-request changes (the quick pictures are ios-quick.yml). [quick] in the commit message: only build. Tools/shots/shots.txt says which screens are pictured.
+# pushes what happened to the branches ci-ios-test-unit, -reviewer, -alarm and -store (the App Store pictures).
+# Runs when .github/ios-full-request changes.
 on:
   push:
     branches: ["ios-*"]
@@ -14,29 +14,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pictures:
-    name: Build, test and pictures
+  build:
+    name: Build
     runs-on: macos-26-intel
-    timeout-minutes: 70
-    permissions:
-      contents: write
-    defaults:
-      run:
-        working-directory: apps/ios
+    timeout-minutes: 45
+    defaults: {run: {working-directory: apps/ios}}
     env:
       DERIVED: ${{ github.workspace }}/build/DerivedData
-      OUT: ${{ github.workspace }}/out
     steps:
       - uses: actions/checkout@v4
-
-      - name: Tools and project
+      - name: Project
         run: |
-          mkdir -p "$OUT"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-          bin="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -1)"
-          "$bin" generate
-
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP/x"
+          "$(find "$RUNNER_TEMP/x" -type f -name xcodegen -perm -u+x | head -1)" generate
       - uses: actions/cache@v5
         with:
           path: apps/ios/SourcePackages
@@ -46,10 +37,51 @@ jobs:
           path: build/DerivedData
           key: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
           restore-keys: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-
-
-      - name: Simulator
-        id: sim
+      - name: The Metal compiler, which Xcode 26 keeps apart
+        run: xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Build
         run: |
+          xcodebuild build-for-testing -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$DERIVED" ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 \
+            -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=YES -quiet > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -80; exit 1; }
+      - uses: actions/cache/save@v5
+        with:
+          path: build/DerivedData
+          key: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: products
+          path: build/DerivedData/Build/Products
+          retention-days: 1
+
+  # Each group on its own Mac, each test with a time limit, so one that hangs is named and the others still finish.
+  tests:
+    name: Tests (${{ matrix.name }})
+    needs: build
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: unit, only: "-only-testing:NOCTISTests"}
+          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests"}
+          - {name: alarm, only: "-only-testing:NOCTISUITests/AlarmInteractionTests"}
+          - {name: store, only: "-only-testing:NOCTISUITests/StoreScreenshotTests"}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: products
+          path: products
+      - name: Test
+        timeout-minutes: 28
+        run: |
+          mkdir -p out
+          # Artifacts forget which files may run.
+          find products -type f \( -perm -u+x -o -exec sh -c 'file -b "$1" | grep -q Mach-O' _ {} \; \) -exec chmod +x {} +
           udid=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           best=None
@@ -59,74 +91,22 @@ jobs:
               for d in ds:
                   if d['name']=='iPhone 17 Pro' and (best is None or v>best[0]): best=(v,d['udid'])
           print(best[1])")
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$udid" || true
-
-      - name: The Metal compiler, which Xcode 26 keeps apart
-        run: xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
-
-      - name: Build
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing -project NOCTIS.xcodeproj -scheme NOCTIS \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
-            -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=YES -quiet > "$OUT/build.log" 2>&1 \
-            && echo ok > "$OUT/build.status" || { echo failed > "$OUT/build.status"; grep -E "error:" "$OUT/build.log" | sort -u | head -80; exit 1; }
-
-      # Kept as soon as it is built, so a later step that fails never costs the next build its head start.
-      - uses: actions/cache/save@v5
-        continue-on-error: true
-        with:
-          path: build/DerivedData
-          key: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
-
-      - name: Unit tests
-        if: "!contains(github.event.head_commit.message, '[quick]')"
-        continue-on-error: true
-        run: |
-          xcodebuild test-without-building -project NOCTIS.xcodeproj -scheme NOCTIS \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
-            -only-testing:NOCTISTests -parallel-testing-enabled NO > "$RUNNER_TEMP/unit.log" 2>&1 || true
-          grep -E "Test Case .*(passed|failed)|error:|Executed" "$RUNNER_TEMP/unit.log" > "$OUT/unit.log" || true
-
-      - name: The ways through the app
-        if: "!contains(github.event.head_commit.message, '[quick]')"
-        continue-on-error: true
-        run: |
-          xcodebuild test-without-building -project NOCTIS.xcodeproj -scheme NOCTIS \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
-            -only-testing:NOCTISUITests/ReviewerPathTests -only-testing:NOCTISUITests/AlarmInteractionTests \
-            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" -parallel-testing-enabled NO > "$RUNNER_TEMP/ui.log" 2>&1 || true
-          grep -E "Test Case .*(passed|failed)|error:|Executed" "$RUNNER_TEMP/ui.log" > "$OUT/ui.log" || true
-          # What the tests saw on the way, small.
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$OUT/seen" || true
-          find "$OUT/seen" -name '*.png' -exec sips -Z 1100 {} \; > /dev/null 2>&1 || true
-
-      - name: Push them
+          xcrun simctl boot "$udid" || true; xcrun simctl bootstatus "$udid" > /dev/null
+          xcodebuild test-without-building -xctestrun "$(ls products/*.xctestrun | head -1)" -destination "id=$udid" \
+            ${{ matrix.only }} -resultBundlePath "$RUNNER_TEMP/r.xcresult" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 \
+            2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E "Test Case .*(started|passed|failed)|error:|Executed|crash|exceeded" | tee out/log.txt || true
+      - name: What was seen
         if: always()
+        run: |
+          mkdir -p out; tail -60 "$RUNNER_TEMP/all.log" > out/tail.txt || true
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path out/seen || true
+          [ "${{ matrix.name }}" = store ] || find out/seen -name '*.png' -exec sips -Z 1100 {} \; > /dev/null 2>&1 || true
+          find out/seen -type f -size +20M -delete || true
+          cd out; echo "${{ github.sha }}" > sha.txt
+          git init -q && git checkout -q -b "ci-ios-test-${{ matrix.name }}" && git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c http.postBuffer=524288000 -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f "https://github.com/${{ github.repository }}.git" "ci-ios-test-${{ matrix.name }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$OUT"
-          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-          films="$RUNNER_TEMP/films"; mkdir -p "$films"
-          for f in *.mp4; do
-            [ -f "$f" ] || continue
-            avconvert --preset Preset960x540 --source "$f" --output "$films/$f" --replace >/dev/null 2>&1 || cp "$f" "$films/$f"
-            rm -f "$f"
-          done
-          send() { # folder, branch: one fresh commit, tried three times
-            cd "$1"; echo "${{ github.sha }}" > sha.txt; du -sh .
-            git init -q && git checkout -q -b "$2" && git add -A
-            git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "From run ${{ github.run_id }} on ${{ github.sha }}"
-            for i in 1 2 3; do
-              git -c http.postBuffer=524288000 -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" \
-                push -f "https://github.com/${{ github.repository }}.git" "$2" && return 0
-              sleep 5
-            done
-            return 1
-          }
-          ok=0
-          (send "$OUT" ci-ios-pictures) || ok=1
-          (send "$films" ci-ios-films) || ok=1
-          exit $ok
