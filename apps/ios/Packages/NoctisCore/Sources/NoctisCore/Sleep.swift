@@ -1,7 +1,6 @@
 import Foundation
 
-/// A phase of sleep, reserved for legacy non-sound-only data or external sources.
-/// Sound-only NOCTIS nights do not observe or claim sleep stages.
+/// A phase of sleep. NOCTIS estimates them from room sound (`SleepStages`); every screen that shows one says it is an estimate.
 public enum SleepStage: String, Codable, Sendable, CaseIterable, Comparable {
     case awake, rem, light, deep
 
@@ -17,7 +16,7 @@ public enum SleepStage: String, Codable, Sendable, CaseIterable, Comparable {
     public var title: String {
         switch self {
         case .awake: return "Awake"
-        case .rem: return "Dream sleep"
+        case .rem: return "REM sleep"
         case .light: return "Light sleep"
         case .deep: return "Deep sleep"
         }
@@ -260,7 +259,7 @@ public enum SleepStager {
 // MARK: - A night
 
 /// One tracked night built from room-level samples (`epochs`), keeping missing (`FF`) slots explicit.
-/// Sound-only nights label observed quiet time, disturbance counts, and missing periods without stage claims.
+/// Its sleep stages are an estimate, worked out when asked (`estimatedStages`) and never stored as if they had been measured.
 public struct SleepNight: Codable, Equatable, Sendable, Identifiable {
     public var id: UUID
     public var start: Date

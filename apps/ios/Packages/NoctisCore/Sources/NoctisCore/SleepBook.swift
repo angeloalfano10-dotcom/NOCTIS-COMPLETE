@@ -176,4 +176,71 @@ public enum SampleSleep {
     }
 
     public static func emptyWeek() -> [SleepNight] { [] }
+
+    /// Mulberry32, so the made-up nights are the same here and in `Tools/preview/nights.js`.
+    struct Dice {
+        var seed: UInt32
+        mutating func roll() -> Double {
+            seed = seed &+ 0x6D2B_79F5
+            var t = (seed ^ (seed >> 15)) &* (1 | seed)
+            t = (t &+ ((t ^ (t >> 7)) &* (61 | t))) ^ t
+            return Double(t ^ (t >> 14)) / 4_294_967_296
+        }
+    }
+
+    /// A made-up night with a hidden true course. NOCTIS only gets the sound of it, as it would for real.
+    static func heard(seed: UInt32, hours: Double = 7.5, latency: Double = 14, cycle: Double = 92, busy: Double = 1,
+                      noises: [(at: Double, long: Double)] = []) -> (slots: [SleepStages.Slot?], truth: [SleepStage]) {
+        var dice = Dice(seed: seed)
+        let n = Int((hours * 120).rounded())
+        var truth: [SleepStage] = (0..<n).map { i in
+            let m = Double(i) / 2 - latency
+            guard m >= 0, i <= n - 6 else { return .awake }
+            let c = Int(m / cycle), p = m / cycle - Double(c)
+            let deep = [0.62, 0.56, 0.36, 0.1, 0, 0], rem = [0.93, 0.84, 0.76, 0.7, 0.66, 0.66]
+            let d = c < deep.count ? deep[c] : 0, q = c < rem.count ? rem[c] : 0.66
+            return p > q ? .rem : p > 0.14 && p < 0.14 + d ? .deep : .light
+        }
+        for noise in noises {
+            let from = Int(noise.at * 120)
+            for i in from..<max(from, min(n, from + Int((noise.long * 2).rounded(.up)))) { truth[i] = .awake }
+        }
+        let slots: [SleepStages.Slot?] = truth.map { s in
+            let awake = s == .awake
+            let chance: Double
+            switch s {
+            case .awake: chance = 0.75
+            case .rem: chance = 0.06 * busy
+            case .light: chance = 0.13 * busy
+            case .deep: chance = 0.018 * busy
+            }
+            let hit = dice.roll() < chance
+            let level = (awake ? 9 : 2) + dice.roll() * 3 + (hit ? 4 + dice.roll() * 8 : 0)
+            return .init(level: level, bursts: hit ? 1 + Int(dice.roll() * (awake ? 4 : 2)) : 0)
+        }
+        return (slots, truth)
+    }
+
+    /// Four weeks of nights, the last one ending this morning: the preview and the pictures use them.
+    public static func month(endingOn day: Date, calendar: Calendar = .current) -> [SleepNight] {
+        let today = calendar.startOfDay(for: day)
+        return (0..<28).map { i in
+            var dice = Dice(seed: UInt32(i * 77 + 5))
+            let last = i == 27
+            let wake = last ? 408 : 398 + Int(dice.roll() * 34), bed = last ? 1400 : 1368 + Int(dice.roll() * 84)
+            var noises: [(at: Double, long: Double)] = [(3.35, 7)]
+            if !last { noises = dice.roll() > 0.55 ? [(1 + dice.roll() * 4.5, 3 + dice.roll() * 14)] : [] }
+            let latency = 9 + dice.roll() * 14, cycle = 89 + dice.roll() * 7
+            let busy = last ? 1 : 0.6 + dice.roll() * dice.roll() * 3.4
+            let slots = heard(seed: UInt32(i + 40), hours: Double(wake + 1440 - bed) / 60, latency: latency, cycle: cycle,
+                              busy: busy, noises: noises).slots
+            let morning = calendar.date(byAdding: .day, value: i - 27, to: today) ?? today
+            let start = morning.addingTimeInterval(Double(bed - 1440) * 60)
+            let epochs = slots.enumerated().compactMap { k, s in
+                s.map { SleepEpoch(start: start.addingTimeInterval(Double(k) * SleepEpoch.seconds), level: $0.level, movements: $0.bursts) }
+            }
+            return SleepNight(id: UUID(uuidString: String(format: "00000000-0000-0000-0001-%012x", i)) ?? UUID(), start: start,
+                              end: start.addingTimeInterval(Double(slots.count) * SleepEpoch.seconds), epochs: epochs, sample: true)
+        }
+    }
 }

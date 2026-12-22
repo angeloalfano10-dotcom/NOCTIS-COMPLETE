@@ -14,8 +14,8 @@ enum StageMood: Equatable {
     case cross(Double)
 }
 
-/// NOCTIS in 3D, standing on a stone sill: one scene shared by every page, so it keeps its pose from page to page. Lit by
-/// the sky: the key light comes from where the sun or the moon is on the arc, so the shadow falls on the sill away from it.
+/// NOCTIS in 3D, on a floor of black glass in a dark studio: one scene shared by every page, so it keeps its pose from page to
+/// page. One lamp lights it, and the lamp stands where the sun or the moon is, so the light travels round it as time does.
 /// Centimetres. Print dimensions guide the silhouette, with softened edges for the small display.
 @MainActor
 final class NoctisScene {
@@ -32,6 +32,8 @@ final class NoctisScene {
     /// The pose NOCTIS rests in: turned a little so its right side, with the vents, shows.
     static let restAngle: Float = -0.5
 
+    /// Follows the phone's tilt a little; NOCTIS turns inside it.
+    private let sway = SCNNode()
     private let spin = SCNNode()
     private let body = SCNNode()
     private let front = SCNNode()
@@ -39,9 +41,7 @@ final class NoctisScene {
     private var face: SCNNode?
     private var mood: StageMood?
 
-    // The sill and the light
-    private let sillTopMaterial = SCNMaterial()
-    private let sillFrontMaterial = SCNMaterial()
+    // The light
     private let key = SCNNode()
     private let fill = SCNNode()
     private let rim = SCNNode()
@@ -56,15 +56,15 @@ final class NoctisScene {
         self.still = still
         buildCamera()
         buildBody()
-        buildSill()
+        buildFloor()
         buildLights()
         spin.addChildNode(body)
         spin.eulerAngles.y = Self.restAngle
-        scene.rootNode.addChildNode(spin)
+        sway.addChildNode(spin)
+        scene.rootNode.addChildNode(sway)
         buildScreenArt()
-        buildSteam()
         setMood(.open)
-        if !still { startQuirks() }
+        if !still { startLiving() }
     }
 
     // MARK: - Camera
@@ -105,12 +105,12 @@ final class NoctisScene {
 
     private var framing: Framing?
 
-    func frame(_ f: Framing, animated: Bool = true) {
+    func frame(_ f: Framing, animated: Bool = true, over seconds: TimeInterval = 0.45) {
         guard f.screenHeight > 100, f.pointsPerCentimetre > 1, f != framing else { return }
         framing = f
         let aim = Self.aim(f)
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = animated ? 0.45 : 0
+        SCNTransaction.animationDuration = animated ? seconds : 0
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         camera.camera?.fieldOfView = aim.fov
         camera.eulerAngles = aim.angles
@@ -440,61 +440,61 @@ final class NoctisScene {
 
     // MARK: - Touch
 
-    /// While a finger drags across the page: NOCTIS turns with it, and its eyes follow.
-    func followPull(_ fraction: CGFloat) {
-        SCNTransaction.begin()
-        SCNTransaction.animationDuration = fraction == 0 ? 0.18 : 0
-        eyes.position.y = Self.eyeY - Float(fraction) * 0.72
-        SCNTransaction.commit()
-    }
+    private var dragBase: Float?
 
+    /// A finger turns NOCTIS like something on a turntable, all the way round if it likes.
     func drag(by points: CGFloat) {
-        let angle = Self.restAngle + Float(points / 160)
-        spin.removeAction(forKey: "settle")
-        spin.eulerAngles.y = max(min(angle, 1.1), -1.6)
-        contactTurn.removeAction(forKey: "settle")
-        contactTurn.eulerAngles.y = spin.eulerAngles.y
-        eyes.position.x = Float(max(min(points / 260, 1), -1)) * 0.45
+        if dragBase == nil {
+            spin.removeAction(forKey: "settle")
+            contactTurn.removeAction(forKey: "settle")
+            dragBase = spin.presentation.eulerAngles.y - Float(points / 150)
+        }
+        turn(to: (dragBase ?? Self.restAngle) + Float(points / 150))
     }
 
-    /// The finger lifted: NOCTIS turns back to its rest, slowly.
-    func endDrag() {
-        let settle = SCNAction.rotateTo(x: 0, y: CGFloat(Self.restAngle), z: 0, duration: 1.1, usesShortestUnitArc: true)
-        settle.timingMode = .easeInEaseOut
-        spin.runAction(.sequence([.wait(duration: 0.25), settle]), forKey: "settle")
-        contactTurn.runAction(.sequence([.wait(duration: 0.25), settle]), forKey: "settle")
-        var dx: Float = 0
-        if case let .look(x, _) = mood { dx = Float(x) * 0.5 }
+    private func turn(to angle: Float) {
+        spin.eulerAngles.y = angle
+        contactTurn.eulerAngles.y = angle
+    }
+
+    /// The finger lifted: NOCTIS keeps turning with the speed it was given, slows, and after a moment comes back round.
+    func endDrag(velocity: CGFloat = 0) {
+        dragBase = nil
+        let coast = max(min(velocity / 150 * 0.42, 5), -5)
+        let away = SCNAction.rotateBy(x: 0, y: coast, z: 0, duration: 1.3)
+        away.timingFunction = { t in 1 - pow(1 - t, 3) }
+        let home = SCNAction.rotateTo(x: 0, y: CGFloat(Self.restAngle), z: 0, duration: 1.8, usesShortestUnitArc: true)
+        home.timingMode = .easeInEaseOut
+        let settle = SCNAction.sequence([away, .wait(duration: 1.1), home])
+        spin.runAction(settle, forKey: "settle")
+        contactTurn.runAction(settle, forKey: "settle")
+    }
+
+    /// The lamp swells once and settles: NOCTIS has heard you.
+    func pulse() {
+        guard !still, !dark, let light = key.light else { return }
+        let base = keyLevel
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = 0.5
-        eyes.position.x = dx
+        SCNTransaction.animationDuration = 0.16
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeOut)
+        light.intensity = base * 1.55
         SCNTransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            guard let self, !self.dark else { return }
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0.95
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeOut)
+            light.intensity = self.keyLevel
+            SCNTransaction.commit()
+        }
     }
 
-    /// A hop: up and back down on the sill.
-    func hop() {
-        // Tracks over the resting values, like the landing: a hop can never leave NOCTIS floating.
-        guard !spin.animationKeys.contains("hop.move"), !launched else { return }
-        spin.addAnimation(Self.track("position", duration: 0.37, samples: 24) { t in
-            let s = t * 0.37
-            let y = s < 0.17 ? 1.1 * Self.easeOut(s / 0.17) : 1.1 * (1 - Self.easeIn((s - 0.17) / 0.2))
-            return NSValue(scnVector3: SCNVector3(0, Float(y), 0))
-        }, forKey: "hop.move")
-        spin.addAnimation(Self.track("scale", duration: 0.55, samples: 24) { t in
-            let s = t * 0.55
-            let y: Double
-            switch s {
-            case ..<0.37: y = 1
-            case ..<0.43: y = 1 - 0.05 * ((s - 0.37) / 0.06)
-            default: y = 0.95 + 0.05 * Self.easeOut((s - 0.43) / 0.12)
-            }
-            return NSValue(scnVector3: SCNVector3(1, Float(y), 1))
-        }, forKey: "hop.scale")
-        // The footprint fades as NOCTIS leaves the stone and comes back as it lands.
-        let base = Double(contact.opacity)
-        contact.addAnimation(Self.track("opacity", duration: 0.37, samples: 16) { t in
-            NSNumber(value: base * (1 - 0.55 * sin(t * .pi)))
-        }, forKey: "hop.fade")
+    /// A tap on NOCTIS: it blinks, and the light answers.
+    func poke() {
+        if let face, Self.blinks(mood ?? .open), !frozen {
+            face.runAction(.sequence([Self.scaleY(from: 1, to: 0.06, duration: 0.07), Self.scaleY(from: 0.06, to: 1, duration: 0.14)]))
+        }
+        pulse()
     }
 
     /// Squeezes a node to `to` of its height (SceneKit's own scale action is the same on every axis).
@@ -505,228 +505,34 @@ final class NoctisScene {
         }
     }
 
-    // MARK: - Temper
-
-    /// How cross a run of pokes has made NOCTIS.
-    enum Temper: Int, Comparable {
-        case giggle, hey, annoyed, angry, furious
-        static func < (a: Temper, b: Temper) -> Bool { a.rawValue < b.rawValue }
-    }
-
-    private var anger: Double = 0
-    private var lastPoke = Date.distantPast
-    private var calm: DispatchWorkItem?
-    private var tint: Double = 0
-    private let steamLeft = SCNNode(), steamRight = SCNNode()
-    private var steam: [SCNParticleSystem] = []
-
-    /// A tap on NOCTIS. The first few make it giggle; keep going and it gets cross, then red in the face with steam coming
-    /// out of its sides. Left alone for a couple of seconds, it cools down and forgives you.
-    @discardableResult
-    func poke() -> Temper {
-        let now = Date()
-        // Every tap shows: a slow, steady run of taps still gets it red by the fifth or sixth.
-        anger = max(0, anger - now.timeIntervalSince(lastPoke) * 0.07) + 0.2
-        anger = min(anger, 1.3)
-        lastPoke = now
-        quirkToken += 1
-        calm?.cancel()
-        let level: Temper
-        switch anger {
-        case ..<0.25: level = .giggle
-        case ..<0.45: level = .hey
-        case ..<0.65: level = .annoyed
-        case ..<0.85: level = .angry
-        default: level = .furious
-        }
-        show(level)
-        let work = DispatchWorkItem { [weak self] in self?.coolDown() }
-        calm = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
-        return level
-    }
-
-    /// Testing mode: NOCTIS in `level`, moving, then cooling down as after real pokes.
-    func testTemper(_ level: Temper) {
-        anger = [0.1, 0.35, 0.55, 0.75, 1.1][level.rawValue]
-        calm?.cancel()
-        show(level)
-        let work = DispatchWorkItem { [weak self] in self?.coolDown() }
-        calm = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
-    }
-
-    /// Testing mode: one of the little things NOCTIS does on its own, now.
-    func testQuirk() { quirk() }
-
-    /// Puts NOCTIS in `level` at once, for pictures.
-    func showTemper(_ level: Temper) {
-        anger = [0.1, 0.35, 0.55, 0.75, 1.1][level.rawValue]
-        show(level, still: true)
-    }
-
-    private func show(_ level: Temper, still: Bool = false) {
-        switch level {
-        case .giggle:
-            overrideMood(.happy)
-            if !still { wiggle(amplitude: 0.07, cycles: 2, duration: 0.42); hop() }
-            setTint(0, duration: 0.3)
-            setSteam(0)
-        case .hey:
-            overrideMood(.surprised)
-            if !still { wiggle(amplitude: 0.05, cycles: 3, duration: 0.3) }
-            setTint(0.16, duration: 0.3)
-            setSteam(0)
-        case .annoyed:
-            overrideMood(.cross(0.3))
-            if !still { wiggle(amplitude: 0.06, cycles: 4, duration: 0.32) }
-            setTint(0.42, duration: 0.35)
-            setSteam(0)
-        case .angry:
-            overrideMood(.cross(0.7))
-            if !still { wiggle(amplitude: 0.08, cycles: 6, duration: 0.4) }
-            setTint(0.74, duration: 0.35)
-            setSteam(10)
-        case .furious:
-            overrideMood(.cross(1))
-            if !still { wiggle(amplitude: 0.1, cycles: 10, duration: 0.6); stomp() }
-            setTint(1, duration: 0.3)
-            setSteam(70)
-        }
-    }
-
-    private func coolDown() {
-        let wasCross = anger >= 0.5
-        anger = 0
-        setSteam(0)
-        // Back to marble within about four seconds of the last poke.
-        setTint(0, duration: 1.4)
-        guard wasCross else { overrideMood(nil); return }
-        // A huff: it looks away for a moment before it lets it go.
-        overrideMood(.look(x: -0.85, y: -0.25))
-        let token = quirkToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
-            guard let self, self.quirkToken == token else { return }
-            self.overrideMood(nil)
-        }
-    }
-
-    /// Shakes NOCTIS from side to side, dying away.
-    private func wiggle(amplitude: Double, cycles: Double, duration: TimeInterval) {
-        body.removeAction(forKey: "wiggle")
-        let action = SCNAction.customAction(duration: duration) { node, elapsed in
-            let t = Double(elapsed) / duration
-            node.eulerAngles.z = Float(amplitude * sin(t * cycles * 2 * .pi) * (1 - t))
-        }
-        body.runAction(.sequence([action, .run { $0.eulerAngles.z = 0 }]), forKey: "wiggle")
-    }
-
-    /// A furious little stamp: a squash on the sill.
-    private func stomp() {
-        guard spin.action(forKey: "stomp") == nil else { return }
-        spin.runAction(.sequence([Self.scaleY(from: 1, to: 0.9, duration: 0.07), Self.scaleY(from: 0.9, to: 1.04, duration: 0.1),
-                                  Self.scaleY(from: 1.04, to: 1, duration: 0.12)]), forKey: "stomp")
-    }
-
-    /// Red in the face: the whole case warms towards red, and glows a little at the top of the scale.
-    private func setTint(_ target: Double, duration: TimeInterval) {
-        guard let material = Self.printedCase.firstMaterial else { return }
-        let from = shownTint
-        tint = target
-        func apply(_ k: Double) {
-            shownTint = k
-            material.multiply.contents = UIColor(red: 1, green: CGFloat(1 - 0.66 * k), blue: CGFloat(1 - 0.7 * k), alpha: 1)
-            material.emission.contents = UIColor(red: CGFloat(0.32 * k * k), green: CGFloat(0.03 * k * k), blue: CGFloat(0.02 * k * k), alpha: 1)
-        }
-        tintTimer?.invalidate()
-        guard duration > 0, !still else { apply(target); return }
-        // A timer, not a scene action: the colour must come back even when no view is drawing this scene (the night
-        // screen took over), or NOCTIS would stay red.
-        let start = Date()
-        // On the main run loop in every mode, so it keeps fading while a page scrolls.
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { timer in
-            let t = min(1, Date().timeIntervalSince(start) / duration)
-            MainActor.assumeIsolated { apply(from + (target - from) * t * t * (3 - 2 * t)) }
-            if t >= 1 { timer.invalidate() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        tintTimer = timer
-    }
-
-    private var tintTimer: Timer?
-    /// The tint on the case right now, mid-fade included, so a new fade starts from what is on screen.
-    private var shownTint: Double = 0
-    private let tinter = SCNNode()
-
-    private func buildSteam() {
-        scene.rootNode.addChildNode(tinter)
-        for (node, side) in [(steamLeft, Float(-1)), (steamRight, Float(1))] {
-            node.position = SCNVector3(side * 4.75, 6.4, -0.6)
-            let system = NoctisSteam.system(side: side)
-            node.addParticleSystem(system)
-            steam.append(system)
-            body.addChildNode(node)
-        }
-    }
-
-    private func setSteam(_ rate: CGFloat) {
-        for s in steam { s.birthRate = still ? 0 : rate }
-    }
-
-    // MARK: - Quirks
+    // MARK: - Alive
 
     private var quirkToken = 0
 
-    /// Little things NOCTIS does on its own when nobody is touching it: glances round, blinks twice, stretches, wiggles.
-    private func startQuirks() {
-        let tick = SCNAction.sequence([.wait(duration: 11, withRange: 9), .run { [weak self] _ in
-            DispatchQueue.main.async { self?.quirk() }
+    /// Left alone, NOCTIS now and then glances to one side and back. Tilting the phone looks a little way round it.
+    private func startLiving() {
+        let glance = SCNAction.sequence([.wait(duration: 14, withRange: 10), .run { [weak self] _ in
+            DispatchQueue.main.async { self?.glance() }
         }])
-        quirkClock.runAction(.repeatForever(tick))
-        scene.rootNode.addChildNode(quirkClock)
+        clock.runAction(.repeatForever(glance))
+        scene.rootNode.addChildNode(clock)
+        sway.runAction(.repeatForever(.customAction(duration: 60) { node, _ in
+            let v = MotionSource.shared.vector
+            node.eulerAngles.y += (Float(v.x) * 0.16 - node.eulerAngles.y) * 0.12
+            node.eulerAngles.x += (Float(v.y) * 0.05 - node.eulerAngles.x) * 0.12
+        }))
     }
 
-    private let quirkClock = SCNNode()
+    private let clock = SCNNode()
 
-    private func quirk() {
-        guard override == nil, anger == 0, !frozen, !launched else { return }
-        switch pageMood {
-        case .open, .look, .happy: break
-        default: return
-        }
+    private func glance() {
+        guard override == nil, !frozen, !dark, pageMood == .open else { return }
         quirkToken += 1
         let token = quirkToken
-        func later(_ s: Double, _ block: @escaping () -> Void) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
-                guard let self, self.quirkToken == token else { return }
-                block()
-            }
-        }
-        switch Int.random(in: 0..<6) {
-        case 0, 1:
-            // A glance to one side, then the other, then back.
-            let side = Bool.random() ? 1.0 : -1.0
-            overrideMood(.look(x: 0.85 * side, y: 0.15))
-            later(1.1) { self.overrideMood(.look(x: -0.6 * side, y: 0.1)) }
-            later(2.0) { self.overrideMood(nil) }
-        case 2:
-            // Two quick blinks.
-            if let face {
-                let blink = SCNAction.sequence([Self.scaleY(from: 1, to: 0.08, duration: 0.07), Self.scaleY(from: 0.08, to: 1, duration: 0.1)])
-                face.runAction(.sequence([blink, .wait(duration: 0.12), blink]))
-            }
-        case 3:
-            // A stretch: up on its toes for a second.
-            spin.runAction(.sequence([Self.scaleY(from: 1, to: 1.06, duration: 0.45), .wait(duration: 0.35),
-                                      Self.scaleY(from: 1.06, to: 1, duration: 0.3)]))
-            overrideMood(.happy)
-            later(1.2) { self.overrideMood(nil) }
-        case 4:
-            wiggle(amplitude: 0.05, cycles: 2, duration: 0.6)
-        default:
-            // A look up, at whatever it's wearing or at the sky.
-            overrideMood(.look(x: 0.1, y: 1))
-            later(1.4) { self.overrideMood(nil) }
+        overrideMood(.look(x: Bool.random() ? 0.6 : -0.6, y: 0.1))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.quirkToken == token else { return }
+            self.overrideMood(nil)
         }
     }
 
@@ -758,9 +564,10 @@ final class NoctisScene {
     func viewAttached(_ on: Bool, view: SCNView? = nil) {
         viewsShowing = max(0, viewsShowing + (on ? 1 : -1))
         if let view { on ? views.add(view) : views.remove(view) }
-        // A safety net: whatever happened while no view was drawing, NOCTIS is back on its sill when it shows again.
-        // Only the resting values are set: a landing that is playing keeps playing over them.
-        if on && !launched { settleHome() }
+        if !still, viewsShowing > 0 != tilting {
+            tilting.toggle()
+            tilting ? MotionSource.shared.acquire() : MotionSource.shared.release()
+        }
     }
 
     /// True when a view on screen is drawing NOCTIS now, so the alarm moment will be seen.
@@ -770,10 +577,11 @@ final class NoctisScene {
         }
     }
 
+    private var tilting = false
     private var alarmToken = 0
 
     /// An alarm was just set: the eyes close, the time appears on NOCTIS's screen, a tick is drawn under it with a buzz,
-    /// NOCTIS hops, and the eyes come back, happy. Timed on the main queue and faded with transactions, not scene actions,
+    /// the light swells, and the eyes come back. Timed on the main queue and faded with transactions, not scene actions,
     /// so it plays the same every time and can never leave the eyes hidden.
     func showAlarmSet(time: String, suffix: String?, hold: Bool = false) {
         let frames = (0...14).map { NoctisScreenArt.alarmSet(time: time, suffix: suffix, tick: CGFloat($0) / 14) }
@@ -811,8 +619,7 @@ final class NoctisScene {
         for i in 1...14 { at(0.62 + 0.03 * Double(i)) { art?.diffuse.contents = frames[i] } }
         at(1.08) {
             Haptics.success()
-            self.hop()
-            self.overrideMood(.happy)
+            self.pulse()
         }
         at(3.1) { Self.animate(0.3) { self.screenArt.opacity = 0 } }
         at(3.4) { Self.animate(0.25) { self.eyes.opacity = 1 } }
@@ -838,204 +645,81 @@ final class NoctisScene {
         SCNTransaction.commit()
     }
 
-    // MARK: - Dressing up
+    // MARK: - Lights down, lights up
 
-    private var season: NoctisSeason?
-    private var worn: SCNNode?
-    private var beside: SCNNode?
+    /// True from Start sleep until the morning.
+    private(set) var dark = false
+    /// How far the studio's lights are up, 0 to 1. At 0 only a thread of light runs along NOCTIS's edge.
+    private var house: Double = 1
+    private var keyLevel: CGFloat = 0
 
-    /// Puts on what NOCTIS wears for `next`, taking off the last thing.
-    func dress(for next: NoctisSeason) {
-        guard next != season else { return }
-        season = next
-        worn?.removeFromParentNode()
-        beside?.removeFromParentNode()
-        let props = NoctisProps.build(next)
-        worn = props.worn
-        beside = props.beside
-        if let worn { body.addChildNode(worn) }
-        if let beside { ledge.addChildNode(beside) }
-    }
-
-    // MARK: - Off into the night
-
-    private(set) var launched = false
-
-    /// Start sleep: the sill sinks away under NOCTIS and it rises off it, hovering, ready to go up. It stays in the picture:
-    /// the night screen fades in over it with NOCTIS in the very same spot and carries the trip on into space.
-    ///
-    /// Moves are Core Animation tracks over the final values, never scene actions: the nodes hold where they end up at
-    /// once, and the tracks only play over them. A view that stops drawing halfway can't leave NOCTIS anywhere odd.
-    func liftOff() {
-        guard !launched else { return }
-        launched = true
-        landToken += 1
+    /// Start sleep: the lamp goes down over `seconds`, the eyes close, and a thin edge of light is left, breathing slowly.
+    func goDark(over seconds: TimeInterval = 2.4) {
+        guard !dark else { return }
+        dark = true
+        house = 0
         quirkToken += 1
-        calm?.cancel()
-        anger = 0
-        setSteam(0)
-        setTint(0, duration: 0.25)
         clearScreen()
-        overrideMood(.happy)
-        spin.removeAllActions()
-        spin.removeAllAnimations()
-        body.removeAction(forKey: "wiggle")
-        body.eulerAngles.z = 0
-        ledge.removeAllActions()
-        ledge.removeAllAnimations()
-        let lift = Double(Self.liftHeight)
-        // A little crouch with a shiver, as if winding up, then a spring up off the stone.
-        spin.position = SCNVector3(0, Self.liftHeight, 0)
-        spin.scale = SCNVector3(1, 1, 1)
-        spin.addAnimation(Self.track("position", duration: 0.79) { t in
-            let s = t * 0.79
-            let x = s < 0.24 ? 0.07 * sin(s * 90) : 0
-            let y = s < 0.24 ? 0 : lift * Self.easeOut((s - 0.24) / 0.55)
-            return NSValue(scnVector3: SCNVector3(Float(x), Float(y), 0))
-        }, forKey: "launch.move")
-        spin.addAnimation(Self.track("scale", duration: 0.94) { t in
-            let s = t * 0.94
-            let y: Double
-            switch s {
-            case ..<0.2: y = 1 - 0.1 * (s / 0.2)
-            case ..<0.24: y = 0.9
-            case ..<0.42: y = 0.9 + 0.13 * Self.easeOut((s - 0.24) / 0.18)
-            case ..<0.79: y = 1.03
-            default: y = 1.03 - 0.03 * Self.easeOut((s - 0.79) / 0.15)
-            }
-            return NSValue(scnVector3: SCNVector3(1, Float(y), 1))
-        }, forKey: "launch.scale")
-        // The ledge drops away below.
-        ledge.position = SCNVector3(0, -34, 0)
-        ledge.opacity = 0
-        ledge.addAnimation(Self.track("position", duration: 0.82) { t in
-            let s = t * 0.82
-            let y = s < 0.22 ? 0 : -34 * Self.easeIn((s - 0.22) / 0.6)
-            return NSValue(scnVector3: SCNVector3(0, Float(y), 0))
-        }, forKey: "launch.move")
-        ledge.addAnimation(Self.track("opacity", duration: 0.82) { t in
-            let s = t * 0.82
-            return NSNumber(value: s < 0.47 ? 1 : max(0, 1 - (s - 0.47) / 0.35))
-        }, forKey: "launch.fade")
+        overrideMood(.closed)
+        if let lastLook { apply(lastLook, duration: seconds) }
+        Self.animate(seconds) { self.eyes.opacity = 0.32 }
+        guard !still else { return }
+        let breath = CABasicAnimation(keyPath: "intensity")
+        breath.fromValue = Self.edge
+        breath.toValue = Self.edge * 0.38
+        breath.duration = 3.6
+        breath.autoreverses = true
+        breath.repeatCount = .infinity
+        breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        breath.beginTime = CACurrentMediaTime() + seconds
+        rim.light?.addAnimation(breath, forKey: "breath")
     }
 
-    /// How far NOCTIS hovers above where the sill was when the night screen takes over.
-    static let liftHeight: Float = 1.2
-
-    private var landToken = 0
-
-    /// Back home after the night: the sill comes back up and NOCTIS drops onto it with a bump. NOCTIS is home the moment
-    /// this is called; `animated` plays the drop over that (by default only when a view is drawing the scene).
-    func land(animated: Bool? = nil) {
-        guard launched else { return }
-        launched = false
-        landToken += 1
-        let token = landToken
-        spin.removeAllActions()
-        spin.removeAllAnimations()
-        ledge.removeAllActions()
-        ledge.removeAllAnimations()
-        contact.removeAllActions()
-        contact.removeAllAnimations()
-        clearScreen()
-        settleHome()
-        let footprint = lastLook.map { CGFloat(0.18 + 0.22 * min($0.stage.spread / 14, 1)) } ?? 0.3
-        contact.opacity = footprint
-        guard animated ?? (viewsShowing > 0) else {
-            overrideMood(nil)
-            return
-        }
-        ledge.addAnimation(Self.track("position", duration: 0.6) { t in
-            NSValue(scnVector3: SCNVector3(0, Float(-34 * (1 - Self.easeOut(t))), 0))
-        }, forKey: "land.move")
-        ledge.addAnimation(Self.track("opacity", duration: 0.35) { t in NSNumber(value: t) }, forKey: "land.fade")
-        spin.addAnimation(Self.track("position", duration: 1.0) { t in
-            let y = t < 0.45 ? 34 : 34 * (1 - Self.easeIn((t - 0.45) / 0.55))
-            return NSValue(scnVector3: SCNVector3(0, Float(y), 0))
-        }, forKey: "land.move")
-        spin.addAnimation(Self.track("scale", duration: 1.34) { t in
-            let s = t * 1.34
-            let y: Double
-            switch s {
-            case ..<1.0: y = 1
-            case ..<1.08: y = 1 - 0.12 * ((s - 1.0) / 0.08)
-            case ..<1.22: y = 0.88 + 0.15 * Self.easeOut((s - 1.08) / 0.14)
-            default: y = 1.03 - 0.03 * Self.easeOut((s - 1.22) / 0.12)
-            }
-            return NSValue(scnVector3: SCNVector3(1, Float(y), 1))
-        }, forKey: "land.scale")
-        contact.addAnimation(Self.track("opacity", duration: 1.2) { t in
-            let s = t * 1.2
-            return NSNumber(value: s < 1.0 ? 0 : Double(footprint) * (s - 1.0) / 0.2)
-        }, forKey: "land.fade")
-        overrideMood(.surprised)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self, self.landToken == token else { return }
-            Haptics.land()
-            self.overrideMood(.happy)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
-            guard let self, self.landToken == token else { return }
+    /// The morning: the light comes back up over `seconds` and the eyes open partway through.
+    func comeBack(over seconds: TimeInterval = 0.8) {
+        guard dark else { return }
+        dark = false
+        house = 1
+        quirkToken += 1
+        let token = quirkToken
+        rim.light?.removeAnimation(forKey: "breath", blendOutDuration: 0.6)
+        if let lastLook { apply(lastLook, duration: seconds) }
+        Self.animate(seconds * 0.6) { self.eyes.opacity = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds * 0.55) { [weak self] in
+            guard let self, self.quirkToken == token else { return }
             self.overrideMood(nil)
         }
     }
 
-    /// NOCTIS on its sill, as it should be when nothing is moving it.
-    private func settleHome() {
-        spin.position = SCNVector3(0, 0, 0)
-        spin.scale = SCNVector3(1, 1, 1)
-        ledge.position = SCNVector3(0, 0, 0)
-        ledge.opacity = 1
-    }
+    /// The edge light at night.
+    private static let edge: CGFloat = 420
 
-    /// A keyframe track sampled from `value(t)`, t from 0 to 1, played over whatever the node holds.
-    private static func track(_ keyPath: String, duration: TimeInterval, samples: Int = 48,
-                              _ value: (Double) -> Any) -> CAKeyframeAnimation {
-        let a = CAKeyframeAnimation(keyPath: keyPath)
-        a.values = (0...samples).map { value(Double($0) / Double(samples)) }
-        a.duration = duration
-        a.calculationMode = .linear
-        return a
-    }
-    private static func easeIn(_ t: Double) -> Double { let c = min(max(t, 0), 1); return c * c }
-    private static func easeOut(_ t: Double) -> Double { let c = min(max(t, 0), 1); return 1 - (1 - c) * (1 - c) }
+    /// The floor and the footprint on it.
+    private let ledge = SCNNode()
 
-    /// The sill, its lip, the footprint and whatever stands beside NOCTIS: they drop away together at Start sleep.
-    let ledge = SCNNode()
+    // MARK: - The floor
 
-    // MARK: - The sill
+    /// Lights that reach the floor: only the lamp, so everything past its pool stays black.
+    private static let onFloor = 4
 
-    private func buildSill() {
-        for (material, roughness) in [(sillTopMaterial, 0.8), (sillFrontMaterial, 0.9)] {
-            material.lightingModel = .physicallyBased
-            material.diffuse.contents = Self.stoneImage
-            material.diffuse.wrapS = .repeat
-            material.diffuse.wrapT = .repeat
-            material.diffuse.contentsTransform = SCNMatrix4MakeScale(10, 3, 1)
-            material.roughness.contents = roughness
-            material.metalness.contents = 0.0
-            material.multiply.contents = UIColor(white: 0.9, alpha: 1)
-        }
-        // The mockup's slab: 240 cm long, 19 cm deep, its top level with NOCTIS's base and its front edge 10 cm in front.
-        let depth: CGFloat = 19, frontZ: CGFloat = 10
-        let slab = SCNBox(width: 240, height: 60, length: depth, chamferRadius: 0)
-        slab.materials = [sillFrontMaterial, sillFrontMaterial, sillFrontMaterial, sillFrontMaterial, sillTopMaterial, sillFrontMaterial]
-        let slabNode = SCNNode(geometry: slab)
-        slabNode.position = SCNVector3(0, -30, Float(frontZ - depth / 2))
-        slabNode.castsShadow = false
+    private func buildFloor() {
+        let floor = SCNFloor()
+        floor.reflectivity = 0.2
+        floor.reflectionFalloffEnd = 9
+        floor.reflectionResolutionScaleFactor = 0.6
+        floor.reflectionCategoryBitMask = 1
+        let m = SCNMaterial()
+        m.lightingModel = .lambert
+        m.diffuse.contents = UIColor(white: 0.13, alpha: 1)
+        m.specular.contents = UIColor.black
+        floor.materials = [m]
+        let node = SCNNode(geometry: floor)
+        node.categoryBitMask = Self.onFloor
+        node.castsShadow = false
         scene.rootNode.addChildNode(ledge)
-        ledge.addChildNode(slabNode)
-        // The worn edge along the front, in the light's own colour of stone (white in sun, pale blue in rain).
-        lipMaterial.lightingModel = .physicallyBased
-        lipMaterial.roughness.contents = 0.5
-        lipMaterial.metalness.contents = 0.0
-        let lip = SCNNode(geometry: SCNBox(width: 240, height: 0.22, length: 0.24, chamferRadius: 0.06))
-        lip.geometry?.materials = [lipMaterial]
-        lip.position = SCNVector3(0, -0.11, Float(frontZ - 0.12))
-        lip.castsShadow = false
-        ledge.addChildNode(lip)
+        ledge.addChildNode(node)
 
-        // A faint darkening right where NOCTIS touches the stone, which turns with it and stays put when it hops.
+        // A faint darkening right where NOCTIS touches the floor, which turns with it.
         let plane = SCNPlane(width: 15.5, height: 15.5)
         let m = SCNMaterial()
         m.lightingModel = .constant
@@ -1048,6 +732,7 @@ final class NoctisScene {
         contact.eulerAngles.x = -.pi / 2
         contact.castsShadow = false
         contact.renderingOrder = 5
+        contact.categoryBitMask = 2
         let holder = SCNNode()
         holder.position = SCNVector3(0, 0.02, 0.3)
         holder.addChildNode(contact)
@@ -1056,7 +741,6 @@ final class NoctisScene {
         ledge.addChildNode(contactTurn)
     }
 
-    private let lipMaterial = SCNMaterial()
     private let contact = SCNNode()
     private let contactTurn = SCNNode()
 
@@ -1077,10 +761,11 @@ final class NoctisScene {
     // MARK: - The light
 
     private func buildLights() {
-        // The mockup's key light is a little round lamp (the sun or the moon, as wide as `spread`): one shadow-casting light
-        // whose shadow is softened by that much.
+        // One lamp in a dark studio: a soft-edged cone, so the floor falls away to black around NOCTIS.
         let keyLight = SCNLight()
-        keyLight.type = .directional
+        keyLight.type = .spot
+        keyLight.spotInnerAngle = 4
+        keyLight.spotOuterAngle = 24
         keyLight.castsShadow = true
         keyLight.shadowMode = .forward
         keyLight.shadowMapSize = CGSize(width: 2048, height: 2048)
@@ -1088,15 +773,14 @@ final class NoctisScene {
         keyLight.shadowRadius = 4
         keyLight.shadowBias = 1.5
         keyLight.shadowColor = UIColor(white: 0, alpha: 1)
-        keyLight.orthographicScale = 26
         keyLight.zNear = 1
         keyLight.zFar = 260
-        keyLight.automaticallyAdjustsShadowProjection = false
         key.light = keyLight
         scene.rootNode.addChildNode(key)
 
         let fillLight = SCNLight()
         fillLight.type = .directional
+        fillLight.categoryBitMask = 1
         fill.light = fillLight
         fill.position = SCNVector3(18, 6, 20)
         fill.look(at: SCNVector3(0, 0, 0))
@@ -1104,8 +788,9 @@ final class NoctisScene {
 
         let rimLight = SCNLight()
         rimLight.type = .directional
+        rimLight.categoryBitMask = 1
         rim.light = rimLight
-        rim.position = SCNVector3(16, 10, -22)
+        rim.position = SCNVector3(18, 12, -14)
         rim.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(rim)
 
@@ -1126,7 +811,7 @@ final class NoctisScene {
         CGFloat(v * 318 * 0.78 / (1 + max(0, v - 2.5) * 0.06))
     }
 
-    /// Lights NOCTIS and its sill for the sky, moving there over `duration` seconds so the change is never seen as a jump.
+    /// Lights NOCTIS for the hour, moving there over `duration` seconds so the change is never seen as a jump.
     func apply(_ look: SkyLook, duration: TimeInterval) {
         let d = look.lightDirection
         let l = look.stage
@@ -1134,25 +819,22 @@ final class NoctisScene {
         SCNTransaction.animationDuration = duration
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .linear)
 
-        key.position = SCNVector3(Float(d.x * 90), Float(d.y * 90), Float(d.z * 90))
-        key.look(at: SCNVector3(0, 0, 0))
-        key.light?.color = l.key.uiColor
-        key.light?.intensity = Self.lumens(l.keyIntensity)
-        // A wider light softens the shadow's edge: 2 degrees is a crisp sun, 14 an overcast sky.
-        key.light?.shadowRadius = CGFloat(1.5 + l.spread * 1.1)
+        // The lamp follows the sun or the moon round NOCTIS, but never so low or so far behind that the shape is lost.
+        let x = max(min(d.x, 0.86), -0.86), y = max(min(d.y, 0.86), 0.42), z = max(d.z, 0.24)
+        let far = 90 / (x * x + y * y + z * z).squareRoot()
+        key.position = SCNVector3(Float(x * far), Float(y * far), Float(z * far))
+        key.look(at: SCNVector3(0, 3, 0))
+        key.light?.color = l.key.mixed(with: SkyColor(0xFFFFFF), 0.3).uiColor
+        keyLevel = Self.lumens(l.keyIntensity).clamped(420, 900) * CGFloat(house)
+        key.light?.intensity = keyLevel
+        key.light?.shadowRadius = CGFloat(3 + l.spread * 0.6)
         fill.light?.color = l.fill.uiColor
-        fill.light?.intensity = Self.lumens(l.fillIntensity)
-        rim.light?.color = l.rim.uiColor
-        rim.light?.intensity = Self.lumens(l.rimIntensity)
-
-        sillTopMaterial.multiply.contents = l.sillTop.uiColor
-        sillFrontMaterial.multiply.contents = l.sillFront.uiColor
-        sillTopMaterial.roughness.contents = l.sillRoughness
-        lipMaterial.diffuse.contents = l.sillLip.uiColor
-        // The footprint only matters when the light is wide and the shadow soft.
-        contact.opacity = launched ? 0 : CGFloat(0.18 + 0.22 * min(l.spread / 14, 1))
+        fill.light?.intensity = 26 * CGFloat(house)
+        rim.light?.color = l.rim.mixed(with: SkyColor(0xFFFFFF), 0.4).uiColor
+        rim.light?.intensity = Self.edge + 380 * CGFloat(house)
+        contact.opacity = 0.5
         SCNTransaction.commit()
-        scene.lightingEnvironment.intensity = CGFloat(l.environment * 1.6)
+        scene.lightingEnvironment.intensity = CGFloat(0.02 + 0.12 * house)
         lastLook = look
     }
 
@@ -1236,30 +918,6 @@ final class NoctisScene {
         }
     }()
 
-    private static let stoneImage: UIImage = {
-        let n = 1024
-        return UIGraphicsImageRenderer(size: CGSize(width: n, height: n), format: imageFormat).image { ctx in
-            let c = ctx.cgContext
-            c.setFillColor(UIColor.white.cgColor)
-            c.fill(CGRect(x: 0, y: 0, width: n, height: n))
-            var seed: UInt64 = 7
-            func rnd() -> CGFloat {
-                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-                return CGFloat(Double(seed >> 11) / Double(1 << 53))
-            }
-            for _ in 0..<5200 {
-                let g = (170 + rnd() * 70) / 255, r = 0.6 + rnd() * 1.6
-                c.setFillColor(UIColor(white: g, alpha: 0.3 + rnd() * 0.5).cgColor)
-                c.fillEllipse(in: CGRect(x: rnd() * CGFloat(n) - r, y: rnd() * CGFloat(n) - r, width: 2 * r, height: 2 * r))
-            }
-            for _ in 0..<1400 {
-                let r = 0.5 + rnd() * 1.1
-                c.setFillColor(UIColor(white: 1, alpha: 0.4 + rnd() * 0.4).cgColor)
-                c.fillEllipse(in: CGRect(x: rnd() * CGFloat(n) - r, y: rnd() * CGFloat(n) - r, width: 2 * r, height: 2 * r))
-            }
-        }
-    }()
-
     /// The room round NOCTIS, for the glass and the plastic to reflect: the mockup was lit by three.js's neutral studio
     /// room (grey walls, a few soft light panels), so this is a small panorama of the same.
     static let roomImage: UIImage = {
@@ -1328,6 +986,10 @@ struct NoctisStageView: UIViewRepresentable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Where NOCTIS stands in this view; nil keeps the last framing.
     var framing: NoctisScene.Framing?
+    /// Seconds the camera takes to reach a new framing.
+    var glide: TimeInterval = 0
+    /// Off while the night screen is dimmed: the last picture stays and the phone rests.
+    var playing = true
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
@@ -1349,19 +1011,15 @@ struct NoctisStageView: UIViewRepresentable {
                 view.pointOfView = stage.camera
                 stage.viewAttached(true, view: view)
             }
-            stage.dress(for: Self.season)
-            view.isPlaying = !Self.still && !reduceMotion
+            view.isPlaying = playing && !Self.still && !reduceMotion
         } else {
             view.isPlaying = false
             if view.scene === stage.scene { view.scene = nil; stage.viewAttached(false, view: view) }
             return
         }
-        if let framing { stage.frame(framing, animated: false) }
+        if let framing { stage.frame(framing, animated: glide > 0 && !reduceMotion, over: glide) }
         stage.apply(look, duration: reduceMotion ? 0 : duration)
         stage.setMood(mood, freeze: reduceMotion)
-        #if DEBUG
-        if let level = Demo.anger, let temper = NoctisScene.Temper(rawValue: level) { stage.showTemper(temper) }
-        #endif
     }
 
     /// The demo draws NOCTIS without its idle animations, so the screenshot tests find the app idle.
@@ -1378,15 +1036,8 @@ struct NoctisStageView: UIViewRepresentable {
         if view.scene === NoctisScene.shared.scene { NoctisScene.shared.viewAttached(false, view: view) }
         view.scene = nil
     }
+}
 
-    /// What NOCTIS wears today, unless the owner turned the outfits off.
-    static var season: NoctisSeason {
-        if let s = TestLab.shared.season { return s }
-        #if DEBUG
-        if let s = Demo.season { return s }
-        if Demo.scenario != nil { return .none }
-        #endif
-        guard UserDefaults.standard.object(forKey: "noctis.outfits") as? Bool ?? true else { return .none }
-        return NoctisSeason.at(Date())
-    }
+private extension CGFloat {
+    func clamped(_ low: CGFloat, _ high: CGFloat) -> CGFloat { Swift.min(Swift.max(self, low), high) }
 }

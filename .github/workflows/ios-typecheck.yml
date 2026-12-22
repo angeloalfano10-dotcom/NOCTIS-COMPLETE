@@ -26,6 +26,13 @@ jobs:
           set +e
           mkdir -p "$RUNNER_TEMP/out"
           (cd Packages/NoctisCore && xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet) || true
+          (cd Packages/NoctisCore && swift test 2>&1 | grep -E "error|failed|passed|Executed|warning: unused" | tail -60 > "$RUNNER_TEMP/out/core.txt")
+          # Xcode 26 keeps the Metal compiler apart.
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain > "$RUNNER_TEMP/out/metal-toolchain.txt" 2>&1
+          find App -name '*.metal' | while read -r m; do
+            xcrun -sdk iphonesimulator metal -c "$m" -o /dev/null -mios-simulator-version-min=17.0 >> "$RUNNER_TEMP/out/log.txt" 2>&1
+            echo "== $m exit $?" >> "$RUNNER_TEMP/out/log.txt"
+          done
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort)
           for flavour in "-D DEBUG" ""; do
