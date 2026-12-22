@@ -29,3 +29,18 @@ from the repo root and review the diff before committing.
 
 - `uxpilot-ai/frontend-design-skill@ui-design`: needs the UX Pilot MCP service and an account; designs use paid credits.
 - `nextlevelbuilder/ui-ux-pro-max-skill@design`: sends prompts to third-party image APIs (Gemini, muapi.ai, uberllm.dev) with API keys.
+
+## Social media and content skills
+
+Installed 2026-12-22. Markdown and eval data only, no scripts. Scanned before install, and the
+installed copies match the upstream commits below.
+
+| Repo (commit) | Skills |
+|---|---|
+| [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) `52e78c716af7` | social, content-strategy |
+| [charlie947/social-media-skills](https://github.com/charlie947/social-media-skills) `10ca79c0ec0b` | analytics-dashboard, content-matrix, gemini-carousel, gemini-infographic, graphic-designer, hook-generator, newsletter-voice, niche-research, pinned-comment, post-formatter, post-scorer, post-writer, profile-optimizer, quote-post, reels-scripting, voice-builder, youtube-thumbnail |
+
+- **reels-scripting**: its full route uses `APIFY_API_TOKEN` and `GOOGLE_AI_API_KEY`, needs npm packages, and runs a Node script. Apify costs money.
+- **post-scorer**: can fetch your LinkedIn posts through a paid Apify run; it says to tell you first.
+- **niche-research**: reads Reddit, X and other sites, through a browser if one is available.
+- **social**: its listening reference has `curl` commands for public Reddit, Hacker News and Bluesky feeds.
