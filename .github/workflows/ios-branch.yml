@@ -1,0 +1,98 @@
+name: iOS branch pictures
+
+# For design work on a branch named ios-*: builds the app, runs the unit tests, opens each screen in the simulator and pushes
+# the pictures, short films and logs to the branch ci-ios-pictures, so the work can be looked at from a computer without a Mac.
+# Put [quick] in the commit message to only build. Tools/shots/shots.txt says which screens are pictured.
+on:
+  push:
+    branches: ["ios-*"]
+    paths:
+      - "apps/ios/**"
+      - ".github/workflows/ios-branch.yml"
+
+concurrency:
+  group: ios-branch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    name: Build, test and pictures
+    runs-on: macos-26
+    timeout-minutes: 70
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/ios
+    env:
+      DERIVED: ${{ github.workspace }}/build/DerivedData
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools and project
+        run: |
+          mkdir -p "$OUT"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          bin="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -1)"
+          "$bin" generate
+
+      - uses: actions/cache@v5
+        with:
+          path: apps/ios/SourcePackages
+          key: spm-arm-${{ hashFiles('apps/ios/project.yml') }}
+      - uses: actions/cache@v5
+        with:
+          path: build/DerivedData
+          key: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
+          restore-keys: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-
+
+      - name: Simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          best=None
+          for r,ds in json.load(sys.stdin)['devices'].items():
+              if 'iOS-' not in r: continue
+              v=tuple(int(x) for x in r.split('iOS-')[-1].split('-'))
+              for d in ds:
+                  if d['name']=='iPhone 17 Pro' and (best is None or v>best[0]): best=(v,d['udid'])
+          print(best[1])")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid" || true
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
+            -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=YES -quiet > "$OUT/build.log" 2>&1 \
+            && echo ok > "$OUT/build.status" || { echo failed > "$OUT/build.status"; grep -E "error:" "$OUT/build.log" | sort -u | head -80; exit 1; }
+
+      - name: Unit tests
+        if: "!contains(github.event.head_commit.message, '[quick]')"
+        continue-on-error: true
+        run: |
+          xcodebuild test-without-building -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
+            -only-testing:NOCTISTests -parallel-testing-enabled NO > "$RUNNER_TEMP/unit.log" 2>&1 || true
+          grep -E "Test Case .*(passed|failed)|error:|Executed" "$RUNNER_TEMP/unit.log" > "$OUT/unit.log" || true
+
+      - name: Pictures and films
+        if: "!contains(github.event.head_commit.message, '[quick]')"
+        run: bash Tools/shots/shots.sh "${{ steps.sim.outputs.udid }}" "$DERIVED/Build/Products/Debug-iphonesimulator/NOCTIS.app" "$OUT"
+
+      - name: Push them
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$OUT"
+          echo "${{ github.sha }}" > sha.txt
+          git init -q && git checkout -q -b ci-ios-pictures && git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "From run ${{ github.run_id }} on ${{ github.sha }}"
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f origin ci-ios-pictures
