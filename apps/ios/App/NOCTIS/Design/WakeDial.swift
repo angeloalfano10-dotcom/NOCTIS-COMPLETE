@@ -314,7 +314,7 @@ private struct DialRing: View, Animatable {
     var body: some View {
         Canvas { g, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            let r = size.width / 2 - 22
+            let r = size.width / 2 - 22 - Self.spill
             func point(_ m: Double, _ radius: CGFloat) -> CGPoint {
                 let a = m / 1440 * 2 * .pi + .pi / 2
                 return CGPoint(x: c.x + cos(a) * radius, y: c.y + sin(a) * radius)
@@ -378,7 +378,11 @@ private struct DialRing: View, Animatable {
                 }
             }
         }
+        .padding(-Self.spill)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
+
+    /// The glow of the sun reaches past the ring: the canvas is this much larger on every side, so it is never cut off.
+    private static let spill: CGFloat = 34
 }

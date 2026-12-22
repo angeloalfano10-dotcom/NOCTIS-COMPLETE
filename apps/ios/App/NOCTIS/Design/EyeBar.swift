@@ -182,10 +182,16 @@ private struct BarRoom: ViewModifier {
             .contentMargins(.bottom, room, for: .scrollContent)
             .overlay(alignment: .bottom) {
                 if room > 0 {
-                    LinearGradient(colors: [Brand.night.opacity(0), Brand.night.opacity(0.82)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 132)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
+                    // The stack fills the page down to the glass, so the fade ends at the edge of the phone.
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        LinearGradient(stops: [.init(color: Brand.night.opacity(0), location: 0), .init(color: Brand.night.opacity(0.72), location: 0.5),
+                                               .init(color: Brand.night.opacity(0.94), location: 1)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 170)
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
     }

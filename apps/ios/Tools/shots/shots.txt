@@ -1,8 +1,8 @@
 # Main screens only. kind|name|seconds|launch arguments
-shot|01-welcome|7|-NOCTIS_DEMO welcome
-shot|02-tonight|6|-NOCTIS_DEMO tonight
-shot|03-sleep|5|-NOCTIS_DEMO sleep
-shot|04-noctis|6|-NOCTIS_DEMO device
-shot|05-alarm|5|-NOCTIS_DEMO alarmEditor
-shot|06-night|8|-NOCTIS_DEMO night
-shot|07-morning|6|-NOCTIS_DEMO morning
+shot|01-welcome|7|-NOCTIS_DEMO welcome -NOCTIS_NO_BANNER
+shot|02-tonight|6|-NOCTIS_DEMO tonight -NOCTIS_NO_BANNER
+shot|03-sleep|5|-NOCTIS_DEMO sleep -NOCTIS_NO_BANNER
+shot|04-noctis|6|-NOCTIS_DEMO device -NOCTIS_NO_BANNER
+shot|05-alarm|5|-NOCTIS_DEMO alarmEditor -NOCTIS_NO_BANNER
+shot|06-night|16|-NOCTIS_DEMO night -NOCTIS_NO_BANNER
+shot|07-morning|6|-NOCTIS_DEMO morning -NOCTIS_NO_BANNER

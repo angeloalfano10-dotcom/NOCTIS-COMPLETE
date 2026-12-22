@@ -104,9 +104,16 @@ struct TonightTab: View {
     private func alarmWords(_ next: (alarm: DeviceAlarm, at: Date), state: TonightPresentation) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(next.alarm.toneDisplayName ?? "Alarm on NOCTIS").font(.headline).foregroundStyle(.white)
-            Text(state.wakeWindowText ?? next.alarm.daysText).font(.subheadline).foregroundStyle(Brand.soft)
+            Text(wakes(next, state: state)).font(.subheadline).foregroundStyle(Brand.soft)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Short enough to share its line with the two buttons.
+    private func wakes(_ next: (alarm: DeviceAlarm, at: Date), state: TonightPresentation) -> String {
+        guard state.wakeWindowText != nil, next.alarm.window > 0 else { return next.alarm.daysText }
+        let from = next.at.addingTimeInterval(-Double(next.alarm.window) * 60)
+        return "Wakes from \(from.formatted(date: .omitted, time: .shortened))"
     }
 
     @ViewBuilder private func skippedLine(now: Date) -> some View {
