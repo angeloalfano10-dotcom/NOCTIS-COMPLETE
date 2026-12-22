@@ -300,50 +300,6 @@ public enum WidgetScene {
     public static func night(_ size: Size) -> String { "night-\(size.rawValue).jpg" }
 }
 
-/// The names of the pictures of NOCTIS the app draws for the widgets, one per size and face.
-public enum WidgetArt {
-    public enum Layout: String, CaseIterable, Sendable {
-        /// Small widgets: NOCTIS in the bottom right corner.
-        case small
-        /// Medium widgets: NOCTIS on the left.
-        case medium
-        /// Large widgets: NOCTIS in the middle, under the numbers.
-        case large
-
-        /// The picture's size in points.
-        public var size: (width: Double, height: Double) {
-            switch self {
-            case .small: return (170, 170)
-            case .medium: return (364, 170)
-            case .large: return (364, 382)
-            }
-        }
-
-        /// Each widget is a window onto the app's own first screen (the mockup's 402 by 874 points): shrunk by `scale`,
-        /// with the foot of NOCTIS (page point 201, 514) at `anchor` in the widget. `skyShift` slides the sky alone
-        /// sideways, so the small widget's sky shows the moon beside NOCTIS rather than behind it.
-        public var window: (scale: Double, anchorX: Double, anchorY: Double, skyShift: Double) {
-            switch self {
-            case .small: return (0.31, 116, 160, -230)
-            case .medium: return (0.44, 96, 156, 0)
-            case .large: return (0.56, 182, 222, 0)
-            }
-        }
-
-        /// Where the page's point (x, y) lands in the widget.
-        public func onWidget(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
-            let w = window
-            return (w.anchorX + (x - 201) * w.scale, w.anchorY + (y - 514) * w.scale)
-        }
-    }
-
-    public static let folder = "WidgetArt-BlackFace"
-
-    public static func fileName(_ layout: Layout, _ mood: WidgetMood) -> String {
-        "noctis-\(layout.rawValue)-\(mood.rawValue).png"
-    }
-}
-
 // MARK: - Working the words out ahead
 
 /// Writes the widgets' words for the coming hours with the Tonight page's own rules. The app hands over what it knows now;

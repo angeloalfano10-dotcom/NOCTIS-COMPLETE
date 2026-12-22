@@ -297,33 +297,44 @@ final class WorldRenderer {
 
     // MARK: - What it draws with
 
-    /// The printed case, from `Resources/Model/noctis-body.bin` (see `NoctisScene.printedCase` for how it is laid out).
+    /// The printed case, from `Resources/Model/noctis-body.bin`.
     private static func shell(_ device: MTLDevice) -> (MTLBuffer, MTLBuffer, Int)? {
         guard let url = Bundle.main.url(forResource: "noctis-body", withExtension: "bin"), let data = try? Data(contentsOf: url),
-              data.count > 16, data.prefix(4) == Data("NCM1".utf8) else { return nil }
-        return data.withUnsafeBytes { raw -> (MTLBuffer, MTLBuffer, Int)? in
+              let mesh = caseMesh(data),
+              let a = device.makeBuffer(bytes: mesh.vertices, length: mesh.vertices.count * 4, options: .storageModeShared),
+              let b = device.makeBuffer(bytes: mesh.order, length: mesh.order.count * 4, options: .storageModeShared) else { return nil }
+        return (a, b, mesh.order.count)
+    }
+
+    /// Reads the case: "NCM1", then vertex count, index count and index size (UInt32), positions (3 Float), normals (3 Int8) with how
+    /// open each spot is to the light (UInt8), and the indices. Gives nine numbers a vertex: place, normal, plastic grain, openness.
+    nonisolated static func caseMesh(_ data: Data) -> (vertices: [Float], order: [UInt32])? {
+        guard data.count > 16, data.prefix(4) == Data("NCM1".utf8) else { return nil }
+        return data.withUnsafeBytes { raw -> (vertices: [Float], order: [UInt32])? in
             func u32(_ at: Int) -> Int { Int(raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
+            func place(_ at: Int) -> Float { raw.loadUnaligned(fromByteOffset: at, as: Float.self) }
+            func small(_ at: Int) -> Float { Float(raw.load(fromByteOffset: at, as: Int8.self)) }
             let count = u32(4), indices = u32(8), size = u32(12)
-            guard size == 2 || size == 4, data.count == 16 + count * 16 + indices * size else { return nil }
+            guard count > 0, indices > 0, size == 2 || size == 4, data.count == 16 + count * 16 + indices * size else { return nil }
             var v: [Float] = []
             v.reserveCapacity(count * 9)
             for i in 0..<count {
-                let p = (0..<3).map { raw.loadUnaligned(fromByteOffset: 16 + i * 12 + $0 * 4, as: Float.self) }
-                let o = 16 + count * 12 + i * 4
-                let n = simd_normalize(SIMD3(Float(raw.load(fromByteOffset: o, as: Int8.self)), Float(raw.load(fromByteOffset: o + 1, as: Int8.self)),
-                                             Float(raw.load(fromByteOffset: o + 2, as: Int8.self))) + 1e-6)
+                let at = 16 + i * 12, o = 16 + count * 12 + i * 4
+                let x = place(at), y = place(at + 4), z = place(at + 8)
+                let n = simd_normalize(SIMD3<Float>(small(o), small(o + 1), small(o + 2)) + 1e-6)
                 let a = simd_abs(n)
-                let uv = a.x >= a.y && a.x >= a.z ? (p[2], p[1]) : a.y >= a.z ? (p[0], p[2]) : (p[0], p[1])
+                let uv: SIMD2<Float> = a.x >= a.y && a.x >= a.z ? SIMD2(z, y) : a.y >= a.z ? SIMD2(x, z) : SIMD2(x, y)
                 let open = 0.1 + 0.9 * Float(raw.load(fromByteOffset: o + 3, as: UInt8.self)) / 255
-                v += [p[0], p[1], p[2], n.x, n.y, n.z, uv.0 / 4, uv.1 / 4, open]
+                v.append(contentsOf: [x, y, z, n.x, n.y, n.z, uv.x / 4, uv.y / 4, open])
             }
-            let at = 16 + count * 16
-            let order: [UInt32] = (0..<indices).map {
-                size == 2 ? UInt32(raw.loadUnaligned(fromByteOffset: at + $0 * 2, as: UInt16.self)) : raw.loadUnaligned(fromByteOffset: at + $0 * 4, as: UInt32.self)
+            let start = 16 + count * 16
+            var order: [UInt32] = []
+            order.reserveCapacity(indices)
+            for i in 0..<indices {
+                order.append(size == 2 ? UInt32(raw.loadUnaligned(fromByteOffset: start + i * 2, as: UInt16.self))
+                                       : raw.loadUnaligned(fromByteOffset: start + i * 4, as: UInt32.self))
             }
-            guard let a = device.makeBuffer(bytes: v, length: v.count * 4, options: .storageModeShared),
-                  let b = device.makeBuffer(bytes: order, length: order.count * 4, options: .storageModeShared) else { return nil }
-            return (a, b, indices)
+            return (v, order)
         }
     }
 

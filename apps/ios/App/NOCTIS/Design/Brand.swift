@@ -266,3 +266,7 @@ struct MadeByOffhours: View {
         .accessibilityLabel("NOCTIS by offhours")
     }
 }
+
+extension SkyColor {
+    var color: Color { Color(.sRGB, red: r, green: g, blue: b, opacity: 1) }
+}

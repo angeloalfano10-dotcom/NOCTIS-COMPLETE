@@ -54,9 +54,11 @@ final class AppModelTests: XCTestCase {
         await h.start()
 
         let ringAt = try XCTUnwrap(alarm.next(after: Date()))
-        XCTAssertTrue(await h.model.skipNextAlarm(alarm, at: ringAt))
+        let skipped = await h.model.skipNextAlarm(alarm, at: ringAt)
+        XCTAssertTrue(skipped)
         XCTAssertNotNil(h.model.alarms?.first?.omit)
-        XCTAssertTrue(await h.model.undoSkipAlarm())
+        let undone = await h.model.undoSkipAlarm()
+        XCTAssertTrue(undone)
         XCTAssertNil(h.model.alarms?.first?.omit)
     }
 

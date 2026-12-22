@@ -107,7 +107,7 @@ final class WidgetBoardTests: XCTestCase {
     func testLinksRoundTrip() {
         for link in WidgetLink.allCases { XCTAssertEqual(WidgetLink(url: link.url), link) }
         XCTAssertNil(WidgetLink(url: URL(string: "https://offhours.tech/start-sleep")!))
-        XCTAssertEqual(WidgetArt.fileName(.medium, .happy), "noctis-medium-happy.png")
+        XCTAssertEqual(WidgetScene.hour(.medium, 7), "lake-medium-7.jpg")
     }
 
     func testSunLine() {

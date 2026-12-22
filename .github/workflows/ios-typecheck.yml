@@ -33,17 +33,19 @@ jobs:
         run: |
           set +e
           OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
-          (cd Packages/NoctisCore && xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet) 2>&1 | grep -E "error" > "$OUT/log.txt"
-          echo "== core built after ${SECONDS}s" >> "$OUT/log.txt"
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path); M="$RUNNER_TEMP/modules"; mkdir -p "$M"
+          # Only what the core offers is needed here; the core job builds and tests it properly.
+          swiftc -emit-module -emit-module-path "$M/NoctisCore.swiftmodule" -module-name NoctisCore -parse-as-library -swift-version 6 -enable-testing \
+            -sdk "$SDK" -target arm64-apple-ios17.0-simulator $(find Packages/NoctisCore/Sources -name '*.swift') 2>&1 | grep -E "error" > "$OUT/log.txt"
+          echo "== core read after ${SECONDS}s" >> "$OUT/log.txt"
           case ${{ matrix.what }} in
             widgets) EXTRA="-parse-as-library -application-extension -module-name NoctisWidgets"; FILES=$(find App/Widgets App/Shared -name '*.swift') ;;
             release) EXTRA="-module-name NOCTIS"; FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort) ;;
             *) EXTRA="-D DEBUG -module-name NOCTIS"; FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort) ;;
           esac
-          perl -e 'alarm 540; exec @ARGV' swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 -j 4 $EXTRA \
+          perl -e 'alarm 540; exec @ARGV' swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 -j 4 -continue-building-after-errors $EXTRA \
             -Xfrontend -solver-expression-time-threshold=6 \
-            -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES > "$OUT/app.txt" 2>&1
+            -I "$M" $FILES > "$OUT/app.txt" 2>&1
           echo "== ${{ matrix.what }} exit $? after ${SECONDS}s" >> "$OUT/log.txt"
           true
       - name: Shaders

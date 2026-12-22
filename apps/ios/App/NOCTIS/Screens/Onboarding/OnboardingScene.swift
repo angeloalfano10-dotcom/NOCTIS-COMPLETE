@@ -197,3 +197,14 @@ final class OnboardingScene {
         }
     }
 }
+
+/// What NOCTIS's eyes do on a page. The shapes are the device's own (noctis-os `face_set_mood`): upright capsules, happy
+/// arcs, sleepy half-open ovals, a closed line.
+enum StageMood: Equatable {
+    case open
+    /// Open, looking that way: x right, y up, each from -1 to 1.
+    case look(x: Double, y: Double)
+    case happy, sleepy, closed, surprised, sad
+    /// Cross, from 0 (a little put out) to 1 (furious): the tops of the eyes slope down towards the middle.
+    case cross(Double)
+}

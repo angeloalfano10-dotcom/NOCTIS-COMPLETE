@@ -151,6 +151,8 @@ final class WidgetPictures {
             renderer.picturesDone()
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // What older versions drew.
+        try? FileManager.default.removeItem(at: folder.deletingLastPathComponent().appendingPathComponent("WidgetArt-BlackFace"))
         let defaults = UserDefaults.standard, calendar = Calendar.current
         // The light of a day changes slowly: a week at the same place looks the same.
         let week = (calendar.dateComponents([.day], from: Date(timeIntervalSince1970: 0), to: now).day ?? 0) / 7
