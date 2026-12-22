@@ -8,7 +8,7 @@ so the next version starts from it. Change the app's wording and this file toget
 | --- | --- | --- |
 | Name | NOCTIS by offhours | 30 |
 | Subtitle | Wake gently. Know your day. (fallback: The app for your NOCTIS) | 30 |
-| Promotional text | NOCTIS is the alarm clock that wakes you gently, then tells you what's on today. This is its app. Preorder the clock at offhours.tech. | 170 |
+| Promotional text | NOCTIS is the alarm clock that wakes you gently, then tells you what's on today. This is its app. | 170 |
 | Keywords | alarm,clock,wake,sleep,morning,gentle,calendar,bedside,smart,voice,assistant,weather,routine,snooze | 100 bytes |
 | Primary / secondary category | Lifestyle / Utilities | |
 | Price | Free | |
@@ -47,8 +47,8 @@ NOCTIS is made by offhours, a student company from Limassol, Cyprus. Questions? 
 
 ## Screenshots (1206 x 2622, no transparency)
 
-`store/2.0.0/store-1-welcome.png` to `store-5-device.png`. **OUT OF DATE since the redesign (22 Dec 2026): retake before submitting.** Taken on 16 Dec 2026 by `NOCTISUITests/StoreScreenshotTests` from
-Noctis-ios main 8586a47 (the TestFlight build), sample data, no demo banner. Retake after any visible change.
+`store/3.0.0/`: welcome, tonight, sleep, night, NOCTIS. Taken on 23 Dec 2026 in the iPhone 17 Pro simulator with sample data
+(`Tools/shots`, "iOS quick pictures"; the last one from `StoreScreenshotTests`). Retake after any visible change.
 
 ## App Privacy answers
 
