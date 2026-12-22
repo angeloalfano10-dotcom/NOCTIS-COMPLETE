@@ -11,6 +11,11 @@ struct AlarmsSection: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var inlineFeedback: String?
     @State private var failedList: [DeviceAlarm]?
+    @State private var deleting: DeviceAlarm?
+    /// Counts the changes NOCTIS has confirmed, and is true for a moment after each.
+    @State private var confirmations = 0
+    @State private var justConfirmed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct Editing: Identifiable {
         var alarm: DeviceAlarm
@@ -18,6 +23,7 @@ struct AlarmsSection: View {
         var id: String { alarm.id }
     }
 
+    private var saving: Bool { model.isSavingAlarms || draft != nil }
     private var list: [DeviceAlarm] { draft ?? model.displayedAlarms ?? [] }
 
     var body: some View {
@@ -48,34 +54,35 @@ struct AlarmsSection: View {
                         Tile(padding: 0) {
                             RowItem(glyph: .moon, title: "No alarms yet", detail: "Add one and NOCTIS wakes you gently, with sound and vibration. Your phone can stay on silent.")
                         }
+                        .transition(.opacity)
                     } else {
-                        Tile(padding: 0) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(list.enumerated()), id: \.element.id) { index, alarm in
-                                    if index > 0 { Hairline().padding(.leading, Metric.rowPadding) }
-                                    AlarmRow(alarm: alarm, now: adjustNow(Date()), isOn: binding(for: alarm)) {
-                                        editing = Editing(alarm: alarm, isNew: false)
-                                    }
-                                }
-                            }
-                        }
+                        rows
                     }
                     if list.count >= DeviceAlarm.limit {
                         Footnote("All alarm slots are in use. Edit or delete one to add another.")
                     }
-                    if model.isSavingAlarms || draft != nil {
-                        HStack(spacing: 10) {
-                            EyesLoader(width: 34)
-                            Text("Saving on NOCTIS").noctis(.small, .secondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                    Footnote("Times follow the clock on NOCTIS.")
+                    if saving || justConfirmed { SaveLine(saving: saving).transition(.opacity) }
+                    Footnote("Times follow the clock on NOCTIS. Hold an alarm to skip or delete it.")
                 }
                 .disabled(model.isSavingAlarms || model.reach != .online || model.remote?.boardOffline == true || model.alarms == nil)
-                .animation(Pace.page, value: list)
+                .animation(reduceMotion ? Pace.state : Pace.settle, value: list)
+                .animation(Pace.page, value: inlineFeedback)
+                .animation(Pace.state, value: saving)
             }
         }
+        .confirmationDialog("Delete this alarm?", isPresented: asksToDelete, titleVisibility: .visible, presenting: deleting) { alarm in
+            Button("Delete", role: .destructive) { change(alarm) { $0.removeAll { $0.id == alarm.id } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { alarm in
+            Text("\(AlarmSheet.time(alarm)), \(AlarmFace.days(alarm, now: adjustNow(Date())))")
+        }
+        .task(id: confirmations) {
+            guard confirmations > 0 else { return }
+            try? await Task.sleep(for: .seconds(2.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(Pace.page) { justConfirmed = false }
+        }
+        .onChange(of: editing?.id) { _, id in if id != nil { Haptics.bloom() } }
         .sheet(item: $editing) { e in
             AlarmSheet(
                 alarm: e.alarm,
@@ -97,6 +104,60 @@ struct AlarmsSection: View {
         return "Last checked \(time)"
     }
 
+    private var rows: some View {
+        let now = adjustNow(Date())
+        return VStack(spacing: 10) {
+            ForEach(list) { alarm in
+                AlarmRow(alarm: alarm, now: now, isOn: binding(for: alarm)) {
+                    editing = Editing(alarm: alarm, isNew: false)
+                }
+                .contextMenu { menu(alarm, now: now) }
+                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+    }
+
+    @ViewBuilder private func menu(_ alarm: DeviceAlarm, now: Date) -> some View {
+        // Nothing here while a change is on its way: the next one must start from what NOCTIS confirms.
+        let waiting = saving
+        Button { editing = Editing(alarm: alarm, isNew: false) } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+            .disabled(waiting)
+        if alarm.on, let key = alarm.nextOccurrenceDateKey(after: now) {
+            let skipped = alarm.omit == key
+            let day = DeviceAlarm.friendlyDateKey(key, now: now)
+            Button {
+                change(alarm) { list in
+                    if let i = list.firstIndex(where: { $0.id == alarm.id }) { list[i].omit = skipped ? nil : key }
+                }
+            } label: {
+                Label(skipped ? "Ring \(day) after all" : "Skip \(day)", systemImage: skipped ? "bell" : "forward.end")
+            }
+            .disabled(waiting)
+        }
+        Button(role: .destructive) { deleting = alarm } label: { Label("Delete", systemImage: "trash") }
+            .disabled(waiting)
+    }
+
+    private var asksToDelete: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+
+    /// One change from the menu, made to the list NOCTIS last confirmed and sent the same safe way as every other.
+    private func change(_ alarm: DeviceAlarm, _ edit: (inout [DeviceAlarm]) -> Void) {
+        guard !saving, var next = model.alarms, next.contains(alarm) else {
+            inlineFeedback = "The alarm list changed. Check it before trying again."
+            failedList = nil
+            Haptics.warning()
+            return
+        }
+        Haptics.selection()
+        edit(&next)
+        let wanted = next
+        Task {
+            if case .saved = await send(wanted) { Haptics.success() }
+        }
+    }
+
     private func binding(for alarm: DeviceAlarm) -> Binding<Bool> {
         Binding(
             get: { alarm.on },
@@ -106,7 +167,6 @@ struct AlarmsSection: View {
                 guard let i = next.firstIndex(where: { $0.id == alarm.id }) else { return }
                 next[i].on = on
                 draft = next
-                Haptics.selection()
                 saveTask?.cancel()
                 saveTask = Task {
                     try? await Task.sleep(for: .milliseconds(350))
@@ -156,6 +216,8 @@ struct AlarmsSection: View {
         switch outcome {
         case .saved:
             failedList = nil
+            justConfirmed = true
+            confirmations += 1
         case .conflict(_, _, let message):
             inlineFeedback = message
             failedList = nil
@@ -199,474 +261,147 @@ enum AlarmCoordinator {
     }
 }
 
-/// One alarm row showing time, days/date, window, tone, and skip-once badge.
+/// What is happening to a change: on its way with NOCTIS's eyes, then a tick once NOCTIS has sent it back.
+private struct SaveLine: View {
+    let saving: Bool
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if saving {
+                HStack(spacing: 10) {
+                    EyesLoader(width: 34)
+                    Text("Saving on NOCTIS").noctis(.small, .secondary)
+                }
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+            } else {
+                Confirmed().transition(.opacity)
+            }
+        }
+    }
+
+    private struct Confirmed: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var drawn: CGFloat = 0
+
+        var body: some View {
+            HStack(spacing: 10) {
+                DrawnTick(drawn: drawn)
+                    .stroke(Brand.dawn, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    .frame(width: 15, height: 11)
+                    .frame(width: 34, height: 17)
+                    .accessibilityHidden(true)
+                Text("Confirmed by NOCTIS").noctis(.small, .secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .onAppear {
+                if reduceMotion { drawn = 1 } else { withAnimation(.easeOut(duration: 0.36)) { drawn = 1 } }
+            }
+        }
+    }
+}
+
+/// One alarm: a slice of its sky, its time, its days, its sound and a switch. It dims when it is off.
 private struct AlarmRow: View {
     let alarm: DeviceAlarm
     let now: Date
     @Binding var isOn: Bool
     let edit: () -> Void
 
-    private var soundName: String {
-        alarm.toneDisplayName ?? "Sound set on NOCTIS"
+    @Environment(StageState.self) private var stage: StageState?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var soundName: String { alarm.toneDisplayName ?? "Sound set on NOCTIS" }
+    private var days: String { AlarmFace.days(alarm, now: now) }
+
+    private var detail: String {
+        alarm.window > 0 ? "\(soundName) · up to \(alarm.window) min early" : soundName
     }
 
-    private var detailLine: String {
-        let dayLabel = (alarm.days.isEmpty && alarm.date != nil)
-            ? DeviceAlarm.friendlyDateKey(alarm.date!, now: now)
-            : alarm.daysText
-        var parts = [dayLabel]
-        if alarm.window > 0 { parts.append("window \(alarm.window) min") }
-        return parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button(action: edit) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(AlarmSheet.time(alarm))
-                        .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(alarm.on ? Ink.primary : Ink.secondary)
-                    Label(soundName, systemImage: "speaker.wave.2")
-                        .noctis(.small, .secondary)
-                    if let omit = alarm.omit {
-                        Text("Skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))")
-                            .noctis(.small, .accent)
-                    }
-                    Text(detailLine)
-                        .noctis(.small, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(RowPressStyle())
-            .accessibilityLabel("\(AlarmSheet.time(alarm)), \(alarm.daysText). \(alarm.windowText). \(soundName)")
-            .accessibilityHint("Edits the alarm")
-            Toggle("On", isOn: $isOn)
-                .sensoryFeedback(.selection, trigger: isOn)
-                .labelsHidden()
-                .tint(Ink.accent)
-                .accessibilityLabel("Alarm at \(AlarmSheet.time(alarm))")
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, Metric.rowPadding)
-    }
-}
-
-/// Visual alarm editor (#12): time, repeat/one-off date, wake window, sunrise, tone, skip-once, timeline, and conflict handling.
-struct AlarmSheet: View {
-    enum Result { case save(DeviceAlarm), delete(String) }
-
-    enum ScheduleMode: Int {
-        case repeating = 0
-        case oneOff = 1
-    }
-
-    let isNew: Bool
-    let capabilities: AlarmCapabilities
-    let commit: (Result) async -> AlarmSaveOutcome
-    var latestAlarmVersion: (String) -> DeviceAlarm? = { _ in nil }
-    var initialConflictMessage: String? = nil
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.noctisNow) private var adjustNow
-
-    @State private var original: DeviceAlarm
-    @State private var alarm: DeviceAlarm
-    @State private var time: Date
-    @State private var scheduleMode: ScheduleMode
-    @State private var oneOffDate: Date
-    @State private var busy = false
-    @State private var saveError: String?
-    @State private var staleWarning = false
-    @State private var conflictState: ConflictBanner?
-    @State private var canKeepClockTone: Bool
-    @State private var confirmDelete = false
-
-    struct ConflictBanner: Equatable {
-        let message: String
-        let revision: Int?
-        let serverSummary: String
-    }
-
-    init(
-        alarm: DeviceAlarm,
-        isNew: Bool,
-        capabilities: AlarmCapabilities = AlarmCapabilities(),
-        initialConflictMessage: String? = nil,
-        commit: @escaping (Result) async -> AlarmSaveOutcome,
-        latestAlarmVersion: @escaping (String) -> DeviceAlarm? = { _ in nil }
-    ) {
-        self.isNew = isNew
-        self.capabilities = capabilities
-        self.initialConflictMessage = initialConflictMessage
-        self.commit = commit
-        self.latestAlarmVersion = latestAlarmVersion
-        _original = State(initialValue: alarm)
-        _alarm = State(initialValue: alarm)
-        _canKeepClockTone = State(initialValue: !isNew && alarm.tone == nil)
-        let cal = alarm.resolvedCalendar(.current)
-        let now = Date()
-        let initialTime = cal.date(bySettingHour: alarm.hour, minute: alarm.minute, second: 0, of: now) ?? now
-        _time = State(initialValue: initialTime)
-        let isOneOff = alarm.days.isEmpty && alarm.date != nil
-        _scheduleMode = State(initialValue: isOneOff ? .oneOff : .repeating)
-        _oneOffDate = State(initialValue: alarm.oneOffDate(calendar: cal) ?? (cal.date(byAdding: .day, value: 1, to: now) ?? now))
-        _conflictState = State(initialValue: initialConflictMessage.map {
-            ConflictBanner(message: $0, revision: nil, serverSummary: "Latest alarm list loaded from NOCTIS.")
-        })
-    }
-
-    static func time(_ a: DeviceAlarm) -> String {
-        (a.resolvedCalendar().date(bySettingHour: a.hour, minute: a.minute, second: 0, of: Date()) ?? Date())
-            .formatted(date: .omitted, time: .shortened)
+    private var skipped: String? {
+        guard alarm.on, let omit = alarm.omit, omit == alarm.nextOccurrenceDateKey(after: now) else { return nil }
+        return "Skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))"
     }
 
     var body: some View {
-        let now = adjustNow(Date())
-        let timeline = AlarmTimeline.build(for: alarm, after: now)
-        let nextKey = alarm.nextOccurrenceDateKey(after: now)
-
-        SheetPage(title: isNew ? "New alarm" : "Edit alarm", onClose: { dismiss() }) {
-            if let conflictState {
-                conflictBanner(conflictState)
+        Tile(padding: 0) {
+            HStack(spacing: 14) {
+                Button(action: edit) { words }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityLabel(spoken)
+                    .accessibilityHint("Edits the alarm")
+                Toggle("Alarm at \(AlarmSheet.time(alarm))", isOn: $isOn)
+                    .toggleStyle(LampToggle())
             }
-            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .onChange(of: time) { _, t in
-                    let c = alarm.resolvedCalendar().dateComponents([.hour, .minute], from: t)
-                    alarm.hour = c.hour ?? alarm.hour
-                    alarm.minute = c.minute ?? alarm.minute
-                    syncOneOffDateKeyIfNeeded()
-                }
-
-            DisclosureGroup("Morning timeline") {
-                AlarmTimelineView(timeline: timeline)
-            }.frame(minHeight: 44)
-
-            LabeledSection("Schedule", trailing: alarm.daysText) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Segmented(items: ["Repeat", "One date"], selection: Binding(
-                        get: { scheduleMode.rawValue },
-                        set: { raw in
-                            let mode = ScheduleMode(rawValue: raw) ?? .repeating
-                            scheduleMode = mode
-                            if mode == .oneOff {
-                                alarm.setOneOffDate(oneOffDate)
-                            } else {
-                                alarm.date = nil
-                                if alarm.days.isEmpty { alarm.days = [1, 2, 3, 4, 5] }
-                            }
-                        }
-                    ), title: "Schedule mode")
-
-                    if scheduleMode == .repeating {
-                        DayPicker(days: $alarm.days)
-                    } else {
-                        DatePicker(
-                            "Alarm date",
-                            selection: Binding(
-                                get: { oneOffDate },
-                                set: { picked in
-                                    oneOffDate = picked
-                                    alarm.setOneOffDate(picked)
-                                }
-                            ),
-                            in: Calendar.current.startOfDay(for: now)...,
-                            displayedComponents: .date
-                        )
-                        .datePickerStyle(.compact)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Ink.card, in: RoundedRectangle(cornerRadius: Metric.fieldRadius, style: .continuous))
-                    }
-                }
-            }
-
-            LabeledSection("Wake window") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Segmented(items: DeviceAlarm.windows.map { $0 == 0 ? "Off" : "\($0) min" }, selection: windowIndex,
-                              title: "Wake window")
-                    Footnote(alarm.window == 0
-                             ? "NOCTIS rings at the exact alarm time."
-                             : "During a tracked night, NOCTIS may ring up to \(alarm.window) minutes early based on room sound.")
-                }
-            }
-
-            LabeledSection("Tone & device controls") {
-                VStack(alignment: .leading, spacing: 12) {
-                    AlarmTonePicker(
-                        tone: $alarm.tone,
-                        melodyTone: $alarm.melodyTone,
-                        explicitMelody: $alarm.explicitMelody,
-                        canKeepClockTone: canKeepClockTone
-                    )
-
-                    if capabilities.supportsVolume {
-                        Tile {
-                            VStack(alignment: .leading, spacing: 8) {
-                                let vol = alarm.volume ?? 70
-                                HStack {
-                                    Text("Alarm volume").noctis(.label)
-                                    Spacer()
-                                    Text("\(vol)%").noctis(.small, .secondary, tabular: true)
-                                }
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(alarm.volume ?? 70) },
-                                        set: { alarm.volume = Int($0.rounded()) }
-                                    ),
-                                    in: 10...100,
-                                    step: 5
-                                )
-                                .tint(Ink.accent)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if !isNew || nextKey != nil {
-                LabeledSection("Skip next occurrence") {
-                    Tile {
-                        Toggle(isOn: Binding(
-                            get: { nextKey != nil && alarm.omit == nextKey },
-                            set: { skip in
-                                alarm.omit = skip ? nextKey : nil
-                            }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Skip once").noctis(.label)
-                                Text(nextKey.map { "Skip \(DeviceAlarm.friendlyDateKey($0, now: now)) without removing this alarm." } ?? "Enable the alarm to choose an occurrence to skip.")
-                                    .noctis(.small, .secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .tint(Ink.accent)
-                        .disabled(nextKey == nil)
-                    }
-                }
-            }
-
-            if !isNew {
-                PillButton(title: "Delete alarm", kind: .destructive) { confirmDelete = true }
-            }
-        } bar: {
-            SheetBar {
-                if let saveError {
-                    Text(staleWarning ? "\(saveError) Retry when NOCTIS answers." : saveError)
-                        .font(.footnote).foregroundStyle(Ink.red)
-                } else if conflictState != nil {
-                    Text("Review the clock’s changes above before retrying.").font(.footnote)
-                }
-                StageButton(title: conflictState != nil ? "Retry save on NOCTIS" : (isNew ? "Set on NOCTIS" : "Save on NOCTIS"), busy: busy) {
-                    Task { await run(.save(alarm)) }
-                }
-            }
+            .padding(.vertical, 14)
+            .padding(.leading, 35)
+            .padding(.trailing, 12)
+            .overlay(alignment: .leading) { slice.padding(.vertical, 14).padding(.leading, 14) }
         }
-        .confirmationDialog("Delete this alarm?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { Task { await run(.delete(alarm.id)) } }
-            Button("Cancel", role: .cancel) {}
-        }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
+        .animation(Pace.page, value: alarm.on)
     }
 
-    @ViewBuilder
-    private func conflictBanner(_ conflict: ConflictBanner) -> some View {
-        Tile(selected: true) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Revision conflict").noctis(.headline, .accent)
-                Text(conflict.message + " Your unsaved edits remain intact below.")
-                    .noctis(.small, .primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(conflict.serverSummary)
-                    .noctis(.footnote, .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    SmallPill(title: "Keep edits & retry", prominent: true, busy: busy) {
-                        Task { await run(.save(alarm)) }
-                    }
-                    if let latest = latestAlarmVersion(alarm.id) {
-                        SmallPill(title: "Use NOCTIS version") {
-                            original = latest
-                            alarm = latest
-                            canKeepClockTone = latest.tone == nil
-                            let cal = latest.resolvedCalendar(.current)
-                            time = cal.date(bySettingHour: latest.hour, minute: latest.minute, second: 0, of: Date()) ?? Date()
-                            scheduleMode = (latest.days.isEmpty && latest.date != nil) ? .oneOff : .repeating
-                            if let d = latest.oneOffDate(calendar: cal) { oneOffDate = d }
-                            conflictState = nil
-                        }
-                    }
-                }
-            }
-        }
+    private var spoken: String {
+        let base = "\(AlarmSheet.time(alarm)), \(days). \(alarm.windowText). \(soundName)"
+        return skipped.map { "\(base). \($0)" } ?? base
     }
 
-    private func syncOneOffDateKeyIfNeeded() {
-        if scheduleMode == .oneOff {
-            alarm.setOneOffDate(oneOffDate)
-        }
+    /// The sky at that time, as thin as the edge of a curtain.
+    private var slice: some View {
+        Capsule()
+            .fill(LinearGradient(colors: AlarmFace.sky(hour: alarm.hour, minute: alarm.minute, now: now, stage: stage),
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
+            .frame(width: 7)
+            .saturation(alarm.on ? 1 : 0.15)
+            .opacity(alarm.on ? 1 : 0.45)
+            .accessibilityHidden(true)
     }
 
-    private var windowIndex: Binding<Int> {
-        Binding(
-            get: { DeviceAlarm.windows.firstIndex(of: alarm.window) ?? 0 },
-            set: { alarm.window = DeviceAlarm.windows[$0] })
-    }
-
-    private func run(_ result: Result) async {
-        guard !busy else { return }
-        if !isNew, conflictState == nil, latestAlarmVersion(original.id) != original {
-            conflictState = ConflictBanner(message: "This alarm changed while you were editing.", revision: nil,
-                                           serverSummary: "Review the clock’s version or retry with your edits.")
-            return
-        }
-        busy = true
-        saveError = nil
-        staleWarning = false
-        let outcome = await commit(result)
-        busy = false
-        switch outcome {
-        case .saved:
-            conflictState = nil
-            dismiss()
-        case .conflict(let latest, let revision, let message):
-            let updatedMatch = latest.first(where: { $0.id == alarm.id })
-            let summary = updatedMatch.map {
-                "NOCTIS now has \(Self.time($0)) (\($0.daysText)) at revision \(revision.map(String.init) ?? "latest")."
-            } ?? "Refreshed \(latest.count) alarms from NOCTIS (revision \(revision.map(String.init) ?? "latest"))."
-            conflictState = ConflictBanner(message: message, revision: revision, serverSummary: summary)
-        case .failed(let message, let staleConnection):
-            saveError = message
-            staleWarning = staleConnection
-        }
-    }
-}
-
-/// Visual timeline placing earliest wake and latest ring on one axis.
-struct AlarmTimelineView: View {
-    let timeline: AlarmTimeline
-
-    var body: some View {
-        Tile {
-            VStack(alignment: .leading, spacing: 14) {
-                GeometryReader { geo in
-                    let w = max(24, geo.size.width - 16)
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Ink.fill)
-                            .frame(height: 6)
-                            .padding(.horizontal, 8)
-
-                        // Active wake window span.
-                        let startX = 8 + CGFloat(timeline.earliestFraction) * w
-                        let endX = 8 + CGFloat(timeline.latestFraction) * w
-                        Capsule()
-                            .fill(LinearGradient(colors: Ink.sunriseColors, startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(8, endX - startX), height: 6)
-                            .offset(x: startX)
-
-                        // Earliest wake marker.
-                        Circle()
-                            .fill(Ink.secondary)
-                            .frame(width: 12, height: 12)
-                            .offset(x: 2 + CGFloat(timeline.earliestFraction) * w)
-
-                        // Latest ring marker.
-                        Circle()
-                            .fill(Ink.accent)
-                            .frame(width: 14, height: 14)
-                            .offset(x: 1 + CGFloat(timeline.latestFraction) * w)
-                    }
-                }
-                .frame(height: 20)
-                .accessibilityHidden(true)
-
-                HStack(alignment: .top, spacing: 8) {
-                    markerColumn(
-                        title: timeline.earliestWake == timeline.latestRing ? "Ring window" : "Earliest wake",
-                        value: timeline.earliestWake.formatted(date: .omitted, time: .shortened),
-                        color: Ink.secondary
-                    )
-                    markerColumn(
-                        title: "Latest ring",
-                        value: timeline.latestRing.formatted(date: .omitted, time: .shortened),
-                        color: Ink.accent
-                    )
-                }
-
-                if timeline.crossesMidnight {
-                    Text("Window begins the evening before and crosses midnight.")
-                        .noctis(.footnote, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func markerColumn(title: String, value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(title).noctis(.footnote, .secondary)
-            }
-            Text(value).noctis(.small, .primary, tabular: true)
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            time
+            dayLine
+            Text(detail).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
+            if let skipped { Text(skipped).noctis(.small, .accent) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
-}
 
-/// The seven days as round buttons, Monday first, with one-tap presets above. None picked means once.
-private struct DayPicker: View {
-    @Binding var days: [Int]
-
-    private let presets: [(label: String, days: [Int])] = [
-        ("Weekdays", [1, 2, 3, 4, 5]),
-        ("Weekends", [6, 7]),
-        ("Every day", [1, 2, 3, 4, 5, 6, 7]),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                ForEach(presets, id: \.label) { preset in
-                    let active = days == preset.days
-                    Button {
-                        Haptics.selection()
-                        days = preset.days
-                    } label: {
-                        Text(preset.label)
-                            .noctis(.footnote, active ? .onAccent : .primary)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 34)
-                            .background(Capsule().fill(active ? Ink.accent : Ink.fill))
-                    }
-                    .buttonStyle(PressStyle(scale: 0.95))
-                    .accessibilityAddTraits(active ? .isSelected : [])
-                }
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 8) {
-                ForEach(1...7, id: \.self) { d in
-                    let on = days.contains(d)
-                    Button {
-                        Haptics.selection()
-                        if on { days.removeAll { $0 == d } } else { days = (days + [d]).sorted() }
-                    } label: {
-                        Text(String(DeviceAlarm.shortDay(d).prefix(1)))
-                            .noctis(.headline, on ? .onAccent : .primary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Circle().fill(on ? Ink.accent : Ink.fill))
-                    }
-                    .buttonStyle(PressStyle(scale: 0.92))
-                    .accessibilityLabel(Calendar.current.weekdaySymbols[d % 7])
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                }
-            }
+    private var time: some View {
+        let parts = AlarmCelebration.parts(alarm)
+        return HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(parts.time)
+                .font(.sora(46, .light, relativeTo: .largeTitle))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            if let suffix = parts.suffix { Text(suffix).font(.sora(16, .regular, relativeTo: .headline)) }
         }
-        .animation(Pace.state, value: days)
+        .lineLimit(1)
+        .minimumScaleFactor(0.4)
+        .foregroundStyle(alarm.on ? Ink.primary : Ink.secondary)
+    }
+
+    private var dayLine: some View {
+        HStack(spacing: 8) {
+            if !alarm.days.isEmpty && !typeSize.isAccessibilitySize {
+                HStack(spacing: 4) {
+                    ForEach(1...7, id: \.self) { d in dot(alarm.days.contains(d)) }
+                }
+                .accessibilityHidden(true)
+            }
+            Text(days)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(alarm.on ? Ink.primary : Ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func dot(_ rings: Bool) -> some View {
+        Circle()
+            .fill(rings ? (alarm.on ? Brand.dawn : Ink.secondary) : Color.white.opacity(0.18))
+            .frame(width: 6, height: 6)
     }
 }

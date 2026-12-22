@@ -11,11 +11,17 @@ struct WakeDial: View {
     var window: Int = 0
     /// The words under the time, "in 8 h 20 min" for example.
     var caption: String?
+    /// The finger took the sun, or let it go: the page holds its scrolling still in between.
+    var onTurning: ((Bool) -> Void)?
+    /// Offers another way to enter the time: a tap on the time, and a button between the two small ones.
+    var onExact: (() -> Void)?
 
     @Environment(StageState.self) private var stage: StageState?
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var turning = false
+    /// Falls back by itself when the system takes the touch away, so the dial never stays held.
+    @GestureState private var touching = false
     /// What the ring draws, in minutes; runs past 0 and 1440 so the sun always takes the short way round.
     @State private var drawn: Double = 0
     @State private var ready = false
@@ -31,19 +37,23 @@ struct WakeDial: View {
                 let side = min(geo.size.width, geo.size.height)
                 let centre = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
                 ZStack {
-                    skyDisc.frame(width: side - 74, height: side - 74)
-                    DialRing(minutes: drawn, window: Double(window), glow: turning ? 1 : 0, look: look(at: drawn))
-                        .frame(width: side, height: side)
-                    readout.frame(width: side - 118)
+                    skyDisc.frame(width: max(0, side - 74), height: max(0, side - 74))
+                        .allowsHitTesting(false)
+                    ring.frame(width: side, height: side)
+                    // Only the ring takes the drag: the page scrolls from the middle and from the corners.
+                    Color.clear
+                        .contentShape(Ring(inner: side / 2 - 62, outer: side / 2 + 14), eoFill: true)
+                        .highPriorityGesture(turn(centre: centre))
+                        .accessibilityHidden(true)
+                    middle(max(0, side - 128))
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
-                .contentShape(Ring(inner: side / 2 - 62, outer: side / 2 + 14), eoFill: true)
-                .highPriorityGesture(turn(centre: centre))
             }
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: 340)
             HStack(spacing: 12) {
                 nudge("minus", by: -1, label: "One minute earlier")
+                if let onExact { exactButton(onExact) }
                 nudge("plus", by: 1, label: "One minute later")
             }
         }
@@ -60,9 +70,50 @@ struct WakeDial: View {
             #endif
         }
         .onChange(of: minutes) { _, now in follow(now) }
+        .onChange(of: touching) { _, held in if !held { letGo() } }
+        .onDisappear { letGo() }
+    }
+
+    private var ring: some View {
+        let lat = stage?.place?.lat ?? 34.68, lon = stage?.place?.lon ?? 33.04
+        let day = Calendar.current.startOfDay(for: adjustNow(Date()))
+        return DialRing(minutes: drawn, window: Double(window), glow: turning ? 1 : 0,
+                        day: day, lat: lat, lon: lon, daylight: daylight(day, lat: lat, lon: lon))
+            .animation(reduceMotion ? nil : Pace.settle, value: window)
+            .animation(reduceMotion ? nil : Pace.touch, value: turning)
+    }
+
+    /// Sunrise and sunset in minutes of this day; nil where the sun does neither.
+    private func daylight(_ day: Date, lat: Double, lon: Double) -> ClosedRange<Double>? {
+        guard let sun = SunClock.riseAndSet(on: day.addingTimeInterval(43_200), lat: lat, lon: lon) else { return nil }
+        func wrapped(_ date: Date) -> Double {
+            let m = (date.timeIntervalSince(day) / 60).truncatingRemainder(dividingBy: 1440)
+            return m < 0 ? m + 1440 : m
+        }
+        let rise = wrapped(sun.rise), set = wrapped(sun.set)
+        return set >= rise ? rise...set : rise...(set + 1440)
     }
 
     // MARK: The time
+
+    /// The time and its line. Where another way to enter it is offered, the time itself opens it.
+    @ViewBuilder private func middle(_ side: CGFloat) -> some View {
+        if let onExact {
+            Button(action: onExact) {
+                readout.frame(width: side, height: side).contentShape(Circle())
+            }
+            .buttonStyle(PressStyle(scale: 0.96))
+            .modifier(DialVoice(value: spoken, up: { set(minutes + 5) }, down: { set(minutes - 5) }))
+        } else {
+            readout.frame(width: side)
+                .allowsHitTesting(false)
+                .modifier(DialVoice(value: spoken, up: { set(minutes + 5) }, down: { set(minutes - 5) }))
+        }
+    }
+
+    private var spoken: String {
+        date(Double(minutes)).formatted(date: .omitted, time: .shortened) + (caption.map { ", \($0)" } ?? "")
+    }
 
     private var readout: some View {
         VStack(spacing: 2) {
@@ -87,19 +138,6 @@ struct WakeDial: View {
         .scaleEffect(turning && !reduceMotion ? 1.05 : 1)
         .animation(reduceMotion ? nil : Pace.touch, value: turning)
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: minutes)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("alarm.dial")
-        .accessibilityLabel("Wake time")
-        .accessibilityValue(date(Double(minutes)).formatted(date: .omitted, time: .shortened) + (caption.map { ", \($0)" } ?? ""))
-        .accessibilityHint("Swipe up or down to move five minutes")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: set(minutes + 5)
-            case .decrement: set(minutes - 5)
-            @unknown default: break
-            }
-        }
     }
 
     private var half: String? {
@@ -148,17 +186,22 @@ struct WakeDial: View {
 
     private func turn(centre: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($touching) { _, held, _ in held = true }
             .onChanged { value in
-                if !turning { turning = true; Haptics.bloom() }
+                if !turning { turning = true; Haptics.bloom(); onTurning?(true) }
                 let a = atan2(value.location.y - centre.y, value.location.x - centre.x)
                 var m = (Double(a) - .pi / 2) / (2 * .pi) * 1440
                 m = (m.truncatingRemainder(dividingBy: 1440) + 1440).truncatingRemainder(dividingBy: 1440)
                 set(Int((m / 5).rounded()) * 5)
             }
-            .onEnded { _ in
-                turning = false
-                Haptics.land()
-            }
+            .onEnded { _ in letGo() }
+    }
+
+    private func letGo() {
+        guard turning else { return }
+        turning = false
+        Haptics.land()
+        onTurning?(false)
     }
 
     private func set(_ raw: Int) {
@@ -189,6 +232,20 @@ struct WakeDial: View {
         .accessibilityLabel(label)
     }
 
+    private func exactButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("Exact time")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(.white.opacity(0.1)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle(scale: 0.94))
+        .accessibilityHint("Opens a time wheel")
+    }
+
     #if DEBUG
     private func playItself() {
         Task {
@@ -200,6 +257,29 @@ struct WakeDial: View {
         }
     }
     #endif
+}
+
+/// The dial for VoiceOver: one slider that moves five minutes a swipe.
+private struct DialVoice: ViewModifier {
+    let value: String
+    let up: () -> Void
+    let down: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("alarm.dial")
+            .accessibilityLabel("Wake time")
+            .accessibilityValue(value)
+            .accessibilityHint("Swipe up or down to move five minutes")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: up()
+                case .decrement: down()
+                @unknown default: break
+                }
+            }
+    }
 }
 
 /// The ring the finger can hold: the middle stays free, so the page scrolls from there.
@@ -220,7 +300,11 @@ private struct DialRing: View, Animatable {
     var minutes: Double
     var window: Double
     var glow: Double
-    let look: SkyLook
+    /// Midnight of the day shown and where the sun is worked out for: the disc turns from moon to sun as it moves.
+    let day: Date
+    let lat: Double
+    let lon: Double
+    let daylight: ClosedRange<Double>?
 
     var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
         get { AnimatablePair(minutes, AnimatablePair(window, glow)) }
@@ -230,22 +314,26 @@ private struct DialRing: View, Animatable {
     var body: some View {
         Canvas { g, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            let r = size.width / 2 - 19
+            let r = size.width / 2 - 22
             func point(_ m: Double, _ radius: CGFloat) -> CGPoint {
                 let a = m / 1440 * 2 * .pi + .pi / 2
                 return CGPoint(x: c.x + cos(a) * radius, y: c.y + sin(a) * radius)
             }
-            func arc(_ from: Double, _ to: Double) -> Path {
+            func arc(_ from: Double, _ to: Double, _ radius: CGFloat) -> Path {
                 var p = Path()
                 let n = max(2, Int(abs(to - from) / 4))
                 for i in 0...n {
-                    let q = point(from + (to - from) * Double(i) / Double(n), r)
+                    let q = point(from + (to - from) * Double(i) / Double(n), radius)
                     if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
                 }
                 return p
             }
             g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
                      with: .color(.white.opacity(0.09)), lineWidth: 30)
+            // The part of the day the sun is up.
+            if let daylight {
+                g.stroke(arc(daylight.lowerBound, daylight.upperBound, r), with: .color(Brand.dawn.opacity(0.1)), lineWidth: 30)
+            }
             // A mark every quarter of an hour, which brighten as the sun comes near.
             for i in 0..<96 {
                 let m = Double(i) * 15, whole = i % 4 == 0
@@ -259,27 +347,32 @@ private struct DialRing: View, Animatable {
                          style: StrokeStyle(lineWidth: whole ? 1.8 : 1, lineCap: .round))
             }
             if window > 0.5 {
-                let path = arc(minutes - window, minutes)
-                g.stroke(path, with: .color(Brand.amber.opacity(0.35)), style: StrokeStyle(lineWidth: 22, lineCap: .round))
-                g.stroke(path, with: .color(Brand.dawn), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                // The light gathers towards the sun; a thin line outside the ring shows it even when the window is short.
+                let from = point(minutes - window, r), to = point(minutes, r)
+                let warm = Gradient(colors: [Brand.amber.opacity(0.18), Brand.amber.opacity(0.75)])
+                g.stroke(arc(minutes - window, minutes, r), with: .linearGradient(warm, startPoint: from, endPoint: to),
+                         style: StrokeStyle(lineWidth: 24, lineCap: .round))
+                g.stroke(arc(minutes - window, minutes, r + 20), with: .color(Brand.dawn),
+                         style: StrokeStyle(lineWidth: 3, lineCap: .round))
             }
             // The sun, or the moon while it is dark.
             let p = point(minutes, r)
-            let day = min(max((look.sunElevation + 6) / 12, 0), 1)
+            let height = SunClock.elevation(at: day.addingTimeInterval(minutes * 60), lat: lat, lon: lon)
+            let light = min(max((height + 6) / 12, 0), 1)
             let halo = 34 + 14 * glow
-            let light = Color(hex: 0xFFF1D6)
+            let core = Color(hex: 0xFFF1D6)
             g.fill(Path(ellipseIn: CGRect(x: p.x - halo, y: p.y - halo, width: halo * 2, height: halo * 2)),
-                   with: .radialGradient(Gradient(colors: [(day > 0.5 ? Brand.amber : Color(hex: 0xBFD0FF)).opacity(0.6 + 0.2 * glow), .clear]),
+                   with: .radialGradient(Gradient(colors: [(light > 0.5 ? Brand.amber : Color(hex: 0xBFD0FF)).opacity(0.6 + 0.2 * glow), .clear]),
                                          center: p, startRadius: 6, endRadius: halo))
             let body = 15 + 2.5 * glow
             let disc = Path(ellipseIn: CGRect(x: p.x - body, y: p.y - body, width: body * 2, height: body * 2))
-            g.fill(disc, with: .radialGradient(Gradient(colors: day > 0.5 ? [light, Brand.dawn, Brand.amber] : [.white, Color(hex: 0xC9D3EC)]),
+            g.fill(disc, with: .radialGradient(Gradient(colors: light > 0.5 ? [core, Brand.dawn, Brand.amber] : [.white, Color(hex: 0xC9D3EC)]),
                                                center: CGPoint(x: p.x - 4, y: p.y - 4), startRadius: 1, endRadius: body * 1.5))
-            if day < 1 {
+            if light < 1 {
                 // The shaded side turns the sun into a crescent as it sinks under the horizon.
                 g.drawLayer { layer in
                     layer.clip(to: disc)
-                    let off = body * (0.62 + 1.6 * day)
+                    let off = body * (0.62 + 1.6 * light)
                     layer.fill(Path(ellipseIn: CGRect(x: p.x - body + off, y: p.y - body - off * 0.35, width: body * 2, height: body * 2)),
                                with: .color(Color(hex: 0x232B4A).opacity(0.92)))
                 }
