@@ -6,7 +6,7 @@ struct AlarmsSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
 
-    @State private var editing: Editing?
+    @Environment(\.noctisActions) private var actions
     @State private var draft: [DeviceAlarm]?
     @State private var saveTask: Task<Void, Never>?
     @State private var inlineFeedback: String?
@@ -16,12 +16,6 @@ struct AlarmsSection: View {
     @State private var confirmations = 0
     @State private var justConfirmed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    struct Editing: Identifiable {
-        var alarm: DeviceAlarm
-        let isNew: Bool
-        var id: String { alarm.id }
-    }
 
     private var saving: Bool { model.isSavingAlarms || draft != nil }
     private var list: [DeviceAlarm] { draft ?? model.displayedAlarms ?? [] }
@@ -58,6 +52,20 @@ struct AlarmsSection: View {
                     } else {
                         rows
                     }
+                    if list.count < DeviceAlarm.limit {
+                        Button { actions.editAlarm(nil) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "plus").font(.headline)
+                                Text("Add alarm").font(.headline)
+                                Spacer()
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 58)
+                            .background(Ink.card, in: RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
+                        }
+                        .buttonStyle(PressStyle(scale: 0.98))
+                    }
                     if list.count >= DeviceAlarm.limit {
                         Footnote("All alarm slots are in use. Edit or delete one to add another.")
                     }
@@ -82,20 +90,6 @@ struct AlarmsSection: View {
             guard !Task.isCancelled else { return }
             withAnimation(Pace.page) { justConfirmed = false }
         }
-        .onChange(of: editing?.id) { _, id in if id != nil { Haptics.bloom() } }
-        .sheet(item: $editing) { e in
-            AlarmSheet(
-                alarm: e.alarm,
-                isNew: e.isNew,
-                capabilities: model.remote?.capabilities ?? AlarmCapabilities(),
-                commit: { result in
-                    await commitEdit(result, editingID: e.id)
-                },
-                latestAlarmVersion: { id in
-                    model.alarms?.first(where: { $0.id == id })
-                }
-            )
-        }
     }
 
     private var confirmedBadge: String? {
@@ -109,7 +103,7 @@ struct AlarmsSection: View {
         return VStack(spacing: 10) {
             ForEach(list) { alarm in
                 AlarmRow(alarm: alarm, now: now, isOn: binding(for: alarm)) {
-                    editing = Editing(alarm: alarm, isNew: false)
+                    actions.editAlarm(alarm)
                 }
                 .contextMenu { menu(alarm, now: now) }
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.9).combined(with: .opacity))
@@ -120,7 +114,7 @@ struct AlarmsSection: View {
     @ViewBuilder private func menu(_ alarm: DeviceAlarm, now: Date) -> some View {
         // Nothing here while a change is on its way: the next one must start from what NOCTIS confirms.
         let waiting = saving
-        Button { editing = Editing(alarm: alarm, isNew: false) } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+        Button { actions.editAlarm(alarm) } label: { Label("Edit", systemImage: "slider.horizontal.3") }
             .disabled(waiting)
         if alarm.on, let key = alarm.nextOccurrenceDateKey(after: now) {
             let skipped = alarm.omit == key
@@ -180,30 +174,6 @@ struct AlarmsSection: View {
                     if case .saved = outcome { if on { AlarmCelebration.shared.show(next[i]) } else { Haptics.success() } }
                 }
             })
-    }
-
-    func commitEdit(_ result: AlarmSheet.Result, editingID: String) async -> AlarmSaveOutcome {
-        // Build against the latest confirmed model list so a retry after revision conflict merges cleanly.
-        var base = model.alarms ?? list
-        switch result {
-        case .save(let edited):
-            if let i = base.firstIndex(where: { $0.id == edited.id }) {
-                base[i] = edited
-            } else {
-                guard base.count < DeviceAlarm.limit else {
-                    return .failed(message: "All \(DeviceAlarm.limit) alarm slots on NOCTIS are full.", staleConnection: false)
-                }
-                base.append(edited)
-            }
-            base.sort { ($0.hour, $0.minute) < ($1.hour, $1.minute) }
-        case .delete(let id):
-            base.removeAll { $0.id == id }
-        }
-        let outcome = await send(base)
-        if case .saved = outcome {
-            if case .save(let edited) = result, edited.on { AlarmCelebration.shared.show(edited) } else { Haptics.success() }
-        }
-        return outcome
     }
 
     @discardableResult
@@ -331,7 +301,9 @@ private struct AlarmRow: View {
                     .accessibilityLabel(spoken)
                     .accessibilityHint("Edits the alarm")
                 Toggle("Alarm at \(AlarmSheet.time(alarm))", isOn: $isOn)
-                    .toggleStyle(LampToggle())
+                    .tint(Ink.green)
+                    .labelsHidden()
+                    .sensoryFeedback(.selection, trigger: isOn)
             }
             .padding(.vertical, 14)
             .padding(.leading, 35)

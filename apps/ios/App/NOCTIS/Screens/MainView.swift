@@ -1,9 +1,8 @@
 import SwiftUI
 import NoctisCore
 
-/// The app once it is set up: Tonight, Sleep and NOCTIS over one shared sky, the bar to move between them, the sheets that
-/// open over them, and the night screen that covers everything while a night is tracked. Each page keeps its place while
-/// another is shown.
+/// The app once it is set up. Tonight, Sleep and NOCTIS are three places to stand in one world; the alarm editor, every night and
+/// the night itself are others. Going somewhere moves the camera, and only the words change over it.
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(SleepSession.self) private var sleep
@@ -13,55 +12,38 @@ struct MainView: View {
     @AppStorage("alarm.default.tone") private var tone = 0
     @State private var tab: MainTab
     @State private var noctisPath: [MainTab]
-    @State private var sleepPath: [UUID] = []
-    /// The pages opened so far: each is built the first time it is asked for, and keeps its place from then on.
-    @State private var opened: Set<MainTab>
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sheet: Sheet?
+    @State private var editor: Editor?
     @State private var stage = StageState()
-    /// True once the night screen covers the pages: they stop drawing NOCTIS.
-    @State private var nightCovers = false
+    @State private var desk = SleepDesk.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.noctisNow) private var adjustNow
+    @Environment(\.scenePhase) private var phase
 
-    private enum Sheet: Identifiable {
+    private enum Sheet: String, Identifiable {
         case profile, people, place, consent
-        case alarmEditor(DeviceAlarm, isNew: Bool, conflictMessage: String?)
-
-        var id: String {
-            switch self {
-            case .profile: return "profile"
-            case .people: return "people"
-            case .place: return "place"
-            case .consent: return "consent"
-            case .alarmEditor(let alarm, _, _): return "alarm-\(alarm.id)"
-            }
-        }
+        var id: String { rawValue }
     }
 
-    init(launch: LaunchState = .current, firstAlarm: Bool = false) {
+    /// The alarm being set, over the page it was opened from.
+    private struct Editor: Identifiable, Equatable {
+        let id = UUID()
+        let alarm: DeviceAlarm
+        let isNew: Bool
+        var conflict: String?
+    }
+
+    init(launch: LaunchState = .current) {
         _tab = State(initialValue: launch.tab.tab)
-        _opened = State(initialValue: [launch.tab.tab])
         _noctisPath = State(initialValue: launch.tab.tab == launch.tab ? [] : [launch.tab])
-        let initialSheet: Sheet?
-        if firstAlarm {
-            initialSheet = .alarmEditor(DeviceAlarm(tone: 0, sunrise: 10), isNew: true, conflictMessage: nil)
-        } else if launch.showsProfile {
-            initialSheet = .profile
-        } else if launch.showsPeople {
-            initialSheet = .people
-        } else if launch.showsPlace {
-            initialSheet = .place
-        } else if launch.showsConsent {
-            initialSheet = .consent
-        } else if launch.showsAlarmConflict {
-            let sampleAlarm = DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [1, 2, 3, 4, 5], window: 30, on: true, tone: 1, sunrise: 10, volume: 70)
-            initialSheet = .alarmEditor(sampleAlarm, isNew: false, conflictMessage: "Revision conflict: alarms changed on NOCTIS (rev 4 -> rev 5).")
-        } else if launch.showsAlarmEditor {
-            let sampleAlarm = DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [1, 2, 3, 4, 5], window: 30, on: true, tone: 0, sunrise: 10, volume: 70)
-            initialSheet = .alarmEditor(sampleAlarm, isNew: false, conflictMessage: nil)
-        } else {
-            initialSheet = nil
+        _sheet = State(initialValue: launch.showsProfile ? .profile : launch.showsPeople ? .people
+            : launch.showsPlace ? .place : launch.showsConsent ? .consent : nil)
+        if launch.showsAlarmConflict || launch.showsAlarmEditor {
+            let sample = DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [1, 2, 3, 4, 5], window: 30, on: true,
+                                     tone: launch.showsAlarmConflict ? 1 : 0, sunrise: 10, volume: 70)
+            _editor = State(initialValue: Editor(alarm: sample, isNew: false, conflict: launch.showsAlarmConflict
+                ? "Revision conflict: alarms changed on NOCTIS (rev 4 -> rev 5)." : nil))
         }
-        _sheet = State(initialValue: initialSheet)
     }
 
     private var actions: NoctisActions {
@@ -74,95 +56,89 @@ struct MainView: View {
             newAlarm: { hour, minute in openAlarmEditor(nil, at: (hour, minute)) })
     }
 
+    /// Something has the whole scene: the pages' words step back and the bar goes away.
+    private var covered: Bool { editor != nil || desk.showsNights || sleep.state != .idle }
+
+    /// Where the camera stands.
+    private var place: World.Place {
+        if case .morning = sleep.state { return .morning }
+        if sleep.state != .idle { return .night }
+        if editor != nil { return .alarm }
+        if desk.showsNights { return .nights }
+        switch tab {
+        case .sleep: return .sleep
+        case .device: return model.linked ? .noctis : .link
+        default: return .tonight
+        }
+    }
+
+    private var tabIndex: Int { tab == .sleep ? 1 : tab == .device ? 2 : 0 }
+
     var body: some View {
         ZStack {
-            page(.tonight) {
-                NavigationStack { TonightTab() }
-                    .environment(\.activePage, tab == .tonight && !nightCovers)
+            tabs
+                .environment(\.veiled, covered)
+                .allowsHitTesting(!covered)
+                .accessibilityHidden(covered)
+            if let editor {
+                AlarmSheet(
+                    alarm: editor.alarm,
+                    isNew: editor.isNew,
+                    capabilities: model.remote?.capabilities ?? AlarmCapabilities(),
+                    initialConflictMessage: editor.conflict,
+                    commit: { await AlarmCoordinator.commit($0, on: model) },
+                    latestAlarmVersion: { id in model.alarms?.first { $0.id == id } },
+                    close: { self.editor = nil })
+                .id(editor.id)
+                .transition(.opacity)
+                .zIndex(1)
             }
-            page(.sleep) {
-                SleepTab(path: $sleepPath)
-                    .environment(\.activePage, tab == .sleep && !nightCovers)
-            }
-            page(.device) {
-                DeviceTab(path: $noctisPath)
-                    .environment(\.activePage, tab == .device && noctisPath.isEmpty && !nightCovers)
-            }
+            if desk.showsNights { AllNights().transition(.opacity).zIndex(2) }
+            if sleep.state != .idle { SleepModeView().transition(.opacity).zIndex(3) }
         }
-        .environment(\.barRoom, EyeBar.room)
-        .overlay(alignment: .bottom) {
-            EyeBar(tab: $tab)
-                .padding(.bottom, 4)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .ignoresSafeArea(.keyboard)
-        }
+        .animation(reduceMotion ? Pace.state : Pace.page, value: covered)
         .background(Brand.night.ignoresSafeArea())
-        .accessibilityHidden(sleep.state != .idle)
         .overlay { AlarmSetOverlay() }
-        .overlay {
-            // The night screen fades in over the page NOCTIS has just jumped off, rather than sliding up as a sheet.
-            if sleep.state != .idle {
-                SleepModeView().transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.45), value: sleep.state == .idle)
-        .onChange(of: sleep.state == .idle) { _, idle in
-            if idle {
-                nightCovers = false
-                NoctisScene.shared.land()
-            } else {
-                // The page under the night screen keeps drawing NOCTIS until the night screen has fully faded in.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(700))
-                    if sleep.state != .idle { nightCovers = true }
-                }
-            }
-        }
-        .onAppear { nightCovers = sleep.state != .idle }
         .environment(stage)
-        .tint(Ink.accent)
-        .onAppear { stage.update(weather: TestLab.shared.weather(over: model.current), place: model.local.place) }
-        .onChange(of: model.current) { _, now in
-            // A new place clears the weather for a moment: keep the sky as it is until the new weather arrives.
-            if now != nil || model.local.place == nil {
-                stage.update(weather: TestLab.shared.weather(over: now), place: model.local.place)
-            }
-        }
-        .onChange(of: TestLab.shared.sky) { _, _ in
-            stage.update(weather: TestLab.shared.weather(over: model.current), place: model.local.place)
-        }
-        .onChange(of: model.local.place) { _, place in stage.update(weather: stage.fade.weather, place: place) }
         .environment(\.noctisActions, actions)
-        .onChange(of: tab) { _, now in opened.insert(now) }
-        .onChange(of: sheet?.id) { _, id in if id != nil { Haptics.bloom() } }
+        .onChange(of: place, initial: true) { _, next in
+            tellTime()
+            World.shared.arrive(next)
+        }
+        .onChange(of: covered) { _, now in if now { Haptics.bloom() } else { Haptics.land() } }
+        .onChange(of: tab) { _, _ in Haptics.selection() }
+        .onChange(of: sleep.state) { _, state in
+            // The night needs the scene, and a page opened inside the NOCTIS tab would cover it.
+            if state != .idle { editor = nil; desk.showsNights = false; sheet = nil; tab = .tonight }
+        }
+        .onChange(of: model.local.place, initial: true) { _, place in
+            stage.update(place: place)
+            follow()
+        }
+        .onChange(of: model.reach, initial: true) { _, reach in World.shared.troubled = model.linked && reach == .offline; tellTime() }
+        .onChange(of: reduceMotion, initial: true) { _, now in World.shared.still = now || OnboardingScene.still }
+        .onChange(of: TestLab.shared.hourShift) { _, _ in follow(); tellTime() }
+        .onChange(of: sheet) { _, now in if now != nil { Haptics.bloom() } }
         .sheet(item: $sheet) { which in
             Group {
-            switch which {
-            case .profile: ClockSettings().environment(\.noctisActions, actions)
-            case .people: PeopleSheet(initial: model.local.contacts)
-            case .place: PlaceSheet()
-            case .consent: ShareConsentSheet(mode: .ask)
-            case .alarmEditor(let alarm, let isNew, let conflictMessage):
-                AlarmSheet(
-                    alarm: alarm,
-                    isNew: isNew,
-                    capabilities: model.remote?.capabilities ?? AlarmCapabilities(),
-                    initialConflictMessage: conflictMessage,
-                    commit: { result in
-                        await AlarmCoordinator.commit(result, on: model)
-                    },
-                    latestAlarmVersion: { id in
-                        model.alarms?.first(where: { $0.id == id })
-                    }
-                )
-            }
+                switch which {
+                case .profile: ClockSettings().environment(\.noctisActions, actions)
+                case .people: PeopleSheet(initial: model.local.contacts)
+                case .place: PlaceSheet()
+                case .consent: ShareConsentSheet(mode: .ask)
+                }
             }
             .environment(stage)
-            .environment(\.barRoom, 0)
+            .tint(Ink.accent)
         }
-        .task {
-            // Space's pictures take a moment to draw: draw them now, in the background, so the night opens at once.
-            Task.detached(priority: .utility) { SpaceArt.preload() }
+        .task(id: sleep.book.nights.map(\.id)) { await desk.read(sleep.book.nights) }
+        .task(id: phase == .active) {
+            guard phase == .active else { return }
+            follow()
+            while !Task.isCancelled {
+                tellTime()
+                try? await Task.sleep(for: .seconds(15))
+            }
         }
         .task(id: WidgetInbox.shared.pending) {
             // A tap on a widget, or the Start sleep control.
@@ -172,19 +148,40 @@ struct MainView: View {
         }
     }
 
-    /// One of the pages. They lie on top of each other under one sky: the one you leave drifts off the way you came from.
-    @ViewBuilder private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
-        let order: [MainTab] = [.tonight, .sleep, .device]
-        let side = CGFloat((order.firstIndex(of: which) ?? 0) - (order.firstIndex(of: tab) ?? 0))
-        if opened.contains(which) || which == tab {
-            content()
-                .opacity(which == tab ? 1 : 0)
-                .offset(x: reduceMotion ? 0 : min(max(side, -1), 1) * 44)
-                .allowsHitTesting(which == tab)
-                .accessibilityHidden(which != tab)
-                .animation(reduceMotion ? Pace.state : Pace.page, value: tab)
-                .zIndex(which == tab ? 1 : 0)
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            page(.tonight, "Tonight", .tonight) { TonightTab() }
+            page(.sleep, "Sleep", .sleep) { SleepTab() }
+            page(.device, "NOCTIS", .noctis) { DeviceTab(path: $noctisPath) }
         }
+        .tint(.white)
+        .background { TabIconPlayer(open: tabIndex, still: reduceMotion || OnboardingScene.still).accessibilityHidden(true) }
+    }
+
+    private func page<Content: View>(_ which: MainTab, _ title: String, _ icon: TabIcon,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .tint(Ink.accent)
+            .environment(\.activePage, tab == which && !covered)
+            .environment(\.worldPage, tab == which)
+            .toolbar(covered ? .hidden : .visible, for: .tabBar)
+            .tabItem {
+                Image(uiImage: TabIcon.resting(icon, open: false))
+                Text(title)
+            }
+            .tag(which)
+    }
+
+    private var minutes: Double {
+        let c = Calendar.current.dateComponents([.hour, .minute, .second], from: adjustNow(Date()))
+        return Double((c.hour ?? 0) * 60 + (c.minute ?? 0)) + Double(c.second ?? 0) / 60
+    }
+
+    private func tellTime() { World.shared.set(now: minutes) }
+
+    private func follow() {
+        World.shared.follow(latitude: stage.place?.lat, longitude: stage.place?.lon,
+                            midnight: Calendar.current.startOfDay(for: adjustNow(Date())))
     }
 
     private func openAlarmEditor(_ alarm: DeviceAlarm?, at time: (Int, Int)? = nil) {
@@ -193,12 +190,12 @@ struct MainView: View {
             return
         }
         if let alarm {
-            sheet = .alarmEditor(alarm, isNew: false, conflictMessage: nil)
+            editor = Editor(alarm: alarm, isNew: false)
         } else {
             var fresh = preview.isOn ? DeviceAlarm(tone: 0, sunrise: 10)
                 : DeviceAlarm(window: window, tone: tone, sunrise: sunrise)
             if let time { fresh.hour = time.0; fresh.minute = time.1 }
-            sheet = .alarmEditor(fresh, isNew: true, conflictMessage: nil)
+            editor = Editor(alarm: fresh, isNew: true)
         }
     }
 

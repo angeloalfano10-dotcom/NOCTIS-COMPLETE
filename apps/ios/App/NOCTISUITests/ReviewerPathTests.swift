@@ -15,11 +15,21 @@ final class ReviewerPathTests: XCTestCase {
         add(attachment)
     }
 
+    /// Settings is the last row of the NOCTIS tab.
+    private func openSettings(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = app.tabBars.buttons["NOCTIS"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), "The tab bar isn't there", file: file, line: line)
+        tab.tap()
+        let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "The NOCTIS tab has no way to the settings", file: file, line: line)
+        for _ in 0..<8 where !settings.isHittable { app.swipeUp() }
+        XCTAssertTrue(settings.isHittable, "The way to the settings is covered", file: file, line: line)
+        settings.tap()
+    }
+
     /// Settings > Account & Privacy, from any main page.
     private func openAccount(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let settings = app.buttons["Settings"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 20) && settings.isHittable, "The way to the settings is covered", file: file, line: line)
-        settings.tap()
+        openSettings(app, file: file, line: line)
         let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Account & Privacy")).firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 10), "Settings has no way to the account", file: file, line: line)
         for _ in 0..<6 where !account.isHittable { app.scrollViews.firstMatch.swipeUp() }
@@ -64,11 +74,11 @@ final class ReviewerPathTests: XCTestCase {
         lookAround.tap()
 
         XCTAssertTrue(app.descendants(matching: .any)["Preview, sample data"].waitForExistence(timeout: 10), "The preview doesn't say it is a preview")
-        XCTAssertTrue(app.buttons["tab.tonight"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Tonight"].exists)
         keep("reviewer-1-tonight")
 
         for tab in ["Sleep", "NOCTIS"] {
-            app.buttons[tab == "Sleep" ? "tab.sleep" : "tab.device"].tap()
+            app.tabBars.buttons[tab].tap()
             Thread.sleep(forTimeInterval: 1.0)
             keep("reviewer-2-\(tab)")
         }
@@ -123,8 +133,6 @@ final class ReviewerPathTests: XCTestCase {
         XCTAssertTrue(lookAround.waitForExistence(timeout: 15), "Linking has no way to look around without a NOCTIS")
         lookAround.tap()
         XCTAssertTrue(app.descendants(matching: .any)["Preview, sample data"].waitForExistence(timeout: 15))
-        let settings = app.buttons["Settings"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 5) && settings.isHittable, "The way to the settings is covered")
         keep("real-2-preview")
         app.buttons["Leave preview"].tap()
         XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 15),
@@ -157,7 +165,7 @@ final class ReviewerPathTests: XCTestCase {
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         done.tap()
-        app.buttons["tab.device"].tap()
+        app.tabBars.buttons["NOCTIS"].tap()
 
         let code = app.textFields["Code from NOCTIS"]
         XCTAssertTrue(code.waitForExistence(timeout: 15), "After turning sharing off the phone is unlinked and asks for a code")

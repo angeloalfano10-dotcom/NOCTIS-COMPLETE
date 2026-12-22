@@ -78,6 +78,9 @@ jobs:
             HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           fi
 
+      - name: The Metal compiler, which Xcode 26 keeps apart
+        run: xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
       - name: Generate the Xcode project
         run: xcodegen generate
 

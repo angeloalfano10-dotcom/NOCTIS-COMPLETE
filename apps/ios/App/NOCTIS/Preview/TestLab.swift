@@ -9,10 +9,6 @@ import NoctisCore
 final class TestLab {
     static let shared = TestLab()
 
-    /// What NOCTIS wears, instead of today's.
-    var season: NoctisSeason?
-    /// The sky's weather, instead of the forecast.
-    var sky: SkyCondition?
     /// Hours added to the clock the sky and the pages go by.
     var hourShift: Double = 0
 
@@ -22,17 +18,7 @@ final class TestLab {
         return moved
     }
 
-    /// The weather the sky should show: the forecast, or the one picked here.
-    func weather(over real: CurrentWeather?) -> CurrentWeather? {
-        guard let sky else { return real }
-        var w = real ?? CurrentWeather(place: "Test sky", condition: sky, temperature: 14)
-        w.condition = sky
-        return w
-    }
-
     func reset() {
-        season = nil
-        sky = nil
         hourShift = 0
     }
 }
@@ -114,35 +100,18 @@ struct TestLabView: View {
 
     private var noctisSection: some View {
         Section("NOCTIS") {
-            Picker("Outfit", selection: Binding(get: { lab.season }, set: { lab.season = $0 })) {
-                Text("Today’s").tag(NoctisSeason?.none)
-                Text("Nothing").tag(NoctisSeason?.some(.none))
-                Text("Christmas").tag(NoctisSeason?.some(.christmas))
-                Text("New Year").tag(NoctisSeason?.some(.newYear))
-                Text("Valentine’s").tag(NoctisSeason?.some(.valentine))
-                Text("Easter").tag(NoctisSeason?.some(.easter))
-                Text("Halloween").tag(NoctisSeason?.some(.halloween))
-                Text("Summer").tag(NoctisSeason?.some(.summer))
-            }
-            Button("Make him laugh") { temper(.giggle) }
-            Button("Make him cross") { temper(.annoyed) }
-            Button("Make him furious (red, steam)") { temper(.furious) }
-            Button("Do one of his quirks") { done("Watch NOCTIS.") { NoctisScene.shared.testQuirk() } }
-            Button("Show “alarm set” on his screen") {
-                done("Look at NOCTIS’s screen.") { NoctisScene.shared.showAlarmSet(time: "6:45", suffix: "AM") }
-            }
-            Button("Lift off and land again") {
-                done("Watch the sill.") {
-                    NoctisScene.shared.liftOff()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { NoctisScene.shared.land(animated: true) }
-                }
-            }
+            Button("Make it laugh") { temper(.giggle) }
+            Button("Make it cross") { temper(.annoyed) }
+            Button("Make it furious") { temper(.furious) }
+            Button("Make it yawn") { done("Watch NOCTIS.") { World.shared.face.act(.yawn) } }
+            Button("Wink") { done("Watch NOCTIS.") { World.shared.face.act(.wink) } }
+            Button("Show “alarm set” on its screen") { done("Look at NOCTIS’s screen.") { World.shared.showAlarm("6:45") } }
         }
     }
 
-    private func temper(_ level: NoctisScene.Temper) {
+    private func temper(_ level: FaceLife.Temper) {
         done("Watch NOCTIS.") {
-            NoctisScene.shared.testTemper(level)
+            World.shared.face.act(level == .giggle ? .giggle : .cross(level == .furious ? 1 : 0.4))
             Haptics.poke(level)
         }
     }
@@ -161,10 +130,6 @@ struct TestLabView: View {
 
     private var skySection: some View {
         Section {
-            Picker("Weather", selection: Binding(get: { lab.sky }, set: { lab.sky = $0 })) {
-                Text("Live").tag(SkyCondition?.none)
-                ForEach(SkyCondition.allCases, id: \.self) { c in Text(c.words).tag(SkyCondition?.some(c)) }
-            }
             VStack(alignment: .leading) {
                 Text("Clock: \(Date().addingTimeInterval(lab.hourShift * 3600).formatted(date: .omitted, time: .shortened))"
                      + (lab.hourShift == 0 ? " (now)" : ""))
@@ -185,13 +150,10 @@ struct TestLabView: View {
                 dismiss()
                 if on { preview.start() } else { preview.leave() }
             }))
-            Button("Start a night (the trip to space)") {
+            Button("Start a night") {
                 guard preview.isOn || sleep.state == .idle else { return }
                 dismiss()
                 Task {
-                    try? await Task.sleep(for: .milliseconds(650))
-                    NoctisScene.shared.liftOff()
-                    SpaceNight.prepare(season: NoctisStageView.season)
                     try? await Task.sleep(for: .milliseconds(650))
                     await sleep.start()
                 }
@@ -209,7 +171,7 @@ struct TestLabView: View {
         } header: {
             Text("Nights")
         } footer: {
-            Text("Sample data gives a week of nights, so the Sleep page, the streak and the morning have something to show.")
+            Text("Sample data gives a week of nights, so the Sleep page and the morning have something to show.")
         }
     }
 
@@ -221,7 +183,6 @@ struct TestLabView: View {
                 Task { note = await Self.testReminder() ? "Lock the phone and wait." : "Notifications are off for NOCTIS." }
             }
             Button("Open a new alarm at 7:25") { dismiss(); actions.newAlarm(7, 25) }
-            Button("Forget what I said I’d try") { Trials.shared.forgetAll(); note = "Cleared." }
         }
     }
 
@@ -230,7 +191,7 @@ struct TestLabView: View {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
         let content = UNMutableNotificationContent()
         content.title = "Bed in 30 minutes"
-        content.body = "In bed by 10:55 PM keeps your 3-night streak going. Time to put the phone down soon."
+        content.body = "In bed by 10:55 PM is when you sleep longest. Time to put the phone down soon."
         content.sound = .default
         let request = UNNotificationRequest(identifier: "noctis.test.bedtime", content: content,
                                             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))

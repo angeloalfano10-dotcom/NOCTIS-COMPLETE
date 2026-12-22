@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import NoctisCore
 
-// The things a finger moves in the alarm pages: choices that glide, the wake window, the switch.
+// The things a finger moves in the alarm pages: choices that glide, the days, the wake window.
 
 // MARK: - A choice that glides
 
@@ -37,7 +37,7 @@ struct GlideChoice: View {
         } label: {
             Text(items[i])
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(on ? Ink.onAccent : Ink.primary)
+                .foregroundStyle(on ? Color.black : Ink.primary)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 4)
@@ -52,9 +52,9 @@ struct GlideChoice: View {
     @ViewBuilder private var thumb: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         if reduceMotion {
-            shape.fill(Brand.dawn).transition(.opacity)
+            shape.fill(Color.white).transition(.opacity)
         } else {
-            shape.fill(Brand.dawn).matchedGeometryEffect(id: "thumb", in: space)
+            shape.fill(Color.white).matchedGeometryEffect(id: "thumb", in: space)
         }
     }
 }
@@ -94,7 +94,7 @@ private struct DayCircle: View {
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
-                .foregroundStyle(on ? Ink.onAccent : Ink.primary)
+                .foregroundStyle(on ? Color.black : Ink.primary)
                 .frame(width: 44, height: 44)
                 .background { fill }
                 .contentShape(Circle())
@@ -108,7 +108,7 @@ private struct DayCircle: View {
     private var fill: some View {
         ZStack {
             Circle().fill(Ink.fill)
-            Circle().fill(Brand.dawn)
+            Circle().fill(Color.white)
                 .scaleEffect(on || reduceMotion ? 1 : 0.3)
                 .opacity(on ? 1 : 0)
         }
@@ -132,7 +132,7 @@ struct WakeWindowTrack: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Ink.fill)
                 Capsule()
-                    .fill(LinearGradient(colors: [Brand.amber.opacity(0.08), Brand.amber.opacity(0.42)],
+                    .fill(LinearGradient(colors: [.white.opacity(0.04), .white.opacity(0.2)],
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(width: cell * CGFloat(index + 1))
                     .opacity(index == 0 ? 0 : 1)
@@ -165,8 +165,8 @@ struct WakeWindowTrack: View {
 
     private var thumb: some View {
         Capsule()
-            .fill(index == 0 ? Color.white.opacity(0.16) : Brand.dawn)
-            .shadow(color: Brand.amber.opacity(index == 0 ? 0 : 0.5), radius: held ? 18 : 10)
+            .fill(index == 0 ? Color.white.opacity(0.16) : Color.white)
+            .shadow(color: .black.opacity(0.3), radius: held ? 10 : 4, y: 2)
             .scaleEffect(held && !reduceMotion ? 1.08 : 1)
     }
 
@@ -178,7 +178,7 @@ struct WakeWindowTrack: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .foregroundStyle(i == index && i > 0 ? Ink.onAccent : Ink.primary)
+                    .foregroundStyle(i == index && i > 0 ? Color.black : Ink.primary)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -243,70 +243,6 @@ struct SidewaysPan: UIViewRepresentable {
 
         @objc func tap(_ tap: UITapGestureRecognizer) {
             if tap.state == .ended { onTap(tap.location(in: tap.view).x) }
-        }
-    }
-}
-
-// MARK: - The switch
-
-/// An alarm's switch. The knob is NOCTIS's own face: awake with the light on, eyes closed when the alarm rests. It widens under
-/// the finger and springs across.
-struct LampToggle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            Haptics.selection()
-            configuration.isOn.toggle()
-        } label: {
-            EmptyView()
-        }
-        .buttonStyle(LampSwitch(on: configuration.isOn))
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .toggleStyle(.switch)
-        }
-    }
-}
-
-private struct LampSwitch: ButtonStyle {
-    let on: Bool
-
-    func makeBody(configuration: Configuration) -> some View { Face(on: on, pressed: configuration.isPressed) }
-
-    private struct Face: View {
-        let on: Bool
-        let pressed: Bool
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @Environment(\.isEnabled) private var enabled
-
-        var body: some View {
-            ZStack(alignment: on ? .trailing : .leading) {
-                Capsule().fill(Color.white.opacity(0.16))
-                Capsule()
-                    .fill(LinearGradient(colors: [Brand.dawn, Brand.amber], startPoint: .top, endPoint: .bottom))
-                    .shadow(color: Brand.amber.opacity(0.45), radius: 9)
-                    .opacity(on ? 1 : 0)
-                knob.padding(3)
-            }
-            .frame(width: 58, height: 34)
-            .frame(minWidth: 62, minHeight: 48)
-            .contentShape(Rectangle())
-            .opacity(enabled ? 1 : 0.55)
-            .animation(reduceMotion ? Pace.state : Pace.touch, value: on)
-            .animation(Pace.touch, value: pressed)
-            .animation(Pace.state, value: enabled)
-        }
-
-        private var knob: some View {
-            Capsule()
-                .fill(on ? Brand.ink : Color(hex: 0x4A4852))
-                .overlay {
-                    HStack(spacing: 5) { eye; eye }
-                }
-                .frame(width: pressed && !reduceMotion ? 34 : 28, height: 28)
-        }
-
-        private var eye: some View {
-            Capsule().fill(Brand.cream).frame(width: 4.5, height: on ? 10 : 2)
         }
     }
 }

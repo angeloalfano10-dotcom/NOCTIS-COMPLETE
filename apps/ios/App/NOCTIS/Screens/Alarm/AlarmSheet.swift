@@ -1,8 +1,8 @@
 import SwiftUI
 import NoctisCore
 
-/// Setting an alarm: the sun on its dial, the days, how early NOCTIS may ring, the sound, and one button. The page takes on the
-/// sky of the chosen time.
+/// Setting an alarm, over the same lake: the time large in the sky of that hour, the easiest times to wake, the days, how early
+/// NOCTIS may ring, and the sound. The tick saves it.
 struct AlarmSheet: View {
     enum Result { case save(DeviceAlarm), delete(String) }
 
@@ -16,8 +16,8 @@ struct AlarmSheet: View {
     let commit: (Result) async -> AlarmSaveOutcome
     var latestAlarmVersion: (String) -> DeviceAlarm? = { _ in nil }
     var initialConflictMessage: String? = nil
+    let close: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.noctisNow) private var adjustNow
 
     @State private var original: DeviceAlarm
@@ -30,9 +30,11 @@ struct AlarmSheet: View {
     @State private var conflictState: ConflictBanner?
     @State private var canKeepClockTone: Bool
     @State private var confirmDelete = false
-    /// A finger holds the dial: the page keeps still.
-    @State private var turning = false
+    @State private var grab = TimeGrab()
     @State private var showsWheel = false
+    @State private var showsSounds = false
+    @State private var arrived = false
+    @State private var desk = SleepDesk.shared
 
     struct ConflictBanner: Equatable {
         let message: String
@@ -46,8 +48,10 @@ struct AlarmSheet: View {
         capabilities: AlarmCapabilities = AlarmCapabilities(),
         initialConflictMessage: String? = nil,
         commit: @escaping (Result) async -> AlarmSaveOutcome,
-        latestAlarmVersion: @escaping (String) -> DeviceAlarm? = { _ in nil }
+        latestAlarmVersion: @escaping (String) -> DeviceAlarm? = { _ in nil },
+        close: @escaping () -> Void
     ) {
+        self.close = close
         self.isNew = isNew
         self.capabilities = capabilities
         self.initialConflictMessage = initialConflictMessage
@@ -70,63 +74,139 @@ struct AlarmSheet: View {
 
     // MARK: The page
 
+    private var minutes: Int { alarm.hour * 60 + alarm.minute }
+
     var body: some View {
-        NavigationStack {
-            ScrollView { page }
-                .scrollDisabled(turning)
-                .scrollBounceBehavior(.basedOnSize)
-                .background { AlarmSkyWash(hour: alarm.hour, minute: alarm.minute) }
-                .safeAreaInset(edge: .bottom, spacing: 0) { bar }
-                .navigationTitle(isNew ? "New alarm" : "Edit alarm")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { dismiss() } label: {
-                            Label("Close", systemImage: "xmark").labelStyle(.iconOnly)
-                        }
-                    }
-                }
+        ScrollView {
+            ZStack(alignment: .top) {
+                NoctisTouch()
+                    .frame(height: Design.y(470) - Design.y(235))
+                    .padding(.top, Design.y(235))
+                // "in 8 h 20 min" keeps counting while the page is open.
+                TimelineView(.everyMinute) { _ in ClockWords(label: "Wake up at", caption: caption) }
+                    .allowsHitTesting(false)
+                TimeHandle(grab: grab, minutes: minutes, tapHint: "Swipe up or down to change it. Double tap for the exact time.",
+                           choose: { set($0) }, tap: { showsWheel = true })
+                    .padding(.top, Design.y(165) - TimeHandle.height / 2 * Design.scale)
+                    .disabled(busy)
+                choices.padding(.top, Design.y(478)).rises(arrived)
+            }
+            .frame(maxWidth: .infinity)
+            .movesWorld(true)
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(turning || busy)
-        .toasts()
+        .scrollIndicators(.hidden)
+        .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) { bar }
+        .contentShape(Rectangle())
         .sheet(isPresented: $showsWheel) { ExactTimeSheet(hour: $alarm.hour, minute: $alarm.minute) }
-        .onChange(of: showsWheel) { _, shown in if shown { Haptics.bloom() } }
-        .onChange(of: [alarm.hour, alarm.minute]) { _, _ in syncOneOffDateKeyIfNeeded() }
+        .sheet(isPresented: $showsSounds) { SoundSheet(alarm: $alarm, canKeepClockTone: canKeepClockTone) }
+        .onChange(of: showsWheel || showsSounds) { _, shown in if shown { Haptics.bloom() } }
+        .onChange(of: minutes) { _, now in
+            syncOneOffDateKeyIfNeeded()
+            World.shared.show(time: Double(now))
+            World.shared.visit(now)
+        }
+        .onAppear {
+            World.shared.faint.target = 1
+            World.shared.show(time: Double(minutes))
+            World.shared.visit(minutes)
+            grab.easy = Set(easy.map(\.minutes))
+            arrived = true
+        }
+        .onDisappear { grab.cancel() }
         .confirmationDialog("Delete this alarm?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await run(.delete(alarm.id)) } }
             Button("Cancel", role: .cancel) {}
         }
+        .accessibilityAction(.escape) { if !busy { close() } }
     }
 
-    private var page: some View {
-        VStack(alignment: .leading, spacing: 34) {
-            top
-            schedule.arrives(1)
-            window.arrives(2)
-            sound.arrives(3)
-            if capabilities.supportsVolume { AlarmVolume(volume: $alarm.volume).arrives(4) }
-            ending.arrives(5)
+    private func set(_ minutes: Int) {
+        alarm.hour = minutes / 60
+        alarm.minute = minutes % 60
+    }
+
+    private var caption: String {
+        let shown = grab.minutes ?? minutes
+        var moving = alarm
+        moving.hour = shown / 60
+        moving.minute = shown % 60
+        let left = AlarmFace.caption(moving, now: adjustNow(Date()))
+        return left.hasPrefix("in ") ? "Rings " + left : left
+    }
+
+    private var bar: some View {
+        HStack {
+            GlassButton(symbol: "xmark", label: "Close") { close() }.disabled(busy)
+            Spacer()
+            GlassButton(symbol: "checkmark", label: saveTitle, bright: true, busy: busy) {
+                Task { await run(.save(alarm)) }
+            }
+        }
+        .padding(.horizontal, Metric.margin)
+        .padding(.top, 4)
+    }
+
+    private var easy: [(minutes: Int, sleep: Double)] { desk.insights.easyWakes() }
+
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if let conflictState { conflictBanner(conflictState).transition(.opacity) }
+            if let saveError {
+                Notice(text: staleWarning ? "\(saveError) Retry when NOCTIS answers." : saveError, kind: .error)
+            }
+            if !easy.isEmpty { easiest }
+            Tile(padding: 0) {
+                VStack(spacing: 0) {
+                    schedule
+                    line
+                    window
+                    line
+                    sound
+                }
+            }
+            if capabilities.supportsVolume { AlarmVolume(volume: $alarm.volume) }
+            ending
+            SampleBanner(inline: true)
         }
         .animation(Pace.page, value: conflictState)
+        .animation(Pace.page, value: saveError)
         .animation(Pace.page, value: scheduleMode)
-        .animation(Pace.page, value: alarm.days.isEmpty)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Metric.margin)
-        .padding(.top, 6)
-        .padding(.bottom, 28)
+        .padding(.bottom, 40)
     }
 
-    private var top: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SampleBanner(inline: true)
-            if let conflictState { conflictBanner(conflictState).transition(.opacity) }
-            // "in 8 h 20 min" keeps counting while the page is open.
-            TimelineView(.everyMinute) { _ in
-                WakeDial(hour: $alarm.hour, minute: $alarm.minute, window: alarm.window,
-                         caption: AlarmFace.caption(alarm, now: adjustNow(Date())),
-                         onTurning: { turning = $0 }, onExact: { showsWheel = true })
+    private var line: some View { Hairline().padding(.leading, Metric.rowPadding) }
+
+    // MARK: The easiest times
+
+    private var easiest: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Easiest times to wake, between sleep cycles").noctis(.small, .nightSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                ForEach(easy, id: \.minutes) { item in
+                    let on = item.minutes == (grab.minutes ?? minutes)
+                    Button {
+                        Haptics.land()
+                        set(item.minutes)
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text(AlarmFace.clock(minutes: item.minutes)).font(.headline).monospacedDigit()
+                            Text(sleepDuration(item.sleep * 60)).font(.caption)
+                                .foregroundStyle(on ? Color.black.opacity(0.7) : .white.opacity(0.75))
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .foregroundStyle(on ? .black : .white)
+                        .frame(maxWidth: .infinity, minHeight: 58)
+                        .background(on ? Color.white : Ink.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(PressStyle(scale: 0.93, haptic: false))
+                    .animation(Pace.touch, value: on)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
             }
         }
     }
@@ -134,20 +214,25 @@ struct AlarmSheet: View {
     // MARK: Days
 
     private var schedule: some View {
-        LabeledSection("Days", trailing: AlarmFace.days(alarm, now: adjustNow(Date()))) {
-            VStack(alignment: .leading, spacing: 14) {
-                GlideChoice(items: Self.presetNames, selected: presetIndex, choose: choosePreset)
-                if scheduleMode == .repeating {
-                    DayCircles(days: $alarm.days).transition(.opacity)
-                    if alarm.days.isEmpty {
-                        Footnote("With no days picked it rings once, the next time it is \(Self.time(alarm)).")
-                            .transition(.opacity)
-                    }
-                } else {
-                    datePicker.transition(.opacity)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Repeat").noctis(.label)
+                Spacer()
+                Text(AlarmFace.days(alarm, now: adjustNow(Date()))).noctis(.small, .secondary).contentTransition(.opacity)
+            }
+            GlideChoice(items: Self.presetNames, selected: presetIndex, choose: choosePreset)
+            if scheduleMode == .repeating {
+                DayCircles(days: $alarm.days).transition(.opacity)
+                if alarm.days.isEmpty {
+                    Text("With no days picked it rings once, the next time it is \(Self.time(alarm)).")
+                        .noctis(.footnote, .secondary).fixedSize(horizontal: false, vertical: true).transition(.opacity)
                 }
+            } else {
+                datePicker.transition(.opacity)
             }
         }
+        .padding(Metric.rowPadding)
+        .animation(Pace.page, value: alarm.days)
     }
 
     /// The days of the first three presets; the fourth is one date.
@@ -188,37 +273,38 @@ struct AlarmSheet: View {
         .frame(minHeight: 44)
     }
 
-    // MARK: Wake window
+    // MARK: Early, and the sound
 
     private var window: some View {
-        LabeledSection("Wake window", trailing: alarm.window == 0 ? "Off" : "\(alarm.window) min") {
-            VStack(alignment: .leading, spacing: 10) {
-                WakeWindowTrack(window: $alarm.window)
-                Footnote(windowLine)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Wake me early").noctis(.label)
+                Text(windowLine).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true).contentTransition(.numericText())
             }
+            WakeWindowTrack(window: $alarm.window)
         }
+        .padding(Metric.rowPadding)
+        .animation(Pace.state, value: alarm.window)
     }
 
-    /// The earliest and the latest it can ring, in one line.
     private var windowLine: String {
-        let ring = alarm.hour * 60 + alarm.minute
-        guard alarm.window > 0 else { return "NOCTIS rings at \(AlarmFace.clock(minutes: ring)) exactly." }
-        let first = ring - alarm.window
-        let early = AlarmFace.clock(minutes: first) + (first < 0 ? " the evening before" : "")
-        return "During a tracked night, room sound may ring it from \(early). The latest is \(AlarmFace.clock(minutes: ring))."
+        guard alarm.window > 0 else { return "Rings at \(AlarmFace.clock(minutes: minutes)) exactly" }
+        return "Rings from \(AlarmFace.clock(minutes: minutes - alarm.window)) if you’re already stirring"
     }
-
-    // MARK: Sound, skipping, deleting
 
     private var sound: some View {
-        LabeledSection("Sound", trailing: alarm.toneDisplayName) {
-            AlarmTonePicker(
-                tone: $alarm.tone,
-                melodyTone: $alarm.melodyTone,
-                explicitMelody: $alarm.explicitMelody,
-                canKeepClockTone: canKeepClockTone
-            )
+        Button { showsSounds = true } label: {
+            HStack {
+                Text("Sound").noctis(.label)
+                Spacer()
+                Text(alarm.toneDisplayName ?? "Set on NOCTIS").noctis(.small, .secondary).contentTransition(.opacity)
+                Chevron()
+            }
+            .padding(.horizontal, Metric.rowPadding)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(RowPressStyle())
     }
 
     @ViewBuilder private var ending: some View {
@@ -248,7 +334,8 @@ struct AlarmSheet: View {
                 get: { nextKey != nil && alarm.omit == nextKey },
                 set: { skip in alarm.omit = skip ? nextKey : nil }
             ))
-            .toggleStyle(LampToggle())
+            .tint(Ink.green)
+            .labelsHidden()
             .disabled(nextKey == nil)
         }
     }
@@ -259,23 +346,6 @@ struct AlarmSheet: View {
         if conflictState != nil { return "Retry save on NOCTIS" }
         if saveError != nil { return "Try again" }
         return isNew ? "Set on NOCTIS" : "Save on NOCTIS"
-    }
-
-    private var bar: some View {
-        SheetBar {
-            if let saveError {
-                Text(staleWarning ? "\(saveError) Retry when NOCTIS answers." : saveError)
-                    .font(.footnote).foregroundStyle(Ink.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if conflictState != nil {
-                Text("Review the clock’s changes above before retrying.").font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            StageButton(title: saveTitle, busy: busy) {
-                Task { await run(.save(alarm)) }
-            }
-        }
-        .animation(Pace.state, value: saveError)
     }
 
     // MARK: When NOCTIS has something else
@@ -338,7 +408,7 @@ struct AlarmSheet: View {
         switch outcome {
         case .saved:
             conflictState = nil
-            dismiss()
+            close()
         case .conflict(let latest, let revision, let message):
             let updatedMatch = latest.first(where: { $0.id == alarm.id })
             let summary = updatedMatch.map {
@@ -377,6 +447,20 @@ private struct AlarmVolume: View {
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(Ink.secondary).accessibilityHidden(true)
             }
             .frame(minHeight: 44)
+        }
+    }
+}
+
+/// The sounds, each played as it is chosen.
+private struct SoundSheet: View {
+    @Binding var alarm: DeviceAlarm
+    let canKeepClockTone: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SheetPage(title: "Sound", onClose: { dismiss() }) {
+            AlarmTonePicker(tone: $alarm.tone, melodyTone: $alarm.melodyTone, explicitMelody: $alarm.explicitMelody,
+                            canKeepClockTone: canKeepClockTone)
         }
     }
 }

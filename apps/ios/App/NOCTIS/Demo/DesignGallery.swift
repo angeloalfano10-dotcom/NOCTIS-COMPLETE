@@ -90,7 +90,6 @@ struct DesignGallery: View {
                     HStack {
                         Avatar(initial: "Sam", size: 44)
                         Avatar(initial: "", size: 44)
-                        Island(text: "NOCTIS linked")
                     }
                 }
                 group("Day, Night, Wake (#11)") {

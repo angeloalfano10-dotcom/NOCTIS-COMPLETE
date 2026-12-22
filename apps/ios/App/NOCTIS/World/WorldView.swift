@@ -61,6 +61,9 @@ final class WorldView: UIView {
         if layer.drawableSize != size { layer.drawableSize = size }
     }
 
+    /// Whether NOCTIS is on the screen, for whoever wants to show something on it.
+    var canBeSeen: Bool { window != nil && World.shared.scroll < 200 && ![World.Place.sleep, .nights, .night].contains(World.shared.place) }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         window == nil ? pause() : resume()
@@ -107,26 +110,42 @@ final class WorldView: UIView {
     }
 }
 
-/// Puts the world behind a page. Only the page that is `active` holds it.
+/// Puts the world behind a page. The active page that came on screen last has it.
 struct WorldBackdrop: UIViewRepresentable {
     var active = true
 
     final class Holder: UIView {
-        var active = false
-
-        func take() {
-            guard active, window != nil else { return }
-            let world = WorldView.shared
-            if world.superview !== self {
-                addSubview(world)
-                world.frame = bounds
-                world.layoutIfNeeded()
+        private static let all = NSHashTable<Holder>.weakObjects()
+        private static var count = 0
+        private var order = 0
+        var active = false {
+            didSet {
+                guard active != oldValue else { return }
+                if active { step() }
+                Self.settle()
             }
+        }
+
+        private func step() {
+            Self.count += 1
+            order = Self.count
+        }
+
+        private static func settle() {
+            let next = all.allObjects.filter { $0.active && $0.window != nil }.max { $0.order < $1.order }
+            guard let next, WorldView.shared.superview !== next else { return }
+            next.addSubview(WorldView.shared)
+            WorldView.shared.frame = next.bounds
+            WorldView.shared.layoutIfNeeded()
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            take()
+            if window != nil {
+                step()
+                Self.all.add(self)
+            }
+            Self.settle()
         }
 
         override func layoutSubviews() {
@@ -143,9 +162,5 @@ struct WorldBackdrop: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: Holder, context: Context) {
-        view.active = active
-        // After every page has heard who is active.
-        DispatchQueue.main.async { view.take() }
-    }
+    func updateUIView(_ view: Holder, context: Context) { view.active = active }
 }

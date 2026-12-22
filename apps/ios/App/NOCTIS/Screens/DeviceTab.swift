@@ -41,19 +41,23 @@ struct DeviceTab: View {
     }
 
     private var page: some View {
-        StagePage(title: model.boardName, mood: stageMood, active: active && !software) {
-            panel
-        } details: {
-            if model.linked {
-                AlarmsSection().arrives(1)
-                VStack(alignment: .leading, spacing: 14) {
-                    if model.hasPendingChanges { PendingNote().transition(.opacity) }
-                    rows
+        WorldPage(refresh: true) { height in
+            ZStack(alignment: .top) {
+                NoctisTouch()
+                    .frame(height: Design.y(isLinking ? 250 : 400))
+                    .padding(.top, Design.y(90))
+                VStack(alignment: .leading, spacing: 28) {
+                    if isLinking { link } else { clock }
                 }
-                .animation(Pace.state, value: model.hasPendingChanges)
-                .arrives(2)
+                .padding(.horizontal, Metric.margin)
+                .padding(.top, Design.y(isLinking ? 356 : 506))
+                .padding(.bottom, 32)
+                .animation(Pace.page, value: isLinking)
             }
+            .frame(minHeight: height, alignment: .top)
+            .underVeil()
         }
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     private func openFirstAlarm() {
@@ -62,28 +66,50 @@ struct DeviceTab: View {
         actions.editAlarm(nil)
     }
 
-    private var stageMood: StageMood {
-        if isLinking { return flow.celebrating ? .happy : .look(x: 0, y: -0.5) }
-        if model.reach == .offline { return .sad }
-        if model.eyesAsleep { return .sleepy }
-        return .open
+    // MARK: Before it is linked
+
+    private var link: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SampleBanner(inline: true)
+            StepWords(title: flow.celebrating ? "Linked." : "Link NOCTIS",
+                      detail: flow.celebrating ? "Say hello." : "Hold its face, say “Link my phone,” then type the six digits it reads out.")
+            if let note = model.reachNote, !flow.celebrating { Notice(text: note, kind: .info) }
+            LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) { justLinked = true }
+            LinkButton(flow: flow)
+        }
+        .onChange(of: flow.celebrating) { _, now in
+            guard now else { return }
+            World.shared.flash.velocity = 9
+            World.shared.jump()
+        }
     }
 
-    // MARK: The card under NOCTIS
+    // MARK: How it is
 
-    @ViewBuilder private var panel: some View {
-        if isLinking {
-            StagePanel(flow.celebrating ? "Linked." : "Link NOCTIS.", soft: flow.celebrating ? "Say hello." : "Enter the code it reads aloud.") {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let note = model.reachNote, !flow.celebrating { Notice(text: note, kind: .info) }
-                    LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) { justLinked = true }
-                    LinkButton(flow: flow)
+    private var out: Bool { model.reach == .offline || model.remote?.boardOffline == true }
+
+    @ViewBuilder private var clock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SampleBanner(inline: true).padding(.bottom, 4)
+            Text(model.boardName).font(.largeTitle.weight(.bold)).foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            StatusLine(onNight: true)
+            if out {
+                if let note = model.reachNote {
+                    Text(note).noctis(.small, .nightSecondary).fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 16)
+                StageButton(title: "Reconnect", busy: model.isRefreshing) { model.refresh(force: true) }
+                    .padding(.top, 6)
             }
-        } else {
-            ClockPanel().arrives(0)
         }
+        .animation(Pace.page, value: out)
+        AlarmsSection()
+        VStack(alignment: .leading, spacing: 14) {
+            if model.hasPendingChanges { PendingNote().transition(.opacity) }
+            rows
+        }
+        .animation(Pace.state, value: model.hasPendingChanges)
     }
 
     // MARK: Everything about it, one tap away
@@ -113,100 +139,5 @@ struct DeviceTab: View {
                 .buttonStyle(RowPressStyle())
             }
         }
-    }
-}
-
-/// How the clock is in one line, the next time it rings in big numbers, and the one thing to do.
-private struct ClockPanel: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.noctisNow) private var adjustNow
-    @Environment(\.noctisActions) private var actions
-
-    private var out: Bool { model.reach == .offline || model.remote?.boardOffline == true }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            StatusLine(onNight: true)
-            TimelineView(.everyMinute) { tick in nextAlarm(at: adjustNow(tick.date)) }
-            if out, let note = model.reachNote {
-                Text(note).noctis(.small, .nightSecondary).fixedSize(horizontal: false, vertical: true)
-            }
-            // The button brings a margin of its own, so it goes nearly to the edges of the glass.
-            mainButton.padding(.horizontal, -18)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .stageGlass(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .environment(\.colorScheme, .dark)
-        .animation(Pace.page, value: out)
-        .animation(Pace.page, value: model.alarms)
-    }
-
-    @ViewBuilder private func nextAlarm(at now: Date) -> some View {
-        if let next = model.nextDisplayedAlarm(at: now) {
-            let known = model.clockAnswers && model.alarms != nil
-            Button { actions.editAlarm(next.alarm) } label: {
-                NextRing(at: next.at, now: now, known: known)
-            }
-            .buttonStyle(RowPressStyle())
-            .disabled(!known)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(known ? "Opens this alarm" : "")
-        } else if model.displayedAlarms != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing set to ring").font(.title2.weight(.medium)).foregroundStyle(.white)
-                Text("NOCTIS lets you sleep in.").noctis(.small, .nightSecondary)
-            }
-            .accessibilityElement(children: .combine)
-        } else if model.reach == .checking {
-            HStack(spacing: 12) {
-                EyesLoader(width: 44, color: Brand.cream)
-                Text("Asking NOCTIS for its alarms").noctis(.small, .nightSecondary)
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    @ViewBuilder private var mainButton: some View {
-        if out {
-            StageButton(title: "Reconnect", busy: model.isRefreshing) { model.refresh(force: true) }
-        } else if let alarms = model.alarms {
-            StageButton(title: "Add alarm", icon: "plus") { actions.editAlarm(nil) }
-                .disabled(alarms.count >= DeviceAlarm.limit || model.reach != .online)
-        }
-    }
-}
-
-/// The next time NOCTIS rings: the day over it, the time big, how long until then under it.
-private struct NextRing: View {
-    let at: Date
-    let now: Date
-    /// False when this is only what the phone last heard.
-    let known: Bool
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(known ? "Next alarm" : "Last known alarm")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Brand.dawn)
-                BigTime(date: at, size: 54)
-                    .foregroundStyle(.white)
-                    .animation(Pace.settle, value: at)
-                Text(caption)
-                    .noctis(.small, .nightSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            if known { Chevron() }
-        }
-        .contentShape(Rectangle())
-    }
-
-    private var caption: String {
-        let day = StageWords.day(of: at, from: now)
-        return known ? day + " · rings " + StageWords.until(at.timeIntervalSince(now)) : day
     }
 }

@@ -117,16 +117,20 @@ final class DesignTests: XCTestCase {
         XCTAssertNotNil(info["NSHealthShareUsageDescription"])
     }
 
-    func testSoundOnlyNightReportNeverClaimsSleepStages() {
-        let start = Date(timeIntervalSince1970: 1_760_000_000)
-        let night = SleepNightFixtures.partial(start: start).night
-        let summary = NightReport.breakdown(night).lowercased()
-        XCTAssertFalse(summary.contains("deep"))
-        XCTAssertFalse(summary.contains("rem"))
-        XCTAssertFalse(summary.contains("dream"))
-        // It says how much of the night was heard and what is missing, nothing more.
-        XCTAssertTrue(summary.contains("coverage"))
-        XCTAssertTrue(summary.contains("missing"))
+    /// Sleep stages are always shown as an estimate, with what they stand on.
+    func testEveryKindOfSleepIsExplained() {
+        for stage in SleepStage.allCases {
+            XCTAssertFalse(stage.chartName.isEmpty)
+            XCTAssertFalse(stage.about.isEmpty)
+        }
+        XCTAssertEqual(SleepInk.order, [.awake, .rem, .light, .deep])
+    }
+
+    /// The white words and the four colours stand on black.
+    func testTheSleepColoursReadOnTheNight() {
+        for stage in SleepStage.allCases {
+            XCTAssertGreaterThanOrEqual(Self.contrast(UIColor(SleepInk.color(stage)), UIColor(Brand.night)), 3, stage.chartName)
+        }
     }
 
     func testGlyphsAllHaveShapes() {

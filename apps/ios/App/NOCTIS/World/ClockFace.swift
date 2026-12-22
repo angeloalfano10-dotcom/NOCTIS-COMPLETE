@@ -94,7 +94,7 @@ final class ClockFace: UIView {
 
     /// Shows the world's clock as it is this moment.
     func paint(_ world: World, scale: CGFloat, dt: Double) {
-        let seen = clamp(world.clockSeen.value, 0, 1) * clamp(1 - world.scroll / 150, 0, 1)
+        let seen = clamp(world.clockSeen.value, 0, 1) * clamp(1 - world.scroll / 150, 0, 1) * clamp(world.faint.value, 0, 1)
         alpha = seen
         isHidden = seen < 0.01
         guard !isHidden else { return }

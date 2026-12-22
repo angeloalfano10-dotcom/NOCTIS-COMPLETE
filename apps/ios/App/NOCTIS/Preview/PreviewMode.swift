@@ -35,7 +35,7 @@ extension PreviewMode {
         // The sample nights end at 6:48: before then, the last one is the night before.
         let early = Calendar.current.component(.hour, from: now) < 7
         let morning = early ? Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now : now
-        return SleepSession(book: SleepBook(store: MemorySleepStore(), samples: SampleSleep.week(endingOn: morning)),
+        return SleepSession(book: SleepBook(store: MemorySleepStore(), samples: SampleSleep.month(endingOn: morning)),
                             listener: PretendListener(), noctis: model)
     }
 }

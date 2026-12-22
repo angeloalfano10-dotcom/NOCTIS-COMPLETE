@@ -1,7 +1,7 @@
-name: iOS branch pictures
+name: iOS branch tests
 
-# For design work on a branch named ios-*: builds the app, runs the unit tests, opens each screen in the simulator and pushes
-# the pictures, short films and logs to the branch ci-ios-pictures, so the work can be looked at from a computer without a Mac.
+# For design work on a branch named ios-*: builds the whole app, runs the unit tests and walks through it in the simulator, and
+# pushes the logs to the branch ci-ios-pictures, so the work can be checked from a computer without a Mac.
 # Runs when .github/ios-full-request changes (the quick pictures are ios-quick.yml). [quick] in the commit message: only build. Tools/shots/shots.txt says which screens are pictured.
 on:
   push:
@@ -62,6 +62,9 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$udid" || true
 
+      - name: The Metal compiler, which Xcode 26 keeps apart
+        run: xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
       - name: Build
         run: |
           set -o pipefail
@@ -86,9 +89,15 @@ jobs:
             -only-testing:NOCTISTests -parallel-testing-enabled NO > "$RUNNER_TEMP/unit.log" 2>&1 || true
           grep -E "Test Case .*(passed|failed)|error:|Executed" "$RUNNER_TEMP/unit.log" > "$OUT/unit.log" || true
 
-      - name: Pictures and films
+      - name: The ways through the app
         if: "!contains(github.event.head_commit.message, '[quick]')"
-        run: bash Tools/shots/shots.sh "${{ steps.sim.outputs.udid }}" "$DERIVED/Build/Products/Debug-iphonesimulator/NOCTIS.app" "$OUT"
+        continue-on-error: true
+        run: |
+          xcodebuild test-without-building -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$DERIVED" \
+            -only-testing:NOCTISUITests/ReviewerPathTests -only-testing:NOCTISUITests/AlarmInteractionTests \
+            -parallel-testing-enabled NO > "$RUNNER_TEMP/ui.log" 2>&1 || true
+          grep -E "Test Case .*(passed|failed)|error:|Executed" "$RUNNER_TEMP/ui.log" > "$OUT/ui.log" || true
 
       - name: Push them
         if: always()

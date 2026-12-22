@@ -5,11 +5,12 @@ import NoctisCore
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.noctisNow) private var adjustNow
     @State private var scene = OnboardingScene()
 
     var body: some View {
         ZStack {
-            OnboardingStage(scene: scene)
+            WorldBackdrop().ignoresSafeArea()
             Group {
                 switch model.gate {
                 case .welcome: WelcomePage(scene: scene).transition(.opacity)
@@ -20,9 +21,15 @@ struct OnboardingView: View {
             .opacity(scene.leaving ? 0 : 1)
         }
         .preferredColorScheme(.dark)
-        .onChange(of: reduceMotion, initial: true) { _, now in scene.reduceMotion = now }
+        .onChange(of: reduceMotion) { _, now in
+            scene.reduceMotion = now
+            World.shared.still = now || OnboardingScene.still
+        }
         .onAppear {
             scene.reduceMotion = reduceMotion
+            World.shared.still = reduceMotion || OnboardingScene.still
+            let c = Calendar.current.dateComponents([.hour, .minute], from: adjustNow(Date()))
+            World.shared.set(now: Double((c.hour ?? 0) * 60 + (c.minute ?? 0)))
             scene.begin(at: model.gate == .setup ? .link : .welcome)
         }
         .onChange(of: model.gate) { _, gate in
@@ -45,17 +52,17 @@ struct WelcomePage: View {
     @State private var showEmail = LaunchState.current.showsEmail
 
     var body: some View {
-        StepPage(scene: scene, step: .welcome) {
+        StepPage(start: 566, touch: 200...556, tapped: { scene.skip() }) {
             OffhoursMark()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 10)
+                .padding(.horizontal, Metric.margin)
+                .padding(.top, Design.y(70))
                 .opacity(scene.words ? 1 : 0)
         } content: {
             words
         } bar: {
             actions
         }
-        .onTapGesture { scene.skip() }
         .sheet(isPresented: $showEmail) { EmailSheet().toasts() }
     }
 
@@ -116,46 +123,45 @@ struct WelcomePage: View {
 
 // MARK: - The parts every step shares
 
-/// The frame of a step: room for NOCTIS at the top, the step's words and controls under it, and its actions at the thumb.
-/// At the accessibility text sizes the actions join the page, so nothing is ever covered or cut off.
+/// The frame of a step: the world at the top, where a finger finds NOCTIS, the step's words and controls under it, and its actions
+/// at the thumb. At the accessibility text sizes the actions join the page, so nothing is ever covered or cut off.
 struct StepPage<Top: View, Content: View, Bar: View>: View {
-    let scene: OnboardingScene
-    let step: OnboardingScene.Step
-    private let top: Top
-    private let content: Content
-    private let bar: Bar
+    /// How far down the design the words begin, and between which heights a finger finds NOCTIS and the lake.
+    let start: Double
+    let touch: ClosedRange<Double>
+    var tapped: () -> Void = {}
+    @ViewBuilder let top: () -> Top
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let bar: () -> Bar
     @Environment(\.dynamicTypeSize) private var typeSize
-
-    init(scene: OnboardingScene, step: OnboardingScene.Step, @ViewBuilder top: () -> Top,
-         @ViewBuilder content: () -> Content, @ViewBuilder bar: () -> Bar) {
-        self.scene = scene
-        self.step = step
-        self.top = top()
-        self.content = content()
-        self.bar = bar()
-    }
 
     private var pinned: Bool { !typeSize.isAccessibilitySize }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                top
-                NoctisSlot(scene: scene, step: step)
-                content.padding(.top, 22)
-                if !pinned { bar.padding(.top, 24) }
+            ZStack(alignment: .top) {
+                NoctisTouch(tapped: { _ in tapped() })
+                    .frame(height: Design.y(touch.upperBound - touch.lowerBound))
+                    .padding(.top, Design.y(touch.lowerBound))
+                top()
+                VStack(spacing: 0) {
+                    content()
+                    if !pinned { bar().padding(.top, 24) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Metric.margin)
+                .padding(.top, Design.y(start))
+                .padding(.bottom, 14)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Metric.margin)
-            .padding(.bottom, 14)
-            .contentShape(Rectangle())
+            .movesWorld(true)
         }
+        .ignoresSafeArea(edges: .top)
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if pinned {
-                bar
+                bar()
                     .padding(.horizontal, Metric.margin)
                     .padding(.top, 14)
                     .padding(.bottom, 6)
@@ -170,33 +176,8 @@ struct StepPage<Top: View, Content: View, Bar: View>: View {
 }
 
 extension StepPage where Top == EmptyView {
-    init(scene: OnboardingScene, step: OnboardingScene.Step, @ViewBuilder content: () -> Content, @ViewBuilder bar: () -> Bar) {
-        self.init(scene: scene, step: step, top: { EmptyView() }, content: content, bar: bar)
-    }
-}
-
-/// The room a step leaves for NOCTIS. NOCTIS itself is drawn on the stage behind the page; this is where a finger finds it:
-/// a sideways drag turns it, a poke makes it giggle.
-struct NoctisSlot: View {
-    let scene: OnboardingScene
-    let step: OnboardingScene.Step
-    @GestureState private var touching = false
-
-    var body: some View {
-        Color.clear
-            .frame(maxWidth: .infinity)
-            .frame(height: scene.slotHeight(step))
-            .contentShape(Rectangle())
-            .onTapGesture { scene.tapped() }
-            .simultaneousGesture(DragGesture(minimumDistance: 12)
-                .updating($touching) { _, down, _ in down = true }
-                .onChanged { scene.turn(by: $0.translation) })
-            .onChange(of: touching) { _, down in if !down { scene.letGo() } }
-            .onDisappear { scene.letGo() }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scene.place($0, for: step) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("NOCTIS bedside clock")
-            .accessibilityAddTraits(.isImage)
+    init(start: Double, touch: ClosedRange<Double>, @ViewBuilder content: @escaping () -> Content, @ViewBuilder bar: @escaping () -> Bar) {
+        self.init(start: start, touch: touch, top: { EmptyView() }, content: content, bar: bar)
     }
 }
 

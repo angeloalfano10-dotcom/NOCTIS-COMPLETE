@@ -376,7 +376,7 @@ struct Avatar: View {
                     .foregroundStyle(Ink.secondary)
             } else {
                 Text(initial.prefix(1).uppercased())
-                    .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.42, weight: .semibold))
                     .foregroundStyle(Ink.primary)
             }
         }

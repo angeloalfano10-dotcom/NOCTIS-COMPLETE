@@ -19,8 +19,8 @@ final class AlarmCelebration {
         Task {
             try? await Task.sleep(for: .milliseconds(420))
             let parts = Self.parts(alarm)
-            if NoctisScene.shared.canBeSeen {
-                NoctisScene.shared.showAlarmSet(time: parts.time, suffix: parts.suffix)
+            if WorldView.shared.canBeSeen {
+                World.shared.showAlarm(parts.time)
                 UIAccessibility.post(notification: .announcement, argument: "Alarm set for \(parts.time) \(parts.suffix ?? "")")
             } else {
                 moment = Moment(alarm: alarm)
@@ -70,7 +70,7 @@ struct AlarmSetOverlay: View {
             demoShown = true
             try? await Task.sleep(for: .seconds(1))
             let parts = AlarmCelebration.parts(DeviceAlarm(id: "demo", hour: 6, minute: 0, days: [1, 2, 3, 4, 5], window: 30, on: true))
-            NoctisScene.shared.showAlarmSet(time: parts.time, suffix: parts.suffix, hold: true)
+            World.shared.showAlarm(parts.time)
         }
         #endif
     }
@@ -126,9 +126,7 @@ private struct AlarmSetCard: View {
     private var badge: some View {
         ZStack {
             Circle()
-                .fill(RadialGradient(colors: [Color(hex: 0xFFE9CF), Brand.dawn, Brand.amber],
-                                     center: UnitPoint(x: 0.38, y: 0.3), startRadius: 2, endRadius: 44))
-                .shadow(color: Brand.amber.opacity(lamp ? 0.6 : 0), radius: 18)
+                .fill(.white)
                 .scaleEffect(lamp || reduceMotion ? 1 : 0.2)
                 .opacity(lamp ? 1 : 0)
             DrawnTick(drawn: tick)
@@ -142,10 +140,10 @@ private struct AlarmSetCard: View {
 
     private var text: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text("Alarm set").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.dawn)
+            Text("Alarm set").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(parts.time).font(.sora(40, .light, relativeTo: .largeTitle)).monospacedDigit()
-                if let suffix = parts.suffix { Text(suffix).font(.sora(16, .regular, relativeTo: .headline)) }
+                Text(parts.time).font(.largeTitle.weight(.semibold)).monospacedDigit()
+                if let suffix = parts.suffix { Text(suffix).font(.headline) }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -161,8 +159,6 @@ private struct AlarmSetCard: View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
             Color.black.opacity(0.45)
-            RadialGradient(colors: [Brand.amber.opacity(lamp ? 0.26 : 0), .clear],
-                           center: UnitPoint(x: 0.13, y: 0.5), startRadius: 0, endRadius: 210)
         }
     }
 

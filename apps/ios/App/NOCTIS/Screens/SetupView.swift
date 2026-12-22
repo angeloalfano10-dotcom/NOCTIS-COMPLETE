@@ -1,7 +1,7 @@
 import SwiftUI
 import NoctisCore
 
-/// Setting NOCTIS up, as one scene: say "Link my phone" and type the code, turn the dial to a wake time, watch NOCTIS set it.
+/// Setting NOCTIS up, as one scene: say "Link my phone" and type the code, pull the time to when you wake, watch NOCTIS set it.
 /// NOCTIS stands on the stage behind all of it and answers each step. There is always a quiet way past.
 struct SetupView: View {
     let scene: OnboardingScene
@@ -39,7 +39,7 @@ private struct LinkStep: View {
     private var phase: CodeInput.Phase { flow.phase(model) }
 
     var body: some View {
-        StepPage(scene: scene, step: .link) {
+        StepPage(start: 350, touch: 100...340) {
             VStack(alignment: .leading, spacing: 18) {
                 StepWords(title: title, detail: detail)
                 LinkCode(flow: flow, focus: $typing) { scene.go(.wake) }
@@ -51,12 +51,12 @@ private struct LinkStep: View {
             bar
         }
         .overlay {
-            HoldHint(scene: scene)
+            HoldHint()
                 .opacity(flow.code.isEmpty ? 1 : 0)
                 .animation(Pace.state, value: flow.code.isEmpty)
         }
         .onChange(of: mood, initial: true) { _, now in scene.mood = now }
-        .onChange(of: phase) { _, now in if now == .success { scene.celebrate(hop: true) } }
+        .onChange(of: phase) { _, now in if now == .success { scene.celebrate() } }
         .task {
             // The keyboard comes up by itself, once NOCTIS has moved to its place.
             try? await Task.sleep(for: .milliseconds(650))
@@ -131,7 +131,6 @@ private struct LinkStep: View {
 
 /// Shows, twice and no more, what "hold its face" means: a fingertip rests on NOCTIS and a ring fills round it. Gone as soon as typing starts.
 private struct HoldHint: View {
-    let scene: OnboardingScene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var held: CGFloat = 0
@@ -144,14 +143,14 @@ private struct HoldHint: View {
                 Circle().strokeBorder(.white.opacity(0.5), lineWidth: 1)
                 Circle()
                     .trim(from: 0, to: held)
-                    .stroke(Brand.dawn, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(-7)
             }
             .frame(width: 30, height: 30)
             .scaleEffect(shown ? 1 : 1.5)
             .opacity(shown ? 1 : 0)
-            .position(x: scene.face.x - origin.x, y: scene.face.y - origin.y + scene.scale * 2.2)
+            .position(x: Design.screen.width / 2 - origin.x, y: Design.y(236) - origin.y + 34 * Design.scale)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -189,6 +188,7 @@ private struct WakeStep: View {
     /// It has been sent at least once: should it turn up on NOCTIS after all, that counts.
     @State private var sent = false
     @State private var problem: String?
+    @State private var grab = TimeGrab()
 
     private enum Readiness: Equatable { case ready, looking, full, away(String) }
 
@@ -204,8 +204,10 @@ private struct WakeStep: View {
     }
 
     var body: some View {
-        StepPage(scene: scene, step: .wake) {
-            if readiness == .full { full } else { picker }
+        StepPage(start: 482, touch: 236...474) {
+            if readiness != .full { time }
+        } content: {
+            if readiness == .full { full } else { how }
         } bar: {
             bar
         }
@@ -215,8 +217,11 @@ private struct WakeStep: View {
         }
         .onChange(of: minutes, initial: true) { _, _ in
             problem = nil
-            scene.follow(time, place: model.local.place)
+            World.shared.show(time: Double(minutes))
+            World.shared.visit(minutes)
         }
+        .onChange(of: readiness == .full, initial: true) { _, full in World.shared.faint.target = full ? 0 : 1 }
+        .onDisappear { grab.cancel() }
     }
 
     // MARK: The page
@@ -226,26 +231,30 @@ private struct WakeStep: View {
                   detail: "All \(DeviceAlarm.limit) alarm slots are in use. Open the app to change one of them.")
     }
 
-    private var picker: some View {
-        VStack(spacing: 14) {
-            StepWords(title: "Wake me at").arrives(0)
-            WakeDial(hour: $alarm.hour, minute: $alarm.minute, window: alarm.window, caption: caption)
-                .frame(maxWidth: dialSide)
+    /// The big time in the sky: pull it to when you wake.
+    private var time: some View {
+        ZStack(alignment: .top) {
+            ClockWords(label: "Wake me at", caption: caption)
+                .allowsHitTesting(false)
+                .accessibilityAddTraits(.isHeader)
+            TimeHandle(grab: grab, minutes: minutes, tapHint: "Swipe up or down to change it.",
+                       choose: { alarm.hour = $0 / 60; alarm.minute = $0 % 60 })
+                .padding(.top, Design.y(165) - TimeHandle.height / 2 * Design.scale)
                 .disabled(saving)
-                .arrives(1)
-            Text("Weekdays, with Chimes. On nights it tracks, NOCTIS may ring up to \(alarm.window) minutes early.")
-                .noctis(.small, .nightSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .arrives(2)
         }
-        .frame(maxWidth: .infinity)
     }
 
-    /// The dial takes the room a small phone has left.
-    private var dialSide: CGFloat {
-        let h = scene.size.height > 100 ? scene.size.height : 780
-        return min(max(h * 0.355, 220), 320)
+    private var how: some View {
+        VStack(spacing: 8) {
+            Text("Pull the time to when you wake.")
+                .font(.title3.weight(.semibold)).foregroundStyle(.white)
+            Text("Weekdays, with Chimes. On nights it tracks, NOCTIS may ring up to \(alarm.window) minutes early, when you’re already stirring.")
+                .noctis(.body, .nightSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .arrives(1)
     }
 
     @ViewBuilder private var bar: some View {
@@ -283,25 +292,21 @@ private struct WakeStep: View {
 
     private var minutes: Int { alarm.hour * 60 + alarm.minute }
 
-    private var time: Date {
-        let now = adjustNow(Date())
-        return Calendar.current.date(bySettingHour: alarm.hour, minute: alarm.minute, second: 0, of: now) ?? now
-    }
-
     /// "in 8 h 20 min" when it rings within a day, else the day it first rings.
     private var caption: String {
         let now = adjustNow(Date())
-        guard let next = alarm.next(after: now) else { return alarm.daysText }
+        var shown = alarm
+        if let held = grab.minutes { shown.hour = held / 60; shown.minute = held % 60 }
+        guard let next = shown.next(after: now) else { return alarm.daysText }
         let left = next.timeIntervalSince(now)
-        return left < 24 * 3600 ? StageWords.until(left) : StageWords.day(of: next, from: now)
+        return left < 24 * 3600 ? "Rings " + StageWords.until(left) : StageWords.day(of: next, from: now)
     }
 
-    /// NOCTIS follows the sun round the dial, looks up while it is asked, and is sorry when it didn't work.
+    /// NOCTIS looks up while it is asked, and is sorry when it didn't work.
     private var mood: StageMood {
         if saving { return .look(x: 0.35, y: 0.9) }
         if problem != nil { return .sad }
-        let angle = Double(minutes) / 1440 * 2 * .pi + .pi / 2
-        return .look(x: cos(angle) * 0.9, y: -0.7)
+        return .open
     }
 
     // MARK: Setting it
@@ -350,15 +355,10 @@ private struct DoneStep: View {
     let leave: () -> Void
 
     var body: some View {
-        StepPage(scene: scene, step: .done) {
+        StepPage(start: 600, touch: 250...590) {
             StepWords(title: title, detail: "NOCTIS has confirmed it. You can put your phone away tonight.").arrives(0)
         } bar: {
             StageButton(title: "Done", action: leave).arrives(2)
-        }
-        .task {
-            // With the tick NOCTIS draws under the time.
-            try? await Task.sleep(for: .milliseconds(1500))
-            if !Task.isCancelled { scene.celebrate(hop: false) }
         }
     }
 

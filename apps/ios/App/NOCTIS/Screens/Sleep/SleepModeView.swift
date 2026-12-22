@@ -2,150 +2,91 @@ import StoreKit
 import SwiftUI
 import NoctisCore
 
-/// The screen while a night is tracked, and the morning summary after it. It covers the whole app: a dark room shouldn't have
-/// a bright tab bar in it.
+/// What stands over the world while a night is tracked, and in the morning after it.
 struct SleepModeView: View {
     @Environment(SleepSession.self) private var sleep
 
     var body: some View {
         ZStack {
-            switch sleep.state {
-            case .morning: MorningView().transition(.opacity)
-            default: NightView().transition(.opacity)
-            }
+            if sleep.state == .morning { MorningView().transition(.opacity) } else { NightView().transition(.opacity) }
         }
         .animation(Pace.page, value: sleep.state)
-        .background(Color.black.ignoresSafeArea())
     }
 }
 
 // MARK: - The night
 
+/// The lamp is down and NOCTIS is asleep. The time, when it wakes you, and the way out: nothing else. After ten seconds it all
+/// dims so it doesn't light the room; a touch brings it back.
 private struct NightView: View {
     @Environment(SleepSession.self) private var sleep
     @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(StageState.self) private var stage
-    /// The screen fades to almost nothing after a little while, so it doesn't light the room. A touch brings it back.
     @State private var awake = true
     @State private var fade: Task<Void, Never>?
-    /// NOCTIS asleep in space, made when the screen first shows.
-    @State private var space: SpaceNight?
-    /// The clock and the button wait until NOCTIS has arrived.
-    @State private var words = true
-    /// The space view's frame and the gap left for NOCTIS, on the screen.
-    @State private var screen: CGRect = .zero
-    @State private var gap: CGRect = .zero
-
-    /// Still pictures in the demo and with Reduce Motion: the screenshot tests wait for the app to settle.
-    private var still: Bool {
-        #if DEBUG
-        if Demo.scenario != nil && !Demo.live { return true }
-        #endif
-        return reduceMotion
-    }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let space {
-                SpaceNightView(space: space, lively: awake)
-                    .ignoresSafeArea()
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0; layout() }
-                    .opacity(awake ? 1 : 0.5)
-                    .animation(awake ? Pace.page : Pace.sunrise, value: awake)
-                    .accessibilityHidden(true)
+        ZStack(alignment: .top) {
+            Color.black.opacity(awake ? 0 : 0.72)
+                .ignoresSafeArea()
+                .animation(awake ? Pace.page : Pace.sunrise, value: awake)
+                .accessibilityHidden(true)
+            TimelineView(.everyMinute) { tick in
+                let now = adjustNow(tick.date)
+                alarmLine
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(spoken(now))
+                    .padding(.top, Design.y(430) + 50 * Design.scale)
+                    .onChange(of: now, initial: true) { _, now in tell(now) }
             }
-            // Only what the night needs: the time, when NOCTIS will wake you, and the way out. Everything else is space.
-            VStack(spacing: 0) {
+            .frame(maxWidth: .infinity)
+            .ignoresSafeArea()
+            VStack(spacing: 16) {
                 SampleBanner()
-                clock.padding(.top, 36)
-                Color.clear
-                    .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { gap = $0; layout() }
-                    .accessibilityElement()
-                    .accessibilityLabel("NOCTIS, asleep")
+                Spacer()
                 if let error = sleep.syncError {
-                    VStack(spacing: 8) {
-                        Text(error).noctis(.small, .night).multilineTextAlignment(.center)
-                        Button("Leave without report") { sleep.leaveReport() }.foregroundStyle(Ink.lamp)
+                    VStack(spacing: 6) {
+                        Text(error).noctis(.small, .night).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        QuietButton(title: "Leave without report") { sleep.leaveReport() }
                     }
-                    .padding(.horizontal, 32).padding(.bottom, 12)
+                    .padding(.horizontal, 32)
+                    .transition(.opacity)
                 }
                 Group {
                     if sleep.syncing {
                         VStack(spacing: 12) {
-                            EyesLoader(width: 52, color: Brand.dawn)
+                            EyesLoader(width: 52, color: .white)
                             Text("Bringing your night home").noctis(.small, .night)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Bringing your night home")
                         .transition(.opacity)
                     } else {
-                        HoldButton(title: sleep.syncError == nil ? "I’m up" : "Retry report",
+                        HoldButton(title: sleep.syncError == nil ? "Hold to wake up" : "Hold to try again",
                                    done: sleep.syncError == nil ? "I’m up" : "Retry report",
                                    retry: sleep.syncError != nil) { sleep.wakeUp() }
                     }
                 }
-                .animation(Pace.state, value: sleep.syncing)
-                .padding(.horizontal, 48)
-                .padding(.bottom, 28)
+                .frame(minHeight: 60)
+                .padding(.horizontal, 64)
+                .padding(.bottom, 22)
             }
-            .opacity(words ? (awake ? 1 : 0.16) : 0)
+            .opacity(awake ? 1 : 0.3)
             .animation(awake ? Pace.page : Pace.sunrise, value: awake)
+            .animation(Pace.state, value: sleep.syncing)
         }
-        .ignoresSafeArea(edges: .horizontal)
-        .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { wake() })
-        .onAppear {
-            wake()
-            lift()
-        }
+        .onAppear { wake() }
         .onDisappear { fade?.cancel() }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }
 
-    /// Into space. A night that has just begun gets the trip up from the sill; one opened again later is simply there.
-    private func lift() {
-        guard space == nil else { return }
-        let night = SpaceNight.take(still: still, season: NoctisStageView.season)
-        space = night
-        layout()
-        let fresh = !still && sleep.state == .tracking && Date().timeIntervalSince(sleep.started ?? .distantPast) < 20
-        guard fresh else {
-            night.arrived()
-            return
-        }
-        words = false
-        night.arrive(from: NoctisScene.shared.homeSpot, sky: skyPicture())
-        withAnimation(.easeOut(duration: 1.0).delay(4.4)) { words = true }
-    }
-
-    private func layout() {
-        guard let space, screen.height > 0, gap.height > 0 else { return }
-        // Smaller than the gap: NOCTIS is a little thing asleep in a big sky, not a poster.
-        let tall = min(gap.height, screen.height * 0.24)
-        let box = CGRect(x: gap.midX - tall / 2 - screen.minX, y: gap.midY - tall / 2 - screen.minY, width: tall, height: tall)
-        space.layout(screen: screen.size, gap: box)
-    }
-
-    /// The home page's sky as it is right now, for NOCTIS to rise out of.
-    private func skyPicture() -> UIImage? {
-        let size = screen.size == .zero ? CGSize(width: 402, height: 874) : screen.size
-        let clock = Date(), date = adjustNow(clock)
-        let parts = stage.fade.parts(at: date, clock: clock, lat: stage.place?.lat, lon: stage.place?.lon)
-        let look = stage.fade.look(at: date, clock: clock, lat: stage.place?.lat, lon: stage.place?.lon)
-        let canvas = Canvas { g, box in
-            SkyPainter(g: g, size: box, look: look, parts: parts, sunDate: date, t: 0, still: true,
-                       sill: (470.0 / 874, 540.0 / 874)).paintBack()
-        }
-        .frame(width: size.width, height: size.height)
-        let renderer = ImageRenderer(content: canvas)
-        renderer.scale = 2
-        return renderer.uiImage
+    private func tell(_ now: Date) {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        World.shared.faint.target = 1
+        World.shared.show(time: Double((c.hour ?? 0) * 60 + (c.minute ?? 0)))
     }
 
     private func wake() {
@@ -154,48 +95,34 @@ private struct NightView: View {
         fade?.cancel()
         fade = Task {
             try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !World.shared.still else { return }
             awake = false
         }
     }
 
-    private var clock: some View {
-        TimelineView(.everyMinute) { timeline in
-            let now = adjustNow(timeline.date)
-            let text = now.formatted(date: .omitted, time: .shortened)
-            let bits = text.split(separator: " ", maxSplits: 1).map(String.init)
-            VStack(spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(bits.first ?? text)
-                        .font(.sora(88, .thin, relativeTo: .largeTitle))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    if bits.count == 2 {
-                        Text(bits[1]).font(.sora(22, .light, relativeTo: .title))
-                    }
-                }
-                .foregroundStyle(Color.white.opacity(0.94))
-                .lineLimit(1).minimumScaleFactor(0.35)
-                .accessibilityLabel(text)
-                alarmLine
-            }
-            .animation(reduceMotion ? nil : .smooth, value: now)
-        }
-    }
+    private var stale: Bool { model.reach != .online || model.remote?.boardOffline == true }
 
     @ViewBuilder private var alarmLine: some View {
         if let next = sleep.nextAlarm {
             let at = next.at.formatted(date: .omitted, time: .shortened)
-            let stale = model.reach != .online || model.remote?.boardOffline == true
-            Label(stale ? "Last known alarm \(at)" : "Alarm \(at)", systemImage: "alarm.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Brand.dawn)
-                .accessibilityLabel(stale ? "Last known alarm \(at). Check the clock." : "NOCTIS wakes you at \(at)")
+            Label(stale ? "Last known alarm \(at)" : at, systemImage: "alarm")
+                .font(.body.weight(.medium))
+                .foregroundStyle(.white.opacity(0.85))
+        } else {
+            Text("No alarm").font(.body).foregroundStyle(.white.opacity(0.75))
         }
+    }
+
+    private func spoken(_ now: Date) -> String {
+        let time = now.formatted(date: .omitted, time: .shortened)
+        guard let next = sleep.nextAlarm else { return "\(time). No alarm set" }
+        let at = next.at.formatted(date: .omitted, time: .shortened)
+        return stale ? "\(time). Last known alarm \(at). Check the clock." : "\(time). NOCTIS wakes you at \(at)"
     }
 }
 
-/// An ordinary tap asks once; holding for a second or using VoiceOver is the deliberate shortcut.
+/// An ordinary tap asks once; holding for a second or using VoiceOver is the deliberate shortcut. While it is held the light comes
+/// up on NOCTIS, and the buzz climbs with it.
 struct HoldButton: View {
     let title: String
     let done: String
@@ -208,9 +135,9 @@ struct HoldButton: View {
     @State private var released = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// While it is held, the buzz climbs with the light: seven beats, closer and stronger, then the release.
     private func rise() {
         climb?.cancel()
+        World.shared.house.target = 0.75
         climb = Task {
             for i in 0..<7 {
                 Haptics.room(0.15 + 0.11 * Double(i))
@@ -221,20 +148,20 @@ struct HoldButton: View {
     }
 
     var body: some View {
-        Text(title)
-            .noctis(.button, progress > 0.5 ? .custom(Brand.ink) : .night)
-            .frame(maxWidth: .infinity, minHeight: Metric.controlHeight)
-            .background {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.12))
-                        Capsule().fill(LinearGradient(colors: [Brand.amber, Brand.dawn], startPoint: .leading, endPoint: .trailing)).frame(width: max(0, geo.size.width * progress))
-                    }
-                }
+        Text(progress > 0 ? "Keep holding" : title)
+            .font(.headline)
+            .foregroundStyle(.white)
+            .contentTransition(.opacity)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .stageGlass(Capsule())
+            .overlay {
+                Capsule().inset(by: 1.5)
+                    .trim(from: 0, to: progress)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(180))
             }
-            .clipShape(Capsule())
-            .overlay { LampRings(trigger: released).frame(width: 260, height: 260) }
-            .scaleEffect(progress > 0 && !reduceMotion ? 1.03 : 1)
+            .background { LampRings(trigger: released, color: .white).frame(width: 300, height: 300) }
+            .scaleEffect(progress > 0 && !reduceMotion ? 1.05 : 1)
             .contentShape(Capsule())
             .onLongPressGesture(minimumDuration: Pace.holdSeconds, maximumDistance: 40) {
                 held = true
@@ -244,7 +171,13 @@ struct HoldButton: View {
                 Haptics.bloom()
                 action()
             } onPressingChanged: { pressing in
-                if pressing { held = false; rise() } else { climb?.cancel() }
+                if pressing {
+                    held = false
+                    rise()
+                } else {
+                    climb?.cancel()
+                    if !held { World.shared.house.target = 0 }
+                }
                 withAnimation(pressing ? .linear(duration: Pace.holdSeconds) : Pace.state) { progress = pressing ? 1 : 0 }
             }
             .simultaneousGesture(TapGesture().onEnded {
@@ -267,79 +200,107 @@ struct HoldButton: View {
 
 // MARK: - The morning
 
-/// The morning: the trip back. NOCTIS comes down out of space onto its sill, under the real morning sky, happy to see you,
-/// and the page under it says how the night went, as the home page would.
+/// First light. The night comes up out of the lake as mountains, and when they stand there the words say how it was.
 private struct MorningView: View {
     @Environment(SleepSession.self) private var sleep
     @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
+    @Environment(\.noctisActions) private var actions
     @Environment(\.requestReview) private var requestReview
     @Environment(\.preview) private var preview
     /// The rating prompt comes once, after the first night that could be read, and never at launch.
     @AppStorage("noctis.askedForRating") private var askedForRating = false
+    @State private var read: ReadNight?
+    @State private var risen = false
+    @State private var desk = SleepDesk.shared
+
+    private var readable: Bool { sleep.finished != nil && !sleep.finishedTooShort }
 
     var body: some View {
-        let night = sleep.finished
-        StagePage(title: "Good morning", mood: .happy, active: true, greeting: greeting,
-                  deadline: night?.end, caption: caption, deadlineLabel: "You got up at", deadlineIcon: "sun.horizon.fill") {
-            panel
-        } details: {
-            if let night, !sleep.finishedTooShort {
-                if night.hasObservedData { Tile { FeelingPicker(night: night) } }
-                TrialMorning(night: night, nights: sleep.book.nights)
-                LastNightHero(night: night, nights: sleep.book.nights, eyebrow: "Last night")
-                if night.hasObservedData {
-                    FigureGrid(figures: SleepCoach.figures(for: night, among: sleep.book.nights))
+        ZStack(alignment: .top) {
+            Color.clear.contentShape(Rectangle()).accessibilityHidden(true)
+            NoctisTouch()
+                .frame(height: Design.y(620) - Design.y(420))
+                .padding(.top, Design.y(420))
+            ClockWords(label: greeting, caption: "", at: 338)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(greeting + (read.map { " " + sleepDuration($0.estimate.asleep * 60) } ?? ""))
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: Design.y(626))
+                    words
                 }
-                if let tip = SleepCoach.tips(nights: sleep.book.nights, feelings: Feelings.shared.byNight,
-                                             nextAlarm: sleep.nextAlarm?.at, now: adjustNow(Date()),
-                                             goal: SleepGoal.shared.seconds).first {
-                    LabeledSection("One for tonight") { TipCard(tip: tip, featured: true) }
-                }
+                ScrollView { words.padding(.top, Design.y(560)) }
             }
         }
-        .environment(\.activePage, true)
-        .environment(\.colorScheme, .dark)
-        // NOCTIS drops back onto its sill as the page shows.
-        .onAppear {
-            NoctisScene.shared.land(animated: true)
+        .ignoresSafeArea(edges: .top)
+        .task { await begin() }
+    }
+
+    private var words: some View {
+        VStack(spacing: 10) {
+            Group {
+                if readable {
+                    let reading = read.map { desk.insights.reading(of: $0) }
+                    Text(reading?.headline ?? " ")
+                        .font(.title.weight(.bold)).foregroundStyle(.white)
+                        .rises(risen)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(reading?.summary ?? " ").font(.body).foregroundStyle(.white.opacity(0.82))
+                        .rises(risen, after: 0.18)
+                } else {
+                    Text("No report this time").font(.title.weight(.bold)).foregroundStyle(.white)
+                    Text("NOCTIS only caught a few minutes of the room. Leave it plugged in by the bed tonight.")
+                        .font(.body).foregroundStyle(.white.opacity(0.82))
+                }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 2) {
+                if readable {
+                    StageButton(title: "See your night") {
+                        finish()
+                        actions.tab(.sleep)
+                    }
+                    PillButton(title: "Start my day", kind: .quiet) { finish() }.tint(.white)
+                } else {
+                    StageButton(title: "Start my day") { finish() }
+                }
+            }
+            .padding(.top, 8)
+        }
+        .padding(.horizontal, Metric.margin)
+        .padding(.bottom, 12)
+    }
+
+    private func begin() async {
+        let world = World.shared
+        world.faint.target = 1
+        guard let night = sleep.finished, readable else {
+            let c = Calendar.current.dateComponents([.hour, .minute], from: adjustNow(Date()))
+            world.show(time: Double((c.hour ?? 0) * 60 + (c.minute ?? 0)))
             Haptics.heartbeat()
+            return
         }
-    }
-
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let night = sleep.finished, !sleep.finishedTooShort {
-                let verdict = SleepCoach.verdict(for: night, among: sleep.book.nights)
-                Text(verdict.title).font(.title2.weight(.semibold)).foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(verdict.line).font(.body).foregroundStyle(.white.opacity(0.86))
-                    .fixedSize(horizontal: false, vertical: true)
-                StreakMorning(streak: sleep.streak(now: adjustNow(Date())))
-                    .padding(.horizontal, -4)
-            } else {
-                Text("No report this time").font(.title2.weight(.semibold)).foregroundStyle(.white)
-                Text("NOCTIS only caught a few minutes of the room. Leave it plugged in by the bed tonight and it’ll have plenty to say.")
-                    .font(.body).foregroundStyle(.white.opacity(0.86))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            StageButton(title: "Start my day", icon: "sun.max.fill") { finish() }
-                .padding(.horizontal, -12)
-        }
-        .padding(18)
-        .stageGlass(RoundedRectangle(cornerRadius: 32, style: .continuous))
-    }
-
-    private var caption: String? {
-        guard let night = sleep.finished, !sleep.finishedTooShort else { return nil }
-        return "In bed for \(sleepDuration(night.inBed))"
+        world.show(length: 0, jump: true)
+        let made = await desk.read(night)
+        guard !Task.isCancelled else { return }
+        read = made
+        if !world.still { try? await Task.sleep(for: .milliseconds(700)) }
+        Haptics.heartbeat()
+        // The hours roll up with the mountains.
+        world.show(length: made.estimate.isReadable ? made.estimate.asleep.rounded() : (night.inBed / 60).rounded())
+        world.ranges.grow(made, slowly: true, still: world.still) { risen = true }
+        try? await Task.sleep(for: .seconds(4))
+        risen = true
     }
 
     private func finish() {
         Haptics.success()
-        let readable = sleep.finished != nil && !sleep.finishedTooShort
+        let ask = readable && !askedForRating && !preview.isOn && !sleep.book.showsSamples
+        desk.chosen = nil
         sleep.closeMorning()
-        if readable && !askedForRating && !preview.isOn && !sleep.book.showsSamples {
+        if ask {
             askedForRating = true
             Task {
                 try? await Task.sleep(for: .seconds(1))
@@ -349,10 +310,10 @@ private struct MorningView: View {
     }
 
     private var greeting: String {
-        let name = model.name
         let hour = Calendar.current.component(.hour, from: adjustNow(Date()))
         let hello = hour < 5 ? "Up already" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
-        return name.isEmpty ? hello : "\(hello), \(name)"
+        let name = model.name.isEmpty ? hello : "\(hello), \(model.name)"
+        guard readable else { return name }
+        return name + (read?.estimate.isReadable == false ? ". You were in bed for" : ". You slept")
     }
 }
-

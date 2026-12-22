@@ -24,15 +24,15 @@ enum ManropeWeight: CaseIterable {
 struct TypeSpec {
     let style: Font.TextStyle
     var weight: Font.Weight = .regular
-    /// Rounded is SF Pro's friendlier cut, used for the big numerals and greetings, which echo the round eyes.
+    /// San Francisco as the system draws it, everywhere.
     var design: Font.Design = .default
 
     var font: Font { Font.system(style, design: design, weight: weight) }
 
     /// The first line of a screen that welcomes: 34 pt at the default size.
-    static let display = TypeSpec(style: .largeTitle, weight: .bold, design: .rounded)
+    static let display = TypeSpec(style: .largeTitle, weight: .bold)
     /// The greeting inside the night window: 28 pt at the default size.
-    static let hero = TypeSpec(style: .title, weight: .bold, design: .rounded)
+    static let hero = TypeSpec(style: .title, weight: .bold)
     /// The heading of a sheet, or of a short explanation.
     static let title = TypeSpec(style: .title2, weight: .bold)
     /// The heading above a group of rows.
@@ -47,9 +47,9 @@ struct TypeSpec {
     static let footnote = TypeSpec(style: .footnote)
     static let eyebrow = TypeSpec(style: .subheadline, weight: .semibold)
     static let button = TypeSpec(style: .body, weight: .semibold)
-    static let big = TypeSpec(style: .largeTitle, weight: .semibold, design: .rounded)
+    static let big = TypeSpec(style: .largeTitle, weight: .semibold)
     /// A digit of the code NOCTIS reads out.
-    static let code = TypeSpec(style: .title, weight: .bold, design: .rounded)
+    static let code = TypeSpec(style: .title, weight: .bold)
 }
 
 struct NoctisTextStyle: ViewModifier {

@@ -1,338 +1,280 @@
 import SwiftUI
 import NoctisCore
 
-func roomSummary(_ seconds: TimeInterval) -> String {
-    if seconds > 0 && seconds < 60 { return "<1 min" }
-    return WeeklyReviewCard.padded(seconds)
-}
-
-/// Everything the page says, worked out once for each time it is drawn.
-@MainActor
-private struct SleepPicture {
-    let now: Date
-    let nights: [SleepNight]
-    let last: SleepNight?
-    let alarm: Date?
-    let bedtime: Date?
-    let streak: SleepStreak
-    let tips: [SleepTip]
-    let tried: [SleepTrials.Result]
-    let schedule: SleepSchedule
-    let patterns: [SleepPattern]
-    /// How many nights the patterns were read from.
-    let read: Int
-
-    init(sleep: SleepSession, now: Date) {
-        let nights = sleep.book.nights
-        let goal = SleepGoal.shared.seconds
-        let feelings = Feelings.shared.byNight
-        let alarm = sleep.nextAlarm?.at
-        let tips = SleepCoach.tips(nights: nights, feelings: feelings, nextAlarm: alarm, now: now, goal: goal, limit: 8)
-        self.now = now
-        self.nights = nights
-        self.alarm = alarm
-        self.tips = tips
-        last = sleep.book.latest
-        bedtime = alarm.map { SleepCoach.bedtime(before: $0, nights: nights, goal: goal) }
-        streak = SleepStreak.build(nights: nights, goal: goal, today: now)
-        tried = Trials.shared.results(nights: nights, feelings: feelings, tips: tips)
-        schedule = SleepSchedule.build(nights: nights)
-        patterns = SleepCoach.patterns(nights: nights, feelings: feelings)
-        read = min(14, nights.filter(\.isValidForReview).count)
-    }
-
-    /// From five in the afternoon until the small hours, tonight matters more than last night.
-    var evening: Bool {
-        let hour = Calendar.current.component(.hour, from: now)
-        return hour >= 17 || hour < 4
-    }
-}
-
-/// The Sleep page: last night first, in the evening tonight first; then how you slept, one thing to try, the streak and the
-/// week, and what all the nights say.
+/// The Sleep page. Last night stands over the lake as mountains; slide along them to see any moment. Under them, first what
+/// kind of night it was in one sentence, then what to try tonight, then every detail.
 struct SleepTab: View {
     @Environment(SleepSession.self) private var sleep
-    @Environment(\.noctisNow) private var adjustNow
-    @Environment(\.noctisActions) private var actions
     @Environment(AppModel.self) private var model
-    @Binding var path: [UUID]
-
-    var body: some View {
-        let page = SleepPicture(sleep: sleep, now: adjustNow(Date()))
-        NavigationStack(path: $path) {
-            TabPage(title: "Sleep", pushed: true) {
-                if let last = page.last {
-                    nights(page, last)
-                } else {
-                    EmptyNights { actions.tab(.tonight) }.arrives(0)
-                    FirstPlan(page: page).arrives(1)
-                }
-                if model.externalSleepAccess == .allowed {
-                    LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: page.last) }
-                }
-                HowItWorks()
-            }
-            .toolbar { SettingsButton() }
-            .task(id: page.bedtime) { await BedtimeReminder.shared.schedule(bedtime: page.bedtime, streak: page.streak.current) }
-            #if DEBUG
-            .onAppear { Trials.shared.seedDemo(nights: sleep.book.nights) }
-            #endif
-            // The row that opens a night brings its own tap; coming back needs one.
-            .onChange(of: path) { before, after in if after.count < before.count { Haptics.tap() } }
-            .navigationDestination(for: UUID.self) { id in
-                if let night = sleep.book.nights.first(where: { $0.id == id }) { NightPage(night: night) }
-            }
-        }
-    }
-
-    @ViewBuilder private func nights(_ page: SleepPicture, _ last: SleepNight) -> some View {
-        if page.evening {
-            tonight(page).arrives(0)
-            lastNight(page, last).arrives(1)
-            howYouSlept(page, last)
-        } else {
-            lastNight(page, last).arrives(0)
-            howYouSlept(page, last)
-            LabeledSection("One thing to try tonight") { IdeaBoard(tips: page.tips, nights: page.nights, now: page.now) }
-        }
-        LabeledSection("Your week") { StreakWeekCard(streak: page.streak) }
-        patterns(page)
-        schedule(page)
-        if page.nights.count > 1 { EarlierNights(nights: Array(page.nights.dropFirst()), now: page.now) }
-    }
-
-    // MARK: Tonight, in the evening
-
-    private func tonight(_ page: SleepPicture) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            BedtimePlan(bedtime: page.bedtime, alarm: page.alarm, streak: page.streak.current, now: page.now, leads: true)
-            LabeledSection("One thing to try tonight") { IdeaBoard(tips: page.tips, nights: page.nights, now: page.now) }
-            AlarmIdeasCard(nights: page.nights, schedule: page.schedule, now: page.now)
-        }
-        .padding(.bottom, 12)
-    }
-
-    // MARK: Last night
-
-    private func lastNight(_ page: SleepPicture, _ last: SleepNight) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LastNightHero(night: last, nights: page.nights, eyebrow: last.title(now: page.now), boxed: false)
-            NavigationLink(value: last.id) {
-                HStack(spacing: 6) {
-                    Text("See the whole night").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.dawn)
-                    Chevron()
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-        }
-    }
-
-    @ViewBuilder private func howYouSlept(_ page: SleepPicture, _ last: SleepNight) -> some View {
-        if last.hasObservedData {
-            VStack(alignment: .leading, spacing: 12) {
-                Tile { FeelingPicker(night: last) }
-                FigureGrid(figures: SleepCoach.figures(for: last, among: page.nights))
-            }
-            .arrives(2)
-        }
-    }
-
-    // MARK: What the nights add up to
-
-    @ViewBuilder private func patterns(_ page: SleepPicture) -> some View {
-        if !page.tried.isEmpty {
-            LabeledSection("What works for you", detail: "The changes you tried, against your other nights.") {
-                WhatWorksCard(results: page.tried)
-            }
-        }
-        if page.patterns.isEmpty {
-            LabeledSection("What your nights say") {
-                Text("Three good nights and NOCTIS starts spotting your patterns: your calmest hours, how long you take to settle, what makes a good morning.")
-                    .noctis(.body, .custom(CoachInk.soft))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        } else {
-            LabeledSection("What your nights say", detail: "From your last \(page.read) nights with good readings.") {
-                PatternList(patterns: page.patterns)
-            }
-        }
-    }
-
-    private func schedule(_ page: SleepPicture) -> some View {
-        LabeledSection("Your schedule", detail: "Bed to getting up, the last seven nights.") {
-            VStack(alignment: .leading, spacing: 12) {
-                ScheduleCard(schedule: page.schedule)
-                if !page.evening {
-                    BedtimePlan(bedtime: page.bedtime, alarm: page.alarm, streak: page.streak.current, now: page.now)
-                    AlarmIdeasCard(nights: page.nights, schedule: page.schedule, now: page.now)
-                }
-            }
-        }
-    }
-}
-
-/// Before the first night, everything that can already be set waits behind one quiet line, so the page keeps its one button.
-private struct FirstPlan: View {
-    let page: SleepPicture
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var open = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PillButton(title: open ? "Hide the plan" : "Plan the first one", kind: .quiet) {
-                withAnimation(reduceMotion ? Pace.state : Pace.settle) { open.toggle() }
-            }
-            if open {
-                VStack(alignment: .leading, spacing: 16) {
-                    BedtimePlan(bedtime: page.bedtime, alarm: page.alarm, streak: page.streak.current, now: page.now)
-                    IdeaBoard(tips: page.tips, nights: page.nights, now: page.now, quiet: true)
-                    AlarmIdeasCard(nights: page.nights, schedule: page.schedule, now: page.now)
-                    StreakWeekCard(streak: page.streak)
-                }
-                .transition(.opacity)
-            }
-        }
-    }
-}
-
-/// The nights before the last one: the newest five, and the rest when asked.
-private struct EarlierNights: View {
-    let nights: [SleepNight]
-    let now: Date
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var all = false
-    private static let few = 5
-
-    var body: some View {
-        LabeledSection("Earlier nights") {
-            Tile(padding: 0) {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array((all ? nights : Array(nights.prefix(Self.few))).enumerated()), id: \.element.id) { index, night in
-                        if index > 0 { Hairline().padding(.leading, Metric.rowPadding) }
-                        NavigationLink(value: night.id) {
-                            NightRow(night: night, title: night.title(now: now))
-                        }
-                        .buttonStyle(RowPressStyle())
-                    }
-                    if !all && nights.count > Self.few { more }
-                }
-            }
-        }
-    }
-
-    private var more: some View {
-        Button {
-            withAnimation(reduceMotion ? Pace.state : Pace.settle) { all = true }
-        } label: {
-            Text("Show all \(nights.count)")
-                .noctis(.eyebrow, .custom(Brand.dawn))
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-    }
-}
-
-/// A night in the list: when, time in bed and how much of it was calm, and a compact room-sound strip.
-private struct NightRow: View {
-    let night: SleepNight
-    let title: String
-
-    private var summaryLine: String {
-        guard night.observedSlotCount > 0 else { return "No readings" }
-        guard night.hasObservedData else { return "\(roomSummary(night.observedDuration)) with readings" }
-        return "\(roomSummary(night.inBed)) in bed · calm for \(roomSummary(night.observedQuietTime))"
-    }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).noctis(.label)
-                Text(summaryLine)
-                    .noctis(.small, .secondary, tabular: true)
-            }
-            Spacer(minLength: 8)
-            RoomActivityStrip(night: night).frame(width: 84, height: 30)
-            Chevron()
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, Metric.rowPadding)
-        .frame(minHeight: 60)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the night")
-    }
-}
-
-/// One earlier night, on its own page.
-struct NightPage: View {
-    let night: SleepNight
-    @Environment(SleepSession.self) private var sleep
     @Environment(\.noctisNow) private var adjustNow
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.activePage) private var active
+    @State private var desk = SleepDesk.shared
+    /// The slot of the night under a finger.
+    @State private var mark: Int?
     @State private var confirmDelete = false
+    @State private var showing: Task<Void, Never>?
+
+    private struct Shown: Equatable {
+        var night: UUID?
+        var active: Bool
+        var ready: Bool
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                LastNightHero(night: night, nights: sleep.book.nights, boxed: false).arrives(0)
-                if night.hasObservedData {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Tile { FeelingPicker(night: night) }
-                        FigureGrid(figures: SleepCoach.figures(for: night, among: sleep.book.nights))
-                    }
-                    .arrives(1)
+        ScrollViewReader { reader in
+            WorldPage(refresh: true) { _ in
+                Group {
+                    if let night = desk.night { page(night, reader) } else { empty }
                 }
-                NightReport(night: night).arrives(2)
-                if !sleep.book.showsSamples {
-                    PillButton(title: "Delete this night", kind: .destructive) { confirmDelete = true }
-                }
+                .underVeil()
             }
-            .padding(.horizontal, Metric.margin)
-            .padding(.top, 6)
-            .padding(.bottom, 32)
         }
-        .leavesRoomForBar()
-        .background { WeatherCanvas(quiet: true) }
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationTitle(night.title(now: adjustNow(Date())))
-        .navigationBarTitleDisplayMode(.large)
+        .onChange(of: Shown(night: desk.night?.id, active: active, ready: desk.ready), initial: true) { _, now in
+            if now.active { arrive() }
+        }
         .confirmationDialog("Delete this night?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 Haptics.land()
-                sleep.book.delete(night.id)
-                dismiss()
+                if let id = desk.night?.id { sleep.book.delete(id) }
+                desk.chosen = nil
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It’s removed from this phone. NOCTIS holds the last readings until it restarts or another night begins.")
         }
     }
-}
 
-/// How the phone reads a night, in plain words. Closed at the end of the page; it opens on a tap.
-private struct HowItWorks: View {
-    @State private var open = false
+    private func arrive() {
+        let world = World.shared
+        world.faint.target = desk.night == nil ? 0 : 1
+        guard let night = desk.night else { return }
+        showLength(night)
+        world.ranges.grow(night, still: world.still)
+    }
 
-    var body: some View {
-        Tile(padding: 0) {
-            DropdownRow(glyph: .info, title: "How it works", open: $open) {
-                VStack(spacing: 0) {
-                    RowItem(glyph: .moon, title: "NOCTIS measures room sound",
-                            detail: "A quiet interval has no bursts and stays under 10 dB above the room baseline. Missing readings never count as quiet.")
-                    Hairline().padding(.leading, Metric.rowInset)
-                    RowItem(glyph: .shield, title: "No sleep audio saved",
-                            detail: "For sleep tracking, NOCTIS keeps numbers, not audio. Coverage is the share of 30-second intervals with a usable reading, not a sleep score.")
-                    Hairline().padding(.leading, Metric.rowInset)
-                    RowItem(glyph: .device, title: "NOCTIS wakes you gently",
-                            detail: "A wake window can let the alarm ring early based on room activity. It cannot tell who made a sound.")
-                    Hairline().padding(.leading, Metric.rowInset)
-                    RowItem(glyph: .info, title: "Room sound is not sleep",
-                            detail: "A fan, traffic or someone else can change the readings. Room sound doesn’t tell NOCTIS whether you woke up or what sleep stage you were in.")
+    private func showLength(_ night: ReadNight) {
+        World.shared.show(length: (night.estimate.isReadable ? night.estimate.asleep : night.night.inBed / 60).rounded())
+    }
+
+    // MARK: One night
+
+    private func page(_ night: ReadNight, _ reader: ScrollViewProxy) -> some View {
+        let insights = desk.insights, reading = insights.reading(of: night)
+        return ZStack(alignment: .top) {
+            ClockWords(label: over(night), caption: under(night)).id("top").allowsHitTesting(false)
+            scrubber(night)
+                .frame(height: Design.y(516) - Design.y(240))
+                .padding(.top, Design.y(240))
+            VStack(alignment: .leading, spacing: 34) {
+                VStack(alignment: .leading, spacing: 14) {
+                    NightBar(night: night, mark: mark)
+                        .frame(height: 78)
+                        .overlay { pan(night) }
+                        .accessibilityHidden(true)
+                    StageKeys()
+                    SampleBanner(inline: true)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(reading.headline).font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Text(reading.summary).font(.title3).foregroundStyle(.white.opacity(0.86))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if !reading.rows.isEmpty { Glance(rows: reading.rows) }
+                if night.id == insights.last?.id { tips(insights, reader) }
+                if night.estimate.isReadable { details(night, insights) }
+                week(insights)
+                nightsCard(insights)
+                if model.externalSleepAccess == .allowed { ExternalHealthCard(referenceNight: night.night) }
+                if !sleep.book.showsSamples {
+                    PillButton(title: "Delete this night", kind: .destructive) { confirmDelete = true }
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 24)
+            .padding(.top, Design.y(520))
+            .padding(.bottom, 32)
+            .animation(Pace.page, value: night.id)
+        }
+    }
+
+    private func over(_ night: ReadNight) -> String {
+        if let mark { return words(night, mark) }
+        let title = night.night.title(now: adjustNow(Date()))
+        return night.estimate.isReadable ? "\(title) you slept" : "\(title) you were in bed for"
+    }
+
+    private func under(_ night: ReadNight) -> String {
+        if let mark { return room(night, mark) }
+        func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+        return "\(time(night.night.start)) to \(time(night.night.end))"
+    }
+
+    private func words(_ night: ReadNight, _ slot: Int) -> String {
+        guard night.estimate.isReadable, let stage = night.estimate.stages[slot] else { return "No reading here" }
+        switch stage {
+        case .awake: return Double(slot) < (night.estimate.latency ?? 0) * 2 ? "Falling asleep" : "Awake"
+        case .rem: return "REM sleep, when you dream most"
+        case .light: return "Light sleep"
+        case .deep: return "Deep sleep, when your body recovers"
+        }
+    }
+
+    private func room(_ night: ReadNight, _ slot: Int) -> String {
+        guard let s = night.slots[slot] else { return "NOCTIS missed this part" }
+        let loud = s.level + Double(s.bursts) * 3
+        return loud > 16 ? "The room was loud" : loud > 9 ? "Some noise in the room" : "The room was quiet"
+    }
+
+    // MARK: Sliding along it
+
+    private func pan(_ night: ReadNight) -> some View {
+        GeometryReader { geo in
+            SidewaysPan(onMove: { move(night, to: $0 / max(1, geo.size.width)) },
+                        onTap: { glimpse(night, at: $0 / max(1, geo.size.width)) },
+                        onEnd: { letGo(night) })
+        }
+    }
+
+    private func scrubber(_ night: ReadNight) -> some View {
+        pan(night)
+            .padding(.horizontal, 24 * Design.scale)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Move through the night")
+            .accessibilityValue(mark.map { "\(night.time(of: $0).formatted(date: .omitted, time: .shortened)), \(words(night, $0))" } ?? over(night))
+            .accessibilityAdjustableAction { way in
+                let step = 30, last = max(1, night.slots.count - 1)
+                let next = clamp(Double((mark ?? 0) + (way == .increment ? step : -step)) / Double(last), 0, 1)
+                move(night, to: CGFloat(next))
+            }
+    }
+
+    private func move(_ night: ReadNight, to x: CGFloat) {
+        guard !night.slots.isEmpty else { return }
+        showing?.cancel()
+        let v = clamp(Double(x), 0, 1), slot = min(night.slots.count - 1, Int(v * Double(night.slots.count)))
+        let world = World.shared, before = mark
+        if before == nil {
+            world.mark.jump(v)
+            Haptics.bloom()
+        }
+        world.mark.target = v
+        world.touch.target = 1
+        mark = slot
+        let c = Calendar.current.dateComponents([.hour, .minute], from: night.time(of: slot))
+        world.show(time: Double((c.hour ?? 0) * 60 + (c.minute ?? 0)))
+        guard let before, before != slot else { return }
+        // A new kind of sleep is a knock; between them the room itself is felt.
+        if night.estimate.stages[before] != night.estimate.stages[slot] { Haptics.land() }
+        else if before / 6 != slot / 6 { Haptics.room(night.slots[slot].map { ($0.level + Double($0.bursts) * 3) / 34 } ?? 0) }
+    }
+
+    private func letGo(_ night: ReadNight) {
+        mark = nil
+        World.shared.touch.target = 0
+        showLength(night)
+        Haptics.land()
+    }
+
+    /// Shows one moment for a while, then lets go by itself.
+    private func glimpse(_ night: ReadNight, at x: CGFloat) {
+        move(night, to: x)
+        showing = Task {
+            try? await Task.sleep(for: .seconds(2.6))
+            if !Task.isCancelled { letGo(night) }
+        }
+    }
+
+    // MARK: What to try
+
+    @ViewBuilder private func tips(_ insights: SleepInsights, _ reader: ScrollViewProxy) -> some View {
+        let next = model.nextDisplayedAlarm(at: adjustNow(Date())).map { $0.alarm.hour * 60 + $0.alarm.minute }
+        let tips = insights.tips(alarm: next, clock: { AlarmFace.clock(minutes: $0) })
+        if !tips.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Try this tonight").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                ForEach(tips) { tip in
+                    TipRow(tip: tip) { slot in
+                        withAnimation(Pace.page) { reader.scrollTo("top", anchor: .top) }
+                        guard let last = insights.last else { return }
+                        glimpse(last, at: CGFloat(slot) / CGFloat(max(1, last.slots.count)))
+                    }
                 }
             }
         }
     }
+
+    // MARK: The details
+
+    private func details(_ night: ReadNight, _ insights: SleepInsights) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The details").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                Text("In the mountains above, the higher the peak, the deeper the sleep. Slide along them to see any moment.")
+                    .font(.subheadline).foregroundStyle(Ink.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            ForEach(SleepInk.order.reversed(), id: \.self) { stage in
+                StageAmount(stage: stage, night: night, usual: insights.usual(stage))
+            }
+            HowSure(estimate: night.estimate)
+        }
+    }
+
+    private func week(_ insights: SleepInsights) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Your week").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+            WeekBars(nights: insights.nights.suffix(7).map { $0 }, chosen: desk.night?.id) { id in
+                Haptics.selection()
+                desk.chosen = id
+            }
+            if let words = insights.weekWords {
+                Text(words).font(.subheadline).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func nightsCard(_ insights: SleepInsights) -> some View {
+        if insights.nights.count > 1 {
+            Button { desk.showsNights = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("All your nights").font(.headline)
+                        Text("Fly over the last \(insights.nights.count)").font(.subheadline).foregroundStyle(Ink.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "mountain.2.fill").font(.title2).foregroundStyle(.white)
+                    Chevron()
+                }
+                .padding(20)
+                .background(Ink.card, in: RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
+            }
+            .buttonStyle(PressStyle(scale: 0.98))
+        }
+    }
+
+    // MARK: Before the first night
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SampleBanner(inline: true)
+            Text(desk.ready ? "Your first mountains" : "Reading your nights").font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
+            if desk.ready {
+                Text("Every night you track becomes a mountain range here. The deeper you sleep, the higher it stands, with a plain summary and one or two things to try.")
+                    .font(.title3).foregroundStyle(.white.opacity(0.86))
+                EmptyStart()
+                HowSure(estimate: nil)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, Design.y(560))
+        .padding(.bottom, 32)
+    }
+}
+
+private struct EmptyStart: View {
+    @Environment(\.noctisActions) private var actions
+    var body: some View { StageButton(title: "Go to Tonight") { actions.tab(.tonight) }.padding(.top, 6) }
 }

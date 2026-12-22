@@ -64,7 +64,7 @@ final class WorldRenderer {
             rockShadow = try pipeline("rockShadow", nil, color: .invalid, depth: .depth32Float)
             bodyShadow = try pipeline("caseShadow", nil, color: .invalid, depth: .depth32Float)
         } catch {
-            assertionFailure("The world's shaders did not build: \(error)")
+            assertionFailure("The world’s shaders did not build: \(error)")
             return nil
         }
 

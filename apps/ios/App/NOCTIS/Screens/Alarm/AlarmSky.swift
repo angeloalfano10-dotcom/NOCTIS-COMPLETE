@@ -41,28 +41,3 @@ enum AlarmFace {
             .gradient.map(\.color)
     }
 }
-
-/// The page behind the editor: the night, with a breath of the sky at the chosen time at its top.
-struct AlarmSkyWash: View {
-    let hour: Int
-    let minute: Int
-    @Environment(StageState.self) private var stage: StageState?
-    @Environment(\.noctisNow) private var adjustNow
-
-    var body: some View {
-        // A step every quarter of an hour is plenty: the fade between them hides it.
-        let quarter = minute / 15 * 15
-        ZStack(alignment: .top) {
-            Ink.page
-            LinearGradient(colors: AlarmFace.sky(hour: hour, minute: quarter, now: adjustNow(Date()), stage: stage),
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 560)
-                .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
-                .opacity(0.32)
-                .animation(.smooth(duration: 0.5), value: hour * 60 + quarter)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}

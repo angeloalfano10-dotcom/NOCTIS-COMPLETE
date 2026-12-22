@@ -1,19 +1,24 @@
 name: iOS branch type check
 
-# The quick answer for a branch named ios-*: does the app's Swift compile? Pushes the log to the branch ci-ios-typecheck.
+# The quick answer for a branch named ios-*: does the app's Swift compile, do the shaders build, do the core tests pass? Three
+# Macs at once; each pushes its log to a branch of its own: ci-ios-typecheck (app), ci-ios-metal and ci-ios-core.
 on:
   push:
     branches: ["ios-*"]
-    paths: ["apps/ios/**", ".github/workflows/ios-typecheck.yml"]
+    paths: ["apps/ios/App/**", "apps/ios/Packages/**", ".github/workflows/ios-typecheck.yml"]
 
 concurrency:
   group: ios-typecheck-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  typecheck:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [typecheck, metal, core]
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: write
     defaults:
@@ -21,33 +26,52 @@ jobs:
         working-directory: apps/ios
     steps:
       - uses: actions/checkout@v4
-      - name: Check
+      - name: App
+        if: matrix.what == 'typecheck'
+        timeout-minutes: 18
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/out"
-          (cd Packages/NoctisCore && xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet) || true
-          (cd Packages/NoctisCore && swift test 2>&1 | grep -E "error|failed|passed|Executed|warning: unused" | tail -60 > "$RUNNER_TEMP/out/core.txt")
-          # Xcode 26 keeps the Metal compiler apart.
-          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain > "$RUNNER_TEMP/out/metal-toolchain.txt" 2>&1
-          find App -name '*.metal' | while read -r m; do
-            xcrun -sdk iphonesimulator metal -c "$m" -o /dev/null -mios-simulator-version-min=17.0 >> "$RUNNER_TEMP/out/log.txt" 2>&1
-            echo "== $m exit $?" >> "$RUNNER_TEMP/out/log.txt"
-          done
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          (cd Packages/NoctisCore && xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet) 2>&1 | grep -E "error" > "$OUT/log.txt"
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort)
-          for flavour in "-D DEBUG" ""; do
-            swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 $flavour -module-name NOCTIS \
-              -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES >> "$RUNNER_TEMP/out/log.txt" 2>&1
-            echo "== flavour '$flavour' exit $?" >> "$RUNNER_TEMP/out/log.txt"
+          check() {
+            swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 $2 -module-name NOCTIS \
+              -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES > "$OUT/$1.txt" 2>&1
+            echo "== $1 exit $?" >> "$OUT/log.txt"
+          }
+          check debug "-D DEBUG" & check release "" & wait
+          python3 Tools/lint/copy_lint.py >> "$OUT/log.txt" 2>&1
+          true
+      - name: Shaders
+        if: matrix.what == 'metal'
+        timeout-minutes: 18
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain > "$OUT/toolchain.txt" 2>&1
+          find App -name '*.metal' | while read -r m; do
+            xcrun -sdk iphonesimulator metal -c "$m" -o /dev/null -mios-simulator-version-min=17.0 >> "$OUT/log.txt" 2>&1
+            echo "== $m exit $?" >> "$OUT/log.txt"
           done
-          python3 Tools/lint/copy_lint.py >> "$RUNNER_TEMP/out/log.txt" 2>&1
+          true
+      - name: Core tests
+        if: matrix.what == 'core'
+        timeout-minutes: 18
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          cd Packages/NoctisCore
+          swift build --build-tests > "$OUT/build.txt" 2>&1; echo "== build exit $?" >> "$OUT/build.txt"
+          swift test --skip-build > "$OUT/core.txt" 2>&1; echo "== tests exit $?" >> "$OUT/core.txt"
           true
       - name: Push the log
+        if: always() && !cancelled()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd "$RUNNER_TEMP/out"; echo "${{ github.sha }}" > sha.txt
-          git init -q && git checkout -q -b ci-ios-typecheck && git add -A
+          mkdir -p "$RUNNER_TEMP/out"; cd "$RUNNER_TEMP/out"; echo "${{ github.sha }}" > sha.txt
+          git init -q && git checkout -q -b "ci-ios-${{ matrix.what }}" && git add -A
           git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f "https://github.com/${{ github.repository }}.git" ci-ios-typecheck
+          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f "https://github.com/${{ github.repository }}.git" "ci-ios-${{ matrix.what }}"

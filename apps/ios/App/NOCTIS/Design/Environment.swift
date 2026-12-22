@@ -44,3 +44,13 @@ extension EnvironmentValues {
         set { self[ActivePageKey.self] = newValue }
     }
 }
+
+/// True for the tab whose page has the world behind it, also while something stands over its words.
+private struct WorldPageKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    var worldPage: Bool {
+        get { self[WorldPageKey.self] }
+        set { self[WorldPageKey.self] = newValue }
+    }
+}

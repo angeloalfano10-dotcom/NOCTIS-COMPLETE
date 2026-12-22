@@ -44,10 +44,20 @@ final class World {
     var clockY = Spring(157), clockSize = Spring(1), clockSeen = Spring(0)
     var house = Spring(1, 9, 6), flash = Spring(0, 60, 10), art = Spring(0, 120, 22), tick = Spring(0, 40, 12)
     var away = Spring(0), big = Spring(2.6), rake = Spring(0), star = Spring(0, 30, 6)
+    /// The big time goes faint when it is only an offer, and away when there is nothing to tell.
+    var faint = Spring(1)
+    /// The sky is at another hour for a moment, because someone asked for it.
+    var visiting = false
     var swayX = Spring(0, 40, 12), swayY = Spring(0, 40, 12), hop = Spring(0, 260, 13)
     var face = FaceLife()
     /// How far the page in front has scrolled, in design points.
-    var scroll = 0.0
+    private(set) var scroll = 0.0
+    private var scrollLoose = true
+
+    func scrolled(to points: Double) {
+        scroll = points
+        scrollLoose = false
+    }
 
     private(set) var place = Place.tonight
     private(set) var time = 0.0
@@ -125,7 +135,8 @@ final class World {
         put(&y, s.y); put(&k, s.k); put(&hor, s.hor); put(&pole, s.pole); put(&dusk, s.dusk); put(&z, next == .nights ? ranges.shelfZ : s.z)
         put(&clockY, s.clock); put(&clockSize, s.size); put(&clockSeen, s.seen)
         put(&away, s.away); put(&big, s.big); put(&rake, s.rake)
-        scroll = 0
+        // The page that is leaving lets go of the scene, which settles back by itself.
+        scrollLoose = true
         touch.target = 0
         house.target = next == .night ? 0 : 1
         star.target = next == .night ? 1 : 0
@@ -150,11 +161,44 @@ final class World {
     /// Tells the world what time it is. The sky follows unless something else has it.
     func set(now minutes: Double, moveSky: Bool = true) {
         now = minutes
-        if moveSky { day.target = minutes }
+        if moveSky, !visiting { day.target = minutes }
         if place == .tonight || place == .noctis {
             let wanted: FaceLife.Feeling = troubled ? .sad : evening ? .sleepy : .open
             if face.feeling != wanted { face.feeling = wanted }
         }
+    }
+
+    /// Goes somewhere, with the light that belongs there.
+    func arrive(_ next: Place) {
+        let first = !arrived
+        go(next)
+        let light: Double
+        switch next {
+        case .welcome: light = dawnNow + 8
+        case .tonight, .noctis, .night, .link, .done: light = now
+        case .morning, .sleep: light = dawnNow
+        case .nights: light = dawnNow - 22
+        case .alarm, .wake: return
+        }
+        visiting = false
+        if first { day.jump(light); tail.jump(light) } else { day.target = light }
+    }
+
+    /// The first sun nearest to now: this morning's before noon, tomorrow's after it.
+    var dawnNow: Double { now < 720 ? dawn - 1440 : dawn }
+
+    /// The sky at a wake time: the coming morning's.
+    func visit(_ minutes: Int) {
+        visiting = true
+        day.feel(20, 9)
+        day.target = Double(minutes) > now ? Double(minutes) : Double(minutes) + 1440
+    }
+
+    func comeBack() {
+        guard visiting else { return }
+        visiting = false
+        day.feel(9, 6)
+        day.target = now
     }
 
     /// NOCTIS can't be reached: its face says so.
@@ -270,11 +314,15 @@ final class World {
         time += dt
         lively = max(0, lively - dt)
         let s = still
+        if scrollLoose, scroll != 0 {
+            scroll = s || abs(scroll) < 0.3 ? 0 : scroll * exp(-dt * 8)
+            lively = max(lively, 0.3)
+        }
         y.step(dt, still: s); k.step(dt, still: s); hor.step(dt, still: s); z.step(dt, still: s); pole.step(dt, still: s)
         dusk.step(dt, still: s); day.step(dt, still: s); clockY.step(dt, still: s); clockSize.step(dt, still: s)
         clockSeen.step(dt, still: s); clock.step(dt, still: s); house.step(dt, still: s); flash.step(dt, still: s); art.step(dt, still: s); tick.step(dt, still: s)
         away.step(dt, still: s); big.step(dt, still: s); rake.step(dt, still: s); star.step(dt, still: s)
-        mark.step(dt, still: s); touch.step(dt, still: s)
+        faint.step(dt, still: s); mark.step(dt, still: s); touch.step(dt, still: s)
         if place != .night { tail.target = day.target }
         tail.step(dt, still: s)
 

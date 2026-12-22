@@ -28,7 +28,10 @@ final class TimeGrab {
         last = Self.five(world.clock.value)
         minutes = Self.day(last)
         // The sky goes to the coming morning, not back to the last one.
-        toDay = 1440 * ((Double(start) + 1440 - world.clock.value) / 1440).rounded()
+        world.visiting = true
+        let morning = Double(start) > world.now ? Double(start) : Double(start) + 1440
+        toDay = 1440 * ((morning - world.clock.value) / 1440).rounded()
+        world.faint.target = 1
         world.day.feel(90, 19)
         world.clockHeld = true
         lastMove = Date()

@@ -3,9 +3,7 @@ name: iOS quick pictures
 # Pictures of the main screens of a branch named ios-*, in a few minutes: built without Google's sign-in code, which the demo never
 # uses. They land on the branch ci-ios-quick. The whole app with its tests is ios-branch.yml.
 on:
-  push:
-    branches: ["ios-*"]
-    paths: ["apps/ios/App/**", "apps/ios/Packages/**", "apps/ios/Tools/shots/**", ".github/workflows/ios-quick.yml"]
+  workflow_dispatch:
 
 concurrency:
   group: ios-quick-${{ github.ref }}

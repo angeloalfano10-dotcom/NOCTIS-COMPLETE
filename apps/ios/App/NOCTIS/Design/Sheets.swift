@@ -5,13 +5,9 @@ extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// What a sheet sits on: the same quiet sky as the pages, or the plain night where there is no sky yet (before the app is set up).
+/// What a sheet sits on.
 struct SheetBackdrop: View {
-    @Environment(StageState.self) private var stage: StageState?
-
-    var body: some View {
-        if stage != nil { WeatherCanvas(quiet: true) } else { Ink.page.ignoresSafeArea() }
-    }
+    var body: some View { Ink.page.ignoresSafeArea() }
 }
 
 /// The way out of a sheet: a small round of glass, 44 points to touch.
