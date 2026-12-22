@@ -111,7 +111,7 @@ final class WidgetPictures {
     private static func lake(_ size: WidgetScene.Size) -> Shot {
         switch size {
         case .small: return Shot(page: 460, k: 13, horizon: 226, y: 234)
-        case .medium: return Shot(page: 1060, k: 19, horizon: 196, y: 204, fromRight: true)
+        case .medium: return Shot(page: 1060, k: 21, horizon: 196, y: 210, fromRight: true)
         case .large: return Shot(page: 728, k: 27, horizon: 452, y: 474)
         }
     }
@@ -119,7 +119,7 @@ final class WidgetPictures {
     private static func night(_ size: WidgetScene.Size) -> Shot {
         switch size {
         case .small: return shot(page: 340, k: 18, horizon: 300, height: 340)
-        case .medium: return shot(page: 1040, k: 22, horizon: 286, height: 340)
+        case .medium: return shot(page: 1040, k: 27, horizon: 292, height: 340)
         case .large: return shot(page: 728, k: 40, horizon: 560, height: 764)
         }
     }
@@ -156,14 +156,17 @@ final class WidgetPictures {
         let defaults = UserDefaults.standard, calendar = Calendar.current
         // The light of a day changes slowly: a week at the same place looks the same.
         let week = (calendar.dateComponents([.day], from: Date(timeIntervalSince1970: 0), to: now).day ?? 0) / 7
-        let hoursFor = "\(Self.version) \(week) \(latitude.map { Int($0) } ?? 99) \(longitude.map { Int($0) } ?? 999) \(TimeZone.current.secondsFromGMT(for: now))"
         let nightFor = night.map { "\(Self.version) \($0.id) \(Int($0.estimate.asleep))" } ?? ""
+        let hoursFor = "\(nightFor) \(Self.version) \(week) \(latitude.map { Int($0) } ?? 99) \(longitude.map { Int($0) } ?? 999) \(TimeZone.current.secondsFromGMT(for: now))"
         let midnight = calendar.startOfDay(for: now)
+        // The night's own range stands behind NOCTIS as well.
+        var range: RangeMesh?
+        if let night { range = await World.shared.ranges.mesh(night) }
         var wrote = false
 
-        if let night, defaults.string(forKey: Self.nightKey) != nightFor {
+        if night != nil, defaults.string(forKey: Self.nightKey) != nightFor {
             let world = Self.world(.sleep, latitude, longitude, midnight)
-            world.ranges.stand(await World.shared.ranges.mesh(night))
+            world.ranges.stand(range)
             world.day.jump(world.dawnNow)
             world.tail.jump(world.dawnNow)
             var all = true
@@ -175,6 +178,7 @@ final class WidgetPictures {
 
         if defaults.string(forKey: Self.hoursKey) != hoursFor {
             let world = Self.world(.tonight, latitude, longitude, midnight)
+            world.ranges.stand(range)
             let first = calendar.component(.hour, from: now)
             var all = true
             // This hour first, so what is on the Home Screen now is right soonest.

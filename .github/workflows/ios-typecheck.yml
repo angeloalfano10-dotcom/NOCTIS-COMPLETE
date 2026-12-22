@@ -7,16 +7,16 @@ on:
     branches: ["ios-*"]
     paths: ["apps/ios/App/**", "apps/ios/Packages/**", ".github/workflows/ios-typecheck.yml"]
 
-concurrency:
-  group: ios-typecheck-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
         what: [typecheck, release, widgets, metal, core]
+    # Each part on its own, so one that is stuck never holds the next push's others back.
+    concurrency:
+      group: ios-typecheck-${{ github.ref }}-${{ matrix.what }}
+      cancel-in-progress: true
     runs-on: macos-26-intel
     timeout-minutes: 25
     permissions:
@@ -43,7 +43,7 @@ jobs:
             release) EXTRA="-module-name NOCTIS"; FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort) ;;
             *) EXTRA="-D DEBUG -module-name NOCTIS"; FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort) ;;
           esac
-          perl -e 'alarm 540; exec @ARGV' swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 -j 4 -continue-building-after-errors $EXTRA \
+          perl -e 'alarm 300; exec @ARGV' swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 -j 4 -continue-building-after-errors $EXTRA \
             -Xfrontend -solver-expression-time-threshold=6 \
             -I "$M" $FILES > "$OUT/app.txt" 2>&1
           echo "== ${{ matrix.what }} exit $? after ${SECONDS}s" >> "$OUT/log.txt"

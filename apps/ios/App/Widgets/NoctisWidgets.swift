@@ -283,7 +283,8 @@ struct Ridge: Shape {
     func path(in r: CGRect) -> Path {
         guard levels.count > 1 else { return Path() }
         func point(_ i: Int) -> CGPoint {
-            CGPoint(x: r.minX + CGFloat(i) / CGFloat(levels.count - 1) * r.width, y: r.maxY - CGFloat(0.05 + 0.95 * levels[i]) * r.height)
+            let along: CGFloat = CGFloat(i) / CGFloat(levels.count - 1), up: CGFloat = 0.05 + 0.95 * CGFloat(levels[i])
+            return CGPoint(x: r.minX + along * r.width, y: r.maxY - up * r.height)
         }
         return Path { p in
             p.move(to: CGPoint(x: r.minX, y: r.maxY))
@@ -384,9 +385,18 @@ struct BigLength: View {
     let seconds: TimeInterval
     let size: CGFloat
 
+    private var words: Text {
+        let minutes = Int((seconds / 60).rounded())
+        let small = Font.system(size: max(12, size * 0.42), weight: .regular)
+        let h: Text = Text(verbatim: " h ").font(small), m: Text = Text(verbatim: " m").font(small)
+        let hours: Text = Text(verbatim: String(minutes / 60)), rest: Text = Text(verbatim: String(minutes % 60))
+        let first: Text = hours + h
+        let second: Text = rest + m
+        return first + second
+    }
+
     var body: some View {
-        let minutes = Int((seconds / 60).rounded()), small = Font.system(size: max(12, size * 0.42), weight: .regular)
-        (Text("\(minutes / 60)") + Text(" h ").font(small) + Text("\(minutes % 60)") + Text(" m").font(small))
+        words
             .font(.system(size: size, weight: .light))
             .monospacedDigit()
             .lineLimit(1)
@@ -487,7 +497,7 @@ struct TonightWidgetView: View {
 
     /// "in 8 hr, 15 min", counting down by itself.
     @ViewBuilder private var countdown: some View {
-        if let alarm { (Text("in ") + Text(alarm, style: .relative)).monospacedDigit() }
+        if let alarm { Text("in \(Text(alarm, style: .relative))").monospacedDigit() }
     }
 
     private var small: some View {
@@ -731,6 +741,12 @@ struct LastNightWidgetView: View {
         return night.headline ?? "Not enough to read"
     }
 
+    /// "7:12".
+    private static func short(_ seconds: TimeInterval) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return String(format: "%d:%02d", minutes / 60, minutes % 60)
+    }
+
     // Lock Screen: the night's ridge, bed to morning.
 
     private var rectangular: some View {
@@ -762,7 +778,7 @@ struct LastNightWidgetView: View {
             AccessoryWidgetBackground()
             if let night, known {
                 VStack(spacing: 0) {
-                    Text(String(format: "%d:%02d", Int(night.rest / 60 + 0.5) / 60, Int(night.rest / 60 + 0.5) % 60))
+                    Text(verbatim: Self.short(night.rest))
                         .font(.system(size: 14, weight: .bold)).monospacedDigit().padding(.top, 12)
                     Ridge(levels: night.levels).fill(.white).widgetAccentable()
                 }
