@@ -12,7 +12,7 @@ on:
 
 concurrency:
   group: ios-branch-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   pictures:
