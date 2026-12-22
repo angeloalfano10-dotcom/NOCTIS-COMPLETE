@@ -1,0 +1,16 @@
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTIS/Screens/Sleep/SleepParts.swift:309:88: warning: main actor-isolated static property 'screen' can not be referenced from a Sendable closure
+        content.onGeometryChange(for: Bool.self) { $0.frame(in: .global).minY < Design.screen.height - 90 } action: { now in
+                                                                                       ^
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTIS/World/WorldHands.swift:9:16: note: static property declared here
+    static let screen = UIScreen.main.bounds.size
+               ^
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTIS/Services/NoctisShortcuts.swift:58:13: warning: no 'async' operations occur within 'await' expression
+            await model.start()
+            ^
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTIS/Screens/RootView.swift:22:35: warning: converting non-Sendable function value to '@Sendable (Date) -> Date' may introduce data races
+        .environment(\.noctisNow, clock)
+                                  ^
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTISTests/DesignTests.swift:51:16: warning: 'init(traitsFrom:)' was deprecated in iOS 17.0: Use UITraitCollection.init(mutations:) and UITraitCollection.modifyingTraits(_:) to create and modify trait collections
+        return UITraitCollection(traitsFrom: [style, UITraitCollection(accessibilityContrast: .high)])
+               ^
+note: Run script build phase 'Register the Google sign-in return address' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'NOCTIS' from project 'NOCTIS')
