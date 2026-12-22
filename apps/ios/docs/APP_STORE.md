@@ -50,7 +50,7 @@ bridge's status page checked the day before submitting.
 | **5.1.2(i)** Sharing and AI | Say where personal data goes, including to third-party AI, and get explicit permission first | The first time you link NOCTIS, a sheet shows, fully open, what is shared, who receives it (NOCTIS's own service, xiaozhi.me, Google through NOCTIS's own service), how long it is kept and your choices, and that answers are written by an AI service run by another company. Nothing is ticked in advance; "Agree and continue" and "Not now" are the same size. Nothing is sent before "Agree and continue" | Setup step 1 > Link; Profile > Sharing with NOCTIS |
 | **5.1.1(v)** Tokens | Don't keep social-network tokens off the device | Google tokens are held by NOCTIS's own service on Cloudflare, for the device, not by the app, and deleted (and revoked at Google) on Turn off sharing or Delete account. The review notes say so; it is the one place a reviewer could object | Notes below |
 | **5.1.2** Tracking | No tracking without permission | None: no analytics, ads or identifiers. `NSPrivacyTracking` is false | `PrivacyInfo.xcprivacy` |
-| **1.4.1** Health | Medical claims need evidence | The app shows no health data. It says NOCTIS isn't a medical device and calls sleep and snoring estimates. Category is Lifestyle | NOCTIS tab > Privacy; Profile footer |
+| **1.4.1** Health | Medical claims need evidence | The app shows sleep stages as estimates from room sound, and Apple Health sleep beside them if connected. It says NOCTIS isn't a medical device and calls sleep and snoring estimates. Category is Lifestyle | NOCTIS tab > Privacy; Profile footer |
 | **1.5** Contact | A way to reach the developer | hello@offhours.tech in Profile > Contact us; support URL | |
 | **2.5.14** Recording | Sleep tracking is opt-in | The device counts bursts and relative sound levels. The phone receives numbers only. | Verify the tracking status and end flow |
 | **5.2** Intellectual property | Rights to what you use | Manrope is licensed under the SIL Open Font License; Firebase and Google Sign-In under Apache 2.0, and one small helper inside Google Utilities under the MIT licence. All the texts ship in Profile > Licences | |
@@ -59,39 +59,7 @@ bridge's status page checked the day before submitting.
 
 ## 3. What to paste into App Review > Notes
 
-```
-NOCTIS is the companion app for the NOCTIS bedside device made by offhours, a student company in Limassol, Cyprus.
-The app sets the device up (what it calls you, personality, voice, the people it may email, the weather place) and
-connects Google Calendar and Gmail to it. The device is separate hardware; you don't need it.
-
-To see every feature without the device:
-1. Open the app. On the first screen tap "Use without an account". (Or "Continue with email" to make an account.)
-2. On "Link your NOCTIS" tap "Look around with sample data". The app opens on invented data (Sam, Maya, Dad). A banner at the
-   top of each tab says "Preview, sample data" and nothing is sent or saved. Tap Leave on the banner, or Profile > Leave
-   preview, to go back.
-3. Tonight, Sleep and NOCTIS are the three tabs. Settings, in the NOCTIS tab, has Account & Privacy with Sharing with NOCTIS, the
-   privacy notice, licences, and Delete account and data.
-
-Linking a real device uses a six-digit code the device reads out. The first time, the app asks the user to agree to
-sharing (guideline 5.1.2(i)). To see that sheet in the preview: Profile > Privacy > Turn off sharing, then on the NOCTIS
-tab type any six digits. Each part of the privacy notice also opens in place under Profile > Privacy, next to a link to the
-full notice.
-
-Sign-in: Google, Sign in with Apple (Apple's own button), or email and password. Account deletion: Settings > Account & Privacy > Delete
-account and data. It deletes the account, what the app keeps, and what NOCTIS's own service holds for the user.
-
-Google Calendar and Gmail are connected through NOCTIS's own service, which holds the connection for the user (the app
-itself keeps no Google token). The user can disconnect in the app and at Google. While Google's review of that connection
-is pending, Google may show "Google hasn't verified this app"; the app explains how to continue.
-
-Sleep tracking runs on the bedside device. It never records audio: every 30 seconds it keeps a room sound level and a count
-of short sounds, and sends those numbers, sealed, through NOCTIS's own service to the owner's phone. The phone's microphone
-is never used. Sleep phases are labelled as estimates and NOCTIS is not a medical device.
-Encryption: only Apple's TLS and CryptoKit.
-
-Demo video of the device: [LINK]
-Contact: hello@offhours.tech
-```
+The one text to paste is in `APP_STORE_LISTING.md`, "Notes for App Review". It is kept in one place so the steps can't disagree.
 
 ## 4. App Store Connect, field by field
 
@@ -133,7 +101,7 @@ They match `App/NOCTIS/Resources/PrivacyInfo.xcprivacy`. Answer "No" to tracking
 >
 > This app sets it up: choose how it talks to you, set its alarms, connect Google Calendar and Gmail, and decide who it may
 > write to for you. At bedtime, start sleep tracking: NOCTIS listens for room sound levels (never recording audio) and the app turns them into an estimate of your sleep stages (not medical data).
-> sleep, and NOCTIS can wake you at a light moment before your alarm.
+> NOCTIS can ring early, inside the wake window you choose, when the room sounds like you are stirring.
 >
 > Requires a NOCTIS device. No NOCTIS yet? Tap "Look around with sample data" to see how the app works.
 >
@@ -180,6 +148,6 @@ workflow, "full" on, `tests` set to `NOCTISUITests/StoreScreenshotTests`) takes 
   a person with VoiceOver. Apple's Accessibility Nutrition Labels on the App Store page are still voluntary (Apple has said they will
   become required, with notice): only tick what the audit and a hands-on pass support.
 - Rules that don't apply, so nobody wonders: no in-app purchase (3.1.1), no ads or tracking (5.1.2, ATT), no user-generated content
-  (1.2), no kids category (1.3, 5.1.4), no HealthKit (5.1.3), no push notifications, no background modes (2.5.4), no location
+  (1.2), no kids category (1.3, 5.1.4), HealthKit only read, optional and never uploaded (5.1.3), no push notifications (one optional local bedtime reminder), no background modes (2.5.4), no location
   (the place for the forecast is chosen by hand), no Contacts access (the people list is typed in, 5.1.2(iv)–(v)).
 - The star-rating prompt uses Apple's own API (`requestReview`), once, after the first readable night (guideline 5.6.1).

@@ -1,4 +1,4 @@
-# App Store listing for NOCTIS 2.0.0
+# App Store listing for NOCTIS 3.0.0
 
 The text and pictures that go into App Store Connect for "NOCTIS by offhours" (checked against Apple's metadata rules,
 guideline 2.3, on 16 Dec 2026). The click-by-click page for Angelo is a Claude artifact; this file keeps the same text in the repo
@@ -24,7 +24,7 @@ After Apple approves the first version, the promotional text may add: "Preorders
 ```
 NOCTIS is an alarm clock that wakes you gently, then tells you what's on today. This is its app.
 
-You need a NOCTIS clock to use it. No NOCTIS yet? Tap "Look around with sample data" to see how everything works, with made-up people and plans.
+You need a NOCTIS clock to use it. No NOCTIS yet? Tap "Explore without a device" to see how everything works, with made-up people and plans.
 
 WITH THE APP YOU CAN
 • Set your wake time and your alarms. They are saved on NOCTIS itself, so they still ring when your phone is off.
@@ -47,7 +47,7 @@ NOCTIS is made by offhours, a student company from Limassol, Cyprus. Questions? 
 
 ## Screenshots (1206 x 2622, no transparency)
 
-`store/2.0.0/store-1-welcome.png` to `store-5-device.png`. Taken on 16 Dec 2026 by `NOCTISUITests/StoreScreenshotTests` from
+`store/2.0.0/store-1-welcome.png` to `store-5-device.png`. **OUT OF DATE since the redesign (22 Dec 2026): retake before submitting.** Taken on 16 Dec 2026 by `NOCTISUITests/StoreScreenshotTests` from
 Noctis-ios main 8586a47 (the TestFlight build), sample data, no demo banner. Retake after any visible change.
 
 ## App Privacy answers
@@ -63,17 +63,23 @@ phone) and Audio (the app never uses the phone's microphone).
 NOCTIS is the companion app for the NOCTIS bedside alarm clock made by offhours, a student company in Limassol, Cyprus. The app sets the clock up (what it calls you, its voice and personality, the people it may email, the weather place), sets its alarms, shows a sleep estimate and connects Google Calendar and Gmail to it. The clock is separate hardware. You do not need it to review the app.
 
 DEMO MODE. We cannot give a reviewer a working device, so the app has a built-in preview with invented data (guideline 2.1(a)). We ask Apple to approve it as the demo mode in place of a demo account.
-1. Open the app. On the first screen tap "Use without an account". (Or make an account with Google, Sign in with Apple or email.)
-2. On "Link your NOCTIS" tap "Look around with sample data". The app opens on invented people and plans (Sam, Maya, Dad). A banner at the top says "Preview, sample data". Nothing is sent or saved. Tap Leave on the banner, or Profile > Leave preview, to go back.
+1. Open the app. On the first screen tap "Explore without a device". No account is needed.
+2. The app opens on invented people and plans (Sam, Maya, Dad). A banner at the top says "Preview, sample data". Nothing is sent or saved. Tap Leave on the banner, or Settings > Account & Privacy > Leave preview, to go back.
 3. The three tabs are Tonight, Sleep and NOCTIS. Settings, in the NOCTIS tab, has Account & Privacy with Sharing with NOCTIS, the privacy notice, licences, and Delete account and data.
 
-Linking a real clock uses a six-digit code the clock reads out. The first time, the app asks the user to agree to sharing (guideline 5.1.2(i)). To see that sheet in the preview: Profile > Privacy > Turn off sharing, then on the NOCTIS tab type any six digits.
+Linking a real clock uses a six-digit code the clock reads out. The first time, the app asks the user to agree to sharing (guideline 5.1.2(i)). To see that sheet in the preview: Settings > Account & Privacy > Turn off sharing, then on the NOCTIS tab type any six digits.
 
 Sign-in is optional: Google, Sign in with Apple, or email and password. Account deletion: Settings > Account & Privacy > Delete account and data. It deletes the account, what the app keeps, and what NOCTIS's own service holds for the user.
 
 Google Calendar and Gmail are connected through NOCTIS's own service, which holds the connection for the user (the app itself keeps no Google token). The user can disconnect in the app and at Google. While Google's review of that connection is pending, Google may show "Google hasn't verified this app"; the app explains how to continue.
 
 Sleep tracking runs on the clock. It never records audio: every 30 seconds it keeps a room sound level and a count of short sounds, and sends those numbers, sealed, through NOCTIS's own service to the owner's phone. The phone's microphone is never used. Sleep figures are labelled as estimates and NOCTIS is not a medical device. Apple Health is optional and read-only (sleep analysis only); the app never writes to Health and never uploads Health records.
+
+Widgets: Home Screen and Lock Screen widgets show the next alarm, last night's sleep estimate and the weather. They read only what the app saved on the phone.
+
+Notifications: one optional bedtime reminder, asked for only when the user taps "Remind me" on the Sleep tab.
+
+Test builds only: where the App Store receipt is a sandbox one (TestFlight, and so possibly your review device), tapping the first screen's headline seven times opens the same sample-data preview, and a tap pattern on Tonight opens our testing panel. Customers' builds have neither.
 
 Encryption: only Apple's TLS and CryptoKit.
 

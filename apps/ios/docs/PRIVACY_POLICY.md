@@ -6,7 +6,7 @@
 > adviser), how long xiaozhi.me keeps conversations (whoever runs NOCTIS's cloud), and the Firebase data region.
 > This is written for people, not as legal advice: have a parent, teacher or adviser read it.
 
-**Last updated:** 14 December 2026
+**Last updated:** 22 December 2026
 
 ## Who is responsible
 
@@ -16,10 +16,10 @@ Write to us at **hello@offhours.tech**.
 ## The short version
 
 - Your phone never uses its microphone. On the device, there is **no wake word** — NOCTIS is never listening until you touch it (hold or double-tap its face). During a tracked night it records numeric room sound levels, never audio.
-- It never uses your camera, location, contacts or notifications. It reads your calendars only if you connect Apple Calendar.
+- It never uses your camera, location or contacts. It sends one kind of notification, a bedtime reminder, and only if you turn it on. It reads your calendars only if you connect Apple Calendar.
 - It has no analytics, no ads and no tracking.
 - It sends what you set up to NOCTIS's online services only after you agree, and you can take that back any time in
-  **Profile > Privacy > Turn off sharing**.
+  **Settings > Account & Privacy > Turn off sharing**.
 - You can delete your account and what the app holds from inside the app: **Settings > Account & Privacy > Delete account and data**.
 
 ## What the app keeps on your phone
@@ -40,7 +40,7 @@ There is **no wake word**: NOCTIS never listens for voice until you hold or doub
 
 The device stops after 16 hours or when it receives the end request. It keeps the latest readings in volatile memory until another night starts or it restarts. When you end a night, NOCTIS's online service opens the numbers and seals them again for the owner's phone; it does not store them. The relay holds sealed messages for up to 12 hours. The service keeps one-way hashes of request IDs so a request can't be replayed.
 
-The app estimates sleep and sleep stages on the phone from room sound levels (an estimate, not a medical measurement), keeps up to 90 nights on the phone (excluded from backups), and never counts missing readings as quiet time. Optionally, if you connect Apple Health on the Sleep tab, NOCTIS reads `HKCategoryType(.sleepAnalysis)` read-only on this phone to display external sleep records separately; it never writes to Health or uploads Health records. Delete individual nights in Sleep or all nights under **Profile > Erase sleep history**.
+The app estimates sleep and sleep stages on the phone from room sound levels (an estimate, not a medical measurement), keeps up to 90 nights on the phone (excluded from backups), and never counts missing readings as quiet time. Optionally, if you connect Apple Health on the Sleep tab, NOCTIS reads `HKCategoryType(.sleepAnalysis)` read-only on this phone to display external sleep records separately; it never writes to Health or uploads Health records. Delete individual nights in Sleep or all nights under **Settings > Account & Privacy > Erase sleep history**.
 
 ## Your account (optional)
 
@@ -117,7 +117,7 @@ in your Google account under Security > Third-party access.
 
 ## Your choices and rights
 
-- **Take back your agreement:** Profile > Privacy > Turn off sharing. NOCTIS's service deletes what you told it and your Google
+- **Take back your agreement:** Settings > Account & Privacy > Turn off sharing. NOCTIS's service deletes what you told it and your Google
   connection, and the phone is unlinked.
 - **Disconnect Google:** Connections > Disconnect.
 - **Delete everything:** Settings > Account & Privacy > Delete account and data.

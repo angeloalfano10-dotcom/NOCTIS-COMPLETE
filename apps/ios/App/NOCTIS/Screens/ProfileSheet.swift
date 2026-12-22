@@ -140,7 +140,7 @@ struct ProfileSheet: View {
                         tapRow(.trash, "Delete account and data", detail: "Removes your account and everything here, and asks NOCTIS to forget you.",
                                tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }
                     } else {
-                        tapRow(.person, "Sign in", detail: "With Google or email. Optional.") { signIn = true }
+                        tapRow(.person, "Sign in", detail: "With Apple, Google or email. Optional.") { signIn = true }
                         divider
                         tapRow(.trash, "Clear data on this phone", detail: "Removes everything here, and asks NOCTIS to forget you.",
                                tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }

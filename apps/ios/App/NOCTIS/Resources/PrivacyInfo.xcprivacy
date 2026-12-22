@@ -102,6 +102,8 @@
             <key>NSPrivacyAccessedAPITypeReasons</key>
             <array>
                 <string>CA92.1</string>
+                <!-- The settings the widgets read, shared inside our own App Group. -->
+                <string>1C8F.1</string>
             </array>
         </dict>
     </array>
