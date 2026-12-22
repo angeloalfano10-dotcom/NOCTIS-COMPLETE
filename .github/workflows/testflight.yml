@@ -24,8 +24,13 @@ on:
 jobs:
   upload:
     name: Build and send to TestFlight
-    # arm64: on 23 Dec 2026 the Intel Macs took 40 minutes and more. If no arm64 Mac is free, macos-26-intel has the same image.
-    runs-on: macos-26
+    # Both kinds of Mac at once: on 23 Dec 2026 an Intel one died half way and no arm64 one was free. Whichever finishes uploads;
+    # if both do, TestFlight simply has two copies.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     permissions:
       contents: write
