@@ -16,7 +16,7 @@ while IFS='|' read -r kind name wait args; do
     xcrun simctl launch "$U" $ID $args -AppleLanguages "(en)" -AppleLocale en_US >/dev/null
     sleep "$wait"
     xcrun simctl io "$U" screenshot "$OUT/$name.png" >/dev/null 2>&1
-    sips -Z 1400 "$OUT/$name.png" >/dev/null 2>&1
+    sips -Z 1400 -s format jpeg -s formatOptions 88 "$OUT/$name.png" --out "$OUT/$name.jpg" >/dev/null 2>&1 && rm -f "$OUT/$name.png"
   fi
   xcrun simctl spawn "$U" launchctl list 2>/dev/null | grep -q "$ID" || echo "$name: the app was not running at the end" >> "$OUT/crashes.txt"
 done < "$HERE/shots.txt"

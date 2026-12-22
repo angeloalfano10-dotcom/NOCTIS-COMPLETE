@@ -42,7 +42,7 @@ jobs:
         with:
           path: apps/ios/SourcePackages
           key: spm-arm-${{ hashFiles('apps/ios/project.yml') }}
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         with:
           path: build/DerivedData
           key: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
@@ -71,6 +71,13 @@ jobs:
             -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=YES -quiet > "$OUT/build.log" 2>&1 \
             && echo ok > "$OUT/build.status" || { echo failed > "$OUT/build.status"; grep -E "error:" "$OUT/build.log" | sort -u | head -80; exit 1; }
 
+      # Kept as soon as it is built, so a later step that fails never costs the next build its head start.
+      - uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: build/DerivedData
+          key: derived-arm-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
+
       - name: Unit tests
         if: "!contains(github.event.head_commit.message, '[quick]')"
         continue-on-error: true
@@ -90,9 +97,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd "$OUT"
-          echo "${{ github.sha }}" > sha.txt
-          git init -q && git checkout -q -b ci-ios-pictures && git add -A
-          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "From run ${{ github.run_id }} on ${{ github.sha }}"
-          git remote add origin "https://github.com/${{ github.repository }}.git"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f origin ci-ios-pictures
+          films="$RUNNER_TEMP/films"; mkdir -p "$films"
+          for f in *.mp4; do
+            [ -f "$f" ] || continue
+            avconvert --preset Preset960x540 --source "$f" --output "$films/$f" --replace >/dev/null 2>&1 || cp "$f" "$films/$f"
+            rm -f "$f"
+          done
+          send() { # folder, branch: one fresh commit, tried three times
+            cd "$1"; echo "${{ github.sha }}" > sha.txt; du -sh .
+            git init -q && git checkout -q -b "$2" && git add -A
+            git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "From run ${{ github.run_id }} on ${{ github.sha }}"
+            for i in 1 2 3; do
+              git -c http.postBuffer=524288000 -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" \
+                push -f "https://github.com/${{ github.repository }}.git" "$2" && return 0
+              sleep 5
+            done
+            return 1
+          }
+          ok=0
+          (send "$OUT" ci-ios-pictures) || ok=1
+          (send "$films" ci-ios-films) || ok=1
+          exit $ok

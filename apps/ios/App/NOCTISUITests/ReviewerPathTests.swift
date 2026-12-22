@@ -15,6 +15,17 @@ final class ReviewerPathTests: XCTestCase {
         add(attachment)
     }
 
+    /// Settings > Account & Privacy, from any main page.
+    private func openAccount(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20) && settings.isHittable, "The way to the settings is covered", file: file, line: line)
+        settings.tap()
+        let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Account & Privacy")).firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Settings has no way to the account", file: file, line: line)
+        for _ in 0..<6 where !account.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        account.tap()
+    }
+
     func testSoftwarePreviewQueuesAndCancelsFromTheDeviceTab() {
         let app = XCUIApplication()
         app.launchArguments = ["-NOCTIS_DEMO", "device", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -22,6 +33,10 @@ final class ReviewerPathTests: XCTestCase {
         let install = app.buttons["installSoftwareUpdate"]
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(scroll.waitForExistence(timeout: 15))
+        let software = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Software")).firstMatch
+        for _ in 0..<8 where !software.isHittable { scroll.swipeUp() }
+        software.tap()
+        XCTAssertTrue(install.waitForExistence(timeout: 10))
         for _ in 0..<12 where !install.isHittable { scroll.swipeUp() }
         XCTAssertTrue(install.isHittable)
         install.tap()
@@ -39,8 +54,8 @@ final class ReviewerPathTests: XCTestCase {
         app.launchArguments = ["-NOCTIS_DEMO", "welcome", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let guest = app.buttons["Use without an account"]
-        XCTAssertTrue(guest.waitForExistence(timeout: 15), "The first screen has no way in without an account")
+        let guest = app.buttons["Link my NOCTIS"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 15), "The first screen has no way in")
         guest.tap()
 
         let lookAround = app.buttons["Look around with sample data"]
@@ -61,19 +76,15 @@ final class ReviewerPathTests: XCTestCase {
 
         // The sample-data strip must not sit on top of the way to the profile: that is where the privacy notice, the
         // sharing switch and account deletion are.
-        let profile = app.buttons["Profile"]
-        XCTAssertTrue(profile.waitForExistence(timeout: 5) && profile.isHittable, "The avatar, the way to the profile, is covered")
-        profile.tap()
+        openAccount(app)
         XCTAssertTrue(app.descendants(matching: .any)["Sample data. Nothing here is sent or saved."].waitForExistence(timeout: 10),
                       "The profile doesn't say it belongs to the preview")
         keep("reviewer-3-profile")
-        app.buttons["Close"].tap()
-        XCTAssertTrue(profile.waitForExistence(timeout: 10) && profile.isHittable, "Closing the profile should land back on the tabs")
-
-        let leave = app.buttons["Leave preview"]
-        XCTAssertTrue(leave.exists)
+        let leave = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Leave preview")).firstMatch
+        XCTAssertTrue(leave.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !leave.isHittable { app.scrollViews.firstMatch.swipeUp() }
         leave.tap()
-        XCTAssertTrue(app.buttons["Use without an account"].waitForExistence(timeout: 10) || app.buttons["Link"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 10) || app.buttons["Link my NOCTIS"].waitForExistence(timeout: 10),
                       "Leaving the preview should land back where it started")
         XCTAssertFalse(app.descendants(matching: .any)["Preview, sample data"].exists)
     }
@@ -84,11 +95,11 @@ final class ReviewerPathTests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["-NOCTIS_DEMO", "device", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             app.launch()
-            let status = app.staticTexts["Now"].firstMatch
+            let status = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Voice and personality")).firstMatch
             XCTAssertTrue(status.waitForExistence(timeout: 15), "The NOCTIS tab didn't open")
             Thread.sleep(forTimeInterval: 2.0)
             let before = status.frame.minY
-            let device = app.scrollViews.firstMatch.buttons["NOCTIS"].firstMatch
+            let device = app.descendants(matching: .any)["NOCTIS bedside clock"].firstMatch
             XCTAssertTrue(device.exists, "The device isn't there to touch")
             if slow { device.swipeUp(velocity: .slow) } else { device.swipeUp() }
             Thread.sleep(forTimeInterval: 1.0)
@@ -104,17 +115,16 @@ final class ReviewerPathTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let guest = app.buttons["Use without an account"]
+        let guest = app.buttons["Link my NOCTIS"]
         XCTAssertTrue(guest.waitForExistence(timeout: 30), "The app doesn't open on its first screen")
-        XCTAssertTrue(app.buttons["Continue with email"].exists)
         keep("real-1-welcome")
         guest.tap()
         let lookAround = app.buttons["Look around with sample data"]
         XCTAssertTrue(lookAround.waitForExistence(timeout: 15), "Linking has no way to look around without a NOCTIS")
         lookAround.tap()
         XCTAssertTrue(app.descendants(matching: .any)["Preview, sample data"].waitForExistence(timeout: 15))
-        let profile = app.buttons["Profile"]
-        XCTAssertTrue(profile.waitForExistence(timeout: 5) && profile.isHittable, "The way to the profile is covered")
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5) && settings.isHittable, "The way to the settings is covered")
         keep("real-2-preview")
         app.buttons["Leave preview"].tap()
         XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 15),
@@ -127,9 +137,7 @@ final class ReviewerPathTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-NOCTIS_DEMO", "preview", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let profile = app.buttons["Profile"]
-        XCTAssertTrue(profile.waitForExistence(timeout: 20) && profile.isHittable, "The way to the profile is covered")
-        profile.tap()
+        openAccount(app)
 
         let sharing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sharing with NOCTIS")).firstMatch
         XCTAssertTrue(sharing.waitForExistence(timeout: 10), "The profile has no way to see or take back the sharing")
@@ -144,9 +152,11 @@ final class ReviewerPathTests: XCTestCase {
         let gone = NSPredicate(format: "exists == false")
         wait(for: [XCTNSPredicateExpectation(predicate: gone, object: turnOff)], timeout: 30)
 
-        let close = app.buttons["Close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
-        close.tap()
+        // Back to Settings, then out of it.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
         app.buttons["tab.device"].tap()
 
         let code = app.textFields["Code from NOCTIS"]
