@@ -6,7 +6,13 @@ name: TestFlight
 # FIRST RUN 2026-12-16 (see the run log). It follows Apple's documented route (an App Store Connect API key,
 # automatic signing, xcodebuild archive, then export with destination "upload"), but the first real run may need a small fix.
 # It runs the store check first and stops there if the App Store would turn the app away.
+#
+# On the branch ios-award-redesign it also runs when .github/testflight-request changes: "practice" in that file stops before the
+# upload, "upload" sends the build to Apple.
 on:
+  push:
+    branches: [ios-award-redesign]
+    paths: [".github/testflight-request"]
   workflow_dispatch:
     inputs:
       upload:
@@ -25,6 +31,11 @@ jobs:
         working-directory: apps/ios
     steps:
       - uses: actions/checkout@v4
+
+      - name: Practice or upload?
+        id: ask
+        working-directory: .
+        run: echo "what=$(head -1 .github/testflight-request 2>/dev/null | tr -cd 'a-z')" >> "$GITHUB_OUTPUT"
 
       - name: Check the secrets are there (says which one is missing, in plain words)
         env:
@@ -100,7 +111,7 @@ jobs:
             -quiet
 
       - name: Send it to TestFlight
-        if: inputs.upload
+        if: inputs.upload || (github.event_name == 'push' && steps.ask.outputs.what == 'upload')
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
