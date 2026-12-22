@@ -134,20 +134,12 @@ targets:
     sources:
       - path: App/Widgets
       - path: App/Shared
-      # The big numbers are Sora, as in the app.
-      - path: App/NOCTIS/Resources/Fonts/Sora-Thin.ttf
-        buildPhase: resources
-      - path: App/NOCTIS/Resources/Fonts/Sora-Light.ttf
-        buildPhase: resources
     dependencies:
       - package: NoctisCore
     info:
       path: Config/Generated/NOCTIS-Widgets-Info.plist
       properties:
         CFBundleDisplayName: NOCTIS
-        UIAppFonts:
-          - Sora-Thin.ttf
-          - Sora-Light.ttf
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

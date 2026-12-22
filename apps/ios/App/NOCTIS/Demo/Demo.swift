@@ -52,13 +52,6 @@ enum Demo {
         return SkyCondition(rawValue: args[i + 1])
     }()
 
-    /// `-NOCTIS_SEASON halloween` (or christmas, newYear, valentine, easter, summer, none): what NOCTIS wears in the pictures.
-    static let season: NoctisSeason? = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-NOCTIS_SEASON"), i + 1 < args.count else { return nil }
-        return NoctisSeason(rawValue: args[i + 1])
-    }()
-
     /// `-NOCTIS_ANGER 1`: NOCTIS as cross as the number says (0 to 4: giggle, hey, annoyed, angry, furious), for pictures.
     static let anger: Int? = {
         let args = ProcessInfo.processInfo.arguments

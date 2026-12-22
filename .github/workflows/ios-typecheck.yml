@@ -40,7 +40,13 @@ jobs:
               -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES > "$OUT/$1.txt" 2>&1
             echo "== $1 exit $?" >> "$OUT/log.txt"
           }
-          check debug "-D DEBUG" & check release "" & wait
+          widgets() {
+            swiftc -typecheck -parse-as-library -application-extension -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 \
+              -module-name NoctisWidgets -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" \
+              $(find App/Widgets App/Shared -name '*.swift') > "$OUT/widgets.txt" 2>&1
+            echo "== widgets exit $?" >> "$OUT/log.txt"
+          }
+          check debug "-D DEBUG" & check release "" & widgets & wait
           python3 Tools/lint/copy_lint.py >> "$OUT/log.txt" 2>&1
           true
       - name: Shaders

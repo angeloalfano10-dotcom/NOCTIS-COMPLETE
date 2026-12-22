@@ -92,12 +92,22 @@ final class WorldRenderer {
             room.signal()
             return
         }
-        prepare(front.texture.width, front.texture.height)
-        guard let color = targets.color, let depth = targets.depth, let mirror = targets.mirror,
-              let mirrorColor = targets.mirrorColor, let mirrorDepth = targets.mirrorDepth else {
+        guard encode(frame, sky: back.texture, stage: front.texture, on: buffer) else {
             room.signal()
             return
         }
+        let room = self.room
+        buffer.addCompletedHandler { _ in room.signal() }
+        buffer.present(back)
+        buffer.present(front)
+        buffer.commit()
+    }
+
+    /// Everything one frame draws, into these two pictures.
+    private func encode(_ frame: WorldFrame, sky back: MTLTexture, stage front: MTLTexture, on buffer: MTLCommandBuffer) -> Bool {
+        prepare(front.width, front.height)
+        guard let color = targets.color, let depth = targets.depth, let mirror = targets.mirror,
+              let mirrorColor = targets.mirrorColor, let mirrorDepth = targets.mirrorDepth else { return false }
         let page = Double(frame.numbers[12].z)
         func numbers(_ width: Int) -> [SIMD4<Float>] {
             var n = frame.numbers
@@ -137,8 +147,8 @@ final class WorldRenderer {
         }
 
         // The lake, and everything on it.
-        if let e = buffer.makeRenderCommandEncoder(descriptor: pass(color, depth, into: front.texture)) {
-            set(numbers(front.texture.width), at: 0, on: e)
+        if let e = buffer.makeRenderCommandEncoder(descriptor: pass(color, depth, into: front)) {
+            set(numbers(front.width), at: 0, on: e)
             e.setDepthStencilState(reads)
             e.setRenderPipelineState(lakeOver)
             e.setFragmentTexture(mirror, index: 0)
@@ -149,21 +159,61 @@ final class WorldRenderer {
 
         // The sky.
         let skyPass = MTLRenderPassDescriptor()
-        skyPass.colorAttachments[0].texture = back.texture
+        skyPass.colorAttachments[0].texture = back
         skyPass.colorAttachments[0].loadAction = .dontCare
         skyPass.colorAttachments[0].storeAction = .store
         if let e = buffer.makeRenderCommandEncoder(descriptor: skyPass) {
-            set(numbers(back.texture.width), at: 0, on: e)
+            set(numbers(back.width), at: 0, on: e)
             e.setRenderPipelineState(sky)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()
         }
+        return true
+    }
 
-        let room = self.room
-        buffer.addCompletedHandler { _ in room.signal() }
-        buffer.present(back)
-        buffer.present(front)
-        buffer.commit()
+    // MARK: - A picture, for the widgets
+
+    private var pictureTargets = Targets()
+
+    /// Draws a frame away from the screen. The app has to be in front: iOS lets nobody draw from the background.
+    func picture(_ frame: WorldFrame, width: Int, height: Int) async -> CGImage? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .shared
+        guard let back = device.makeTexture(descriptor: d), let front = device.makeTexture(descriptor: d),
+              let buffer = queue.makeCommandBuffer() else { return nil }
+        // The screen keeps what it draws into; pictures have their own.
+        let live = targets
+        targets = pictureTargets
+        let drawn = encode(frame, sky: back, stage: front, on: buffer)
+        pictureTargets = targets
+        targets = live
+        guard drawn else { return nil }
+        let done = await withCheckedContinuation { (after: CheckedContinuation<Bool, Never>) in
+            buffer.addCompletedHandler { after.resume(returning: $0.status == .completed) }
+            buffer.commit()
+        }
+        guard done, let under = Self.image(back, opaque: true), let over = Self.image(front, opaque: false),
+              let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let all = CGRect(x: 0, y: 0, width: width, height: height)
+        c.draw(under, in: all)
+        c.draw(over, in: all)
+        return c.makeImage()
+    }
+
+    /// Lets go of what pictures are drawn into.
+    func picturesDone() { pictureTargets = Targets() }
+
+    private static func image(_ texture: MTLTexture, opaque: Bool) -> CGImage? {
+        let w = texture.width, h = texture.height
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        texture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        guard let data = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        let alpha = opaque ? CGImageAlphaInfo.noneSkipFirst : .premultipliedFirst
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: data,
+                       decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
     private func world(_ frame: WorldFrame, on e: MTLRenderCommandEncoder, mirrored: Bool) {

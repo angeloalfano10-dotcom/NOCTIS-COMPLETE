@@ -87,7 +87,20 @@ final class Ranges {
 
     private func seed(_ night: ReadNight) -> Int { Int(night.night.start.timeIntervalSince1970 / 86400) % 97 + 1 }
 
-    private func mesh(_ night: ReadNight) async -> RangeMesh? {
+    /// For pictures: the same Alps as `other`, with nothing made twice.
+    init(like other: Ranges) {
+        alps = other.alps
+        alpsUp = 1
+    }
+
+    /// For pictures: this night, all the way up.
+    func stand(_ mesh: RangeMesh?) {
+        one = mesh
+        rise.jump(1)
+        hot.jump(0)
+    }
+
+    func mesh(_ night: ReadNight) async -> RangeMesh? {
         if let known = full[night.id] { return known }
         guard let device, let made = await Self.make(night, seed: seed(night), cols: 400, rows: 220, device: device) else { return nil }
         full[night.id] = made

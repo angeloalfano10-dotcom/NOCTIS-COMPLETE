@@ -1,6 +1,4 @@
 import Foundation
-import Metal
-import SceneKit
 import SwiftUI
 import UIKit
 import NoctisCore
@@ -9,13 +7,9 @@ import WidgetKit
 #endif
 
 /// Keeps the widgets in step with the app: writes what they show for the next day into the shared App Group, draws the
-/// pictures of NOCTIS they stand on, and asks the system to redraw them.
+/// pictures of the lake and of last night they stand on, and asks the system to redraw them.
 @MainActor
 enum WidgetPublisher {
-    /// What the last pictures were drawn for, so they are only drawn again when the light or the faces change.
-    private static var drawnFor: String?
-    private static var drawnAt: Date?
-
     static func publish(model: AppModel, sleep: SleepSession, now: Date = Date(), pictures: Bool) async {
         let events = model.events
         let inputs = WidgetPlanner.Inputs(
@@ -38,12 +32,16 @@ enum WidgetPublisher {
         let alarmAt = model.displayedAlarms.flatMap { DeviceAlarm.nextRing($0, after: now)?.at }
         let place = model.local.place
 
-        var night: WidgetNight?
+        var night: WidgetNight?, shown: ReadNight?
         if let last = sleep.book.latest, last.hasObservedData {
-            let review = WeeklySleepReview.build(from: sleep.book.nights, endingOn: now)
-            night = WidgetNight(start: last.start, end: last.end, rest: last.observedQuietTime,
-                                weekAverage: review.averageEstimatedDuration,
-                                levels: [])
+            let desk = SleepDesk.shared, read = await desk.read(last), known = read.estimate.isReadable
+            let others = desk.insights.nights.suffix(8).filter { $0.id != last.id && $0.estimate.isReadable }.map { $0.estimate.asleep * 60 }
+            night = WidgetNight(start: last.start, end: last.end, rest: known ? read.estimate.asleep * 60 : last.inBed,
+                                weekAverage: known && others.count >= 3 ? others.reduce(0, +) / Double(others.count) : nil,
+                                levels: known ? WidgetNight.ridge(read.estimate.stages) : [],
+                                headline: known ? desk.insights.reading(of: read).headline : nil,
+                                deep: known ? read.estimate.minutes(.deep) * 60 : nil)
+            shown = read
         }
 
         let board = WidgetBoard(
@@ -55,41 +53,24 @@ enum WidgetPublisher {
             UserDefaults(suiteName: NextAlarmSnapshot.appGroup)?.set(data, forKey: WidgetBoard.storageKey)
         }
 
-        if pictures { await drawPictures(board: board, now: now) }
+        reload()
+        if pictures, await WidgetPictures.shared.draw(night: shown, latitude: place?.lat, longitude: place?.lon, now: now) { reload() }
+    }
+
+    private static func reload() {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
     }
 
-    /// Writes the widgets once more as the app goes to the background, asking for the few seconds that takes.
+    /// Writes the widgets once more as the app goes to the background, asking for the few seconds that takes. Pictures are drawn
+    /// while the app is in front: iOS doesn't let an app draw from the background.
     static func publishBeforeSuspending(model: AppModel, sleep: SleepSession) {
         let ask = BackgroundAsk()
         ask.id = UIApplication.shared.beginBackgroundTask(withName: "Widgets") { ask.end() }
         Task { @MainActor in
-            await publish(model: model, sleep: sleep, pictures: true)
+            await publish(model: model, sleep: sleep, pictures: false)
             ask.end()
-        }
-    }
-
-    /// Each face is lit by the sky at the time a widget will first show it: the sleepy face at bedtime, the closed eyes in
-    /// the night, the happy face in the morning.
-    private static func drawPictures(board: WidgetBoard, now: Date) async {
-        let weather = board.weather?.current
-        var looks: [WidgetMood: SkyLook] = [:]
-        var key = ""
-        for mood in WidgetMood.allCases {
-            var at = board.moments.first(where: { $0.mood == mood })?.at ?? now
-            if mood == .happy || mood == .sad, !board.moments.contains(where: { $0.mood == mood }), let alarm = board.alarmAt {
-                at = alarm.addingTimeInterval(30 * 60)   // last night's face is seen in the morning
-            }
-            let look = Sky.look(at: at, weather: weather, lat: board.latitude, lon: board.longitude)
-            looks[mood] = look
-            key += "\(mood.rawValue):\(look.phase.rawValue):\(look.condition.rawValue):\(Int(look.sunElevation / 4));"
-        }
-        if key == drawnFor, let drawnAt, now.timeIntervalSince(drawnAt) < 3 * 3600 { return }
-        if await NoctisPictures.draw(looks: looks) {
-            drawnFor = key
-            drawnAt = now
         }
     }
 
@@ -113,59 +94,138 @@ private final class BackgroundAsk {
     }
 }
 
-/// Draws NOCTIS on its sill, in 3D, into the small pictures the widgets stand on: one for each widget size and face.
+/// Draws the pictures the widgets stand on, in the app's own world: the Alps, the lake and NOCTIS in the light of every hour of
+/// today, and last night's mountains. Nothing on the screen moves for it.
 @MainActor
-enum NoctisPictures {
+final class WidgetPictures {
+    static let shared = WidgetPictures()
+    private static let hoursKey = "noctis.widgets.hours", nightKey = "noctis.widgets.night", version = 1
+    private var busy = false
+
+    private struct Shot {
+        /// The page in half points. The subject stands in its middle, and the widget shows its left or its right part.
+        var page: Double, k: Double, horizon: Double, y: Double
+        var fromRight = false
+    }
+
+    private static func lake(_ size: WidgetScene.Size) -> Shot {
+        switch size {
+        case .small: return Shot(page: 460, k: 13, horizon: 226, y: 234)
+        case .medium: return Shot(page: 1060, k: 19, horizon: 196, y: 204, fromRight: true)
+        case .large: return Shot(page: 728, k: 27, horizon: 452, y: 474)
+        }
+    }
+
+    private static func night(_ size: WidgetScene.Size) -> Shot {
+        switch size {
+        case .small: return shot(page: 340, k: 18, horizon: 300, height: 340)
+        case .medium: return shot(page: 1040, k: 22, horizon: 286, height: 340)
+        case .large: return shot(page: 728, k: 40, horizon: 560, height: 764)
+        }
+    }
+
+    /// Close to the water, as the Sleep page has it: where NOCTIS would stand follows from how high the eye is.
+    private static func shot(page: Double, k: Double, horizon: Double, height: Double) -> Shot {
+        let pitch = atan((height / 2 - horizon) / (WorldFrame.distance * k)), eye = 0.8
+        return Shot(page: page, k: k, horizon: horizon, y: height / 2 - k * (4.6 + WorldFrame.distance * sin(pitch) - eye) / cos(pitch))
+    }
+
     static var folder: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: NextAlarmSnapshot.appGroup)?
-            .appendingPathComponent(WidgetArt.folder, isDirectory: true)
+            .appendingPathComponent(WidgetScene.folder, isDirectory: true)
     }
 
-    private static var stage: NoctisScene?
-
-    /// Returns false when nothing could be drawn (no shared folder, no graphics).
-    static func draw(looks: [WidgetMood: SkyLook]) async -> Bool {
-        guard let folder, let device = MTLCreateSystemDefaultDevice() else { return false }
+    /// Draws only what is out of date. True when something new was written.
+    func draw(night: ReadNight?, latitude: Double?, longitude: Double?, now: Date) async -> Bool {
+        guard !busy, let folder = Self.folder, let renderer = WorldRenderer.shared else { return false }
+        // The Alps are read from disk after launch; pictures wait for them.
+        var tries = 0
+        while World.shared.ranges.alps == nil, tries < 40 {
+            tries += 1
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        guard World.shared.ranges.alps != nil, !busy else { return false }
+        busy = true
+        defer {
+            busy = false
+            renderer.picturesDone()
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let stage = Self.stage ?? NoctisScene(still: true)
-        Self.stage = stage
-        stage.scene.background.contents = UIColor.clear
-        let renderer = SCNRenderer(device: device, options: nil)
-        renderer.scene = stage.scene
-        renderer.autoenablesDefaultLighting = false
-        let scale = min(UIScreen.main.scale, 3)
-        var wrote = 0
-        for mood in WidgetMood.allCases {
-            guard let look = looks[mood] else { continue }
-            stage.apply(look, duration: 0)
-            stage.setMood(mood.stageMood)
-            for layout in WidgetArt.Layout.allCases {
-                let size = layout.size
-                renderer.pointOfView = stage.pictureCamera(NoctisScene.widgetFraming(layout))
-                let image = renderer.snapshot(atTime: 0, with: CGSize(width: size.width * scale, height: size.height * scale),
-                                              antialiasingMode: .multisampling4X)
-                if let data = image.pngData() {
-                    do {
-                        try data.write(to: folder.appendingPathComponent(WidgetArt.fileName(layout, mood)), options: .atomic)
-                        wrote += 1
-                    } catch {}
-                }
-                await Task.yield()
-            }
-        }
-        return wrote > 0
-    }
-}
+        let defaults = UserDefaults.standard, calendar = Calendar.current
+        // The light of a day changes slowly: a week at the same place looks the same.
+        let week = (calendar.dateComponents([.day], from: Date(timeIntervalSince1970: 0), to: now).day ?? 0) / 7
+        let hoursFor = "\(Self.version) \(week) \(latitude.map { Int($0) } ?? 99) \(longitude.map { Int($0) } ?? 999) \(TimeZone.current.secondsFromGMT(for: now))"
+        let nightFor = night.map { "\(Self.version) \($0.id) \(Int($0.estimate.asleep))" } ?? ""
+        let midnight = calendar.startOfDay(for: now)
+        var wrote = false
 
-extension WidgetMood {
-    var stageMood: StageMood {
-        switch self {
-        case .open: return .open
-        case .sleepy: return .sleepy
-        case .closed: return .closed
-        case .happy: return .happy
-        case .sad: return .sad
+        if let night, defaults.string(forKey: Self.nightKey) != nightFor {
+            let world = Self.world(.sleep, latitude, longitude, midnight)
+            world.ranges.stand(await World.shared.ranges.mesh(night))
+            world.day.jump(world.dawnNow)
+            world.tail.jump(world.dawnNow)
+            var all = true
+            for size in WidgetScene.Size.allCases {
+                all = await take(world, Self.night(size), size, to: folder.appendingPathComponent(WidgetScene.night(size)), renderer) && all
+            }
+            if all { defaults.set(nightFor, forKey: Self.nightKey); wrote = true }
         }
+
+        if defaults.string(forKey: Self.hoursKey) != hoursFor {
+            let world = Self.world(.tonight, latitude, longitude, midnight)
+            let first = calendar.component(.hour, from: now)
+            var all = true
+            // This hour first, so what is on the Home Screen now is right soonest.
+            for step in 0..<24 {
+                let hour = (first + step) % 24, minute = Double(hour * 60 + 30)
+                world.day.jump(minute)
+                world.tail.jump(minute)
+                world.star.jump(hour >= 21 || hour < 5 ? 0.7 : 0)
+                world.face.feeling = hour < 6 ? .asleep : hour >= 22 ? .sleepy : hour < 10 ? .happy : .open
+                world.house.jump(hour < 6 ? 0.25 : 1)
+                world.face.step(1 / 60, still: true)
+                for size in WidgetScene.Size.allCases {
+                    all = await take(world, Self.lake(size), size, to: folder.appendingPathComponent(WidgetScene.hour(size, hour)), renderer) && all
+                }
+                guard all else { break }
+            }
+            if all { defaults.set(hoursFor, forKey: Self.hoursKey); wrote = true }
+        }
+        return wrote
+    }
+
+    private static func world(_ place: World.Place, _ latitude: Double?, _ longitude: Double?, _ midnight: Date) -> World {
+        let world = World(ranges: Ranges(like: World.shared.ranges))
+        world.still = true
+        world.whole = true
+        world.follow(latitude: latitude, longitude: longitude, midnight: midnight)
+        world.set(now: 1274)
+        world.arrive(place)
+        world.clockSeen.jump(0)
+        return world
+    }
+
+    private func take(_ world: World, _ shot: Shot, _ size: WidgetScene.Size, to url: URL, _ renderer: WorldRenderer) async -> Bool {
+        guard UIApplication.shared.applicationState == .active else { return false }
+        let points = size.points, height = points.height * 2
+        world.pageHeight = height
+        world.k.jump(shot.k)
+        world.hor.jump(shot.horizon)
+        world.y.jump(shot.y)
+        world.pole.jump(size == .large ? 150 : 60)
+        world.dusk.jump(height + 60)
+        let pixels = 1.25, wide = Int((points.width * 2 * pixels).rounded()), high = Int((height * pixels).rounded())
+        guard let full = await renderer.picture(world.frame(pageWidth: shot.page), width: Int((shot.page * pixels).rounded()), height: high) else { return false }
+        let saved = await Task.detached(priority: .utility) {
+            // The subject stands in the middle of a wider page: cut so it stands where the widget wants it.
+            let from = shot.fromRight ? max(0, full.width - wide) : 0
+            guard let cut = full.cropping(to: CGRect(x: from, y: 0, width: min(wide, full.width), height: high)),
+                  let data = UIImage(cgImage: cut).jpegData(compressionQuality: 0.88) else { return false }
+            return (try? data.write(to: url, options: .atomic)) != nil
+        }.value
+        // Room for the screen between two pictures.
+        try? await Task.sleep(for: .milliseconds(50))
+        return saved
     }
 }
 

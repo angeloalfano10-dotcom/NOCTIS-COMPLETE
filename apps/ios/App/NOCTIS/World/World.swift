@@ -95,7 +95,9 @@ final class World {
     /// How tall the screen is when it is 402 points across. The design is drawn for 874; a shorter phone squeezes it.
     var pageHeight = 874.0
     var camera = WorldCamera()
-    var fit: Double { min(1, pageHeight / 874) }
+    /// A picture of any shape, composed for itself: nothing is squeezed to a phone's height.
+    var whole = false
+    var fit: Double { whole ? 1 : min(1, pageHeight / 874) }
 
     // MARK: Turning it
 
@@ -110,14 +112,15 @@ final class World {
 
     // MARK: The mountains
 
-    let ranges = Ranges()
+    let ranges: Ranges
     /// The moment under a finger along the night, 0 to 1, and how lit it is.
     var mark = Spring(0.5, 300, 32), touch = Spring(0, 160, 24)
 
     /// Set by the clock view: called after every step.
     var painters: [ObjectIdentifier: (Double) -> Void] = [:]
 
-    private init() {
+    init(ranges: Ranges = Ranges()) {
+        self.ranges = ranges
         face.feeling = .open
     }
 

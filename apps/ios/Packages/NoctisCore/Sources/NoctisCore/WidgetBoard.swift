@@ -133,8 +133,15 @@ public struct WidgetNight: Codable, Equatable, Sendable {
     public var weekAverage: TimeInterval?
     /// How deep the night was, start to end, from 0 (awake) to 1 (deep), estimated from room sound. Up to 48 values.
     public var levels: [Double]
+    /// How it went in a few words, as the Sleep page says it.
+    public var headline: String?
+    /// Estimated deep sleep.
+    public var deep: TimeInterval?
 
-    public init(start: Date, end: Date, rest: TimeInterval, weekAverage: TimeInterval? = nil, levels: [Double] = []) {
+    public init(start: Date, end: Date, rest: TimeInterval, weekAverage: TimeInterval? = nil, levels: [Double] = [],
+                headline: String? = nil, deep: TimeInterval? = nil) {
+        self.headline = headline
+        self.deep = deep
         self.start = start
         self.end = end
         self.rest = rest
@@ -156,6 +163,16 @@ public struct WidgetNight: Codable, Equatable, Sendable {
         if rest >= 7 * 3600 { return .happy }
         if rest < 6 * 3600 { return .sad }
         return .open
+    }
+
+    /// The kinds of sleep as heights, bed to morning: awake is the ground and deep sleep the peak. Smoothed a little, so a glance
+    /// reads it as one range of mountains.
+    public static func ridge(_ stages: [SleepStage?], count: Int = 48) -> [Double] {
+        let heights = bars(stages.map { Double($0?.depth ?? 0) / 3 }, count: count)
+        return heights.indices.map { i in
+            let a = heights[max(0, i - 1)], b = heights[i], c = heights[min(heights.count - 1, i + 1)]
+            return a * 0.25 + b * 0.5 + c * 0.25
+        }
     }
 
     /// Squeezes any number of readings into `count` bars, each the average of its share.
@@ -260,6 +277,27 @@ public extension WidgetMoment {
             }
         }
     }
+}
+
+/// The pictures of the world the app draws for the widgets: the lake with NOCTIS in it for every hour of the day, and last night's
+/// mountains. A page unit is half a point.
+public enum WidgetScene {
+    public enum Size: String, CaseIterable, Sendable {
+        case small, medium, large
+
+        /// In points, on the phones most people have. The system's own size is a little either side of it.
+        public var points: (width: Double, height: Double) {
+            switch self {
+            case .small: return (170, 170)
+            case .medium: return (364, 170)
+            case .large: return (364, 382)
+            }
+        }
+    }
+
+    public static let folder = "WidgetScenes"
+    public static func hour(_ size: Size, _ hour: Int) -> String { "lake-\(size.rawValue)-\(hour).jpg" }
+    public static func night(_ size: Size) -> String { "night-\(size.rawValue).jpg" }
 }
 
 /// The names of the pictures of NOCTIS the app draws for the widgets, one per size and face.

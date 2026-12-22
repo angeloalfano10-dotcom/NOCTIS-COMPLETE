@@ -15,7 +15,6 @@ struct NoctisApp: App {
 
     init() {
         // The sleep coach's sentences tell the time the way the phone does (12 or 24 hour).
-        SleepCoach.timeText = { $0.formatted(date: .omitted, time: .shortened) }
         #if DEBUG
         if let scenario = Demo.scenario {
             let demo = Demo.makeModel(scenario)
@@ -132,8 +131,7 @@ struct NoctisApp: App {
                     guard widgetsLive else { return }
                     try? await Task.sleep(for: .seconds(2))
                     guard !Task.isCancelled else { return }
-                    // Metal snapshots and PNG encoding run only during the background grace period.
-                    await WidgetPublisher.publish(model: model, sleep: sleep, pictures: false)
+                    await WidgetPublisher.publish(model: model, sleep: sleep, pictures: true)
                 }
                 .task {
                     connectivity.start { [model] online in model.connectionChanged(online: online) }

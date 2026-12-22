@@ -94,6 +94,16 @@ final class WidgetBoardTests: XCTestCase {
         XCTAssertEqual(WidgetNight.bars([], count: 5), [])
     }
 
+    func testTheNightBecomesARidge() {
+        let stages: [SleepStage?] = Array(repeating: .awake, count: 40) + Array(repeating: .deep, count: 40) + Array(repeating: nil, count: 16)
+        let ridge = WidgetNight.ridge(stages)
+        XCTAssertEqual(ridge.count, 48)
+        XCTAssertEqual(ridge[5], 0, accuracy: 1e-9)
+        XCTAssertEqual(ridge[30], 1, accuracy: 1e-9)
+        XCTAssertEqual(ridge[47], 0, accuracy: 1e-9)
+        XCTAssertTrue(WidgetNight.ridge([]).isEmpty)
+    }
+
     func testLinksRoundTrip() {
         for link in WidgetLink.allCases { XCTAssertEqual(WidgetLink(url: link.url), link) }
         XCTAssertNil(WidgetLink(url: URL(string: "https://offhours.tech/start-sleep")!))
