@@ -120,12 +120,18 @@ jobs:
       # App Group the widgets can't read anything the app writes; without the others Sign in with Apple and Health don't work.
       - name: Put the app's permissions into the archive
         run: |
-          set -euo pipefail
+          report="$RUNNER_TEMP/report"; mkdir -p "$report"
+          exec > >(tee "$report/rights.txt") 2>&1
+          set -eux
           app=build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app
-          rights=$(xcodebuild -project NOCTIS.xcodeproj -target NOCTIS -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/ CODE_SIGN_ENTITLEMENTS = /{print $2; exit}')
+          # Read to the end, into a file: closing the pipe early makes xcodebuild fail.
+          xcodebuild -project NOCTIS.xcodeproj -scheme NOCTIS -configuration Release -destination 'generic/platform=iOS' -showBuildSettings > "$RUNNER_TEMP/settings.txt" 2>/dev/null || true
+          rights=$(awk -F' = ' '/ CODE_SIGN_ENTITLEMENTS = /{if (!seen++) print $2}' "$RUNNER_TEMP/settings.txt")
+          [ -f "$rights" ] || rights=Config/NOCTIS-AppleSignIn.entitlements
           echo "The app's permissions: $rights"
           test -f "$rights"
-          find "$app/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 2>/dev/null | xargs -0 -I{} codesign -f -s - {}
+          ls "$app" "$app/PlugIns"
+          for f in "$app"/Frameworks/*; do if [ -e "$f" ]; then codesign -f -s - "$f"; fi; done
           codesign -f -s - --entitlements Config/NOCTIS-Widgets.entitlements --generate-entitlement-der "$app/PlugIns/NoctisWidgets.appex"
           codesign -f -s - --entitlements "$rights" --generate-entitlement-der "$app"
 
