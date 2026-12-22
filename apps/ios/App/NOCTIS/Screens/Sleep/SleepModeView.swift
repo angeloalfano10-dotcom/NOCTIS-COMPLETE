@@ -41,7 +41,7 @@ private struct NightView: View {
     /// Still pictures in the demo and with Reduce Motion: the screenshot tests wait for the app to settle.
     private var still: Bool {
         #if DEBUG
-        if Demo.scenario != nil { return true }
+        if Demo.scenario != nil && !Demo.live { return true }
         #endif
         return reduceMotion
     }

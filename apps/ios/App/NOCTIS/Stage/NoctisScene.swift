@@ -1367,7 +1367,7 @@ struct NoctisStageView: UIViewRepresentable {
     /// The demo draws NOCTIS without its idle animations, so the screenshot tests find the app idle.
     private static var still: Bool {
         #if DEBUG
-        return Demo.scenario != nil
+        return Demo.scenario != nil && !Demo.live
         #else
         return false
         #endif

@@ -116,7 +116,7 @@ final class EyesController {
     }
 }
 
-/// The app's four speeds. Every one-off animation uses one of them; only the loops that breathe (the eyes, a pulsing dot,
+/// The app's speeds. Every one-off animation uses one of them; only the loops that breathe (the eyes, a pulsing dot,
 /// the code box waiting) use `ambient`. Reduce Motion is checked where each is used.
 enum Pace {
     /// 120 ms: a press, a focus ring, a chevron.
@@ -125,6 +125,12 @@ enum Pace {
     static let state = Animation.snappy(duration: 0.2)
     /// 320 ms: a page, a step or a whole section arrives or leaves.
     static let page = Animation.smooth(duration: 0.32)
+    /// Something a finger let go of: it springs home with one small overshoot.
+    static let touch = Animation.spring(duration: 0.32, bounce: 0.38)
+    /// Something that has travelled comes to rest.
+    static let settle = Animation.spring(duration: 0.52, bounce: 0.24)
+    /// A part of a page arriving; each part starts a beat after the one before it.
+    static func arrive(_ index: Int) -> Animation { .spring(duration: 0.62, bounce: 0.18).delay(0.055 * Double(min(index, 9))) }
     /// The sunrise only: the slow light of a night ending.
     static let sunrise = Animation.easeOut(duration: 2.4)
     /// How long "Hold to end the night" must be held. A duration of the gesture, not an animation speed.

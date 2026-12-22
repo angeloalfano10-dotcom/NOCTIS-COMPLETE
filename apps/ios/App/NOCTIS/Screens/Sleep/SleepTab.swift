@@ -11,7 +11,7 @@ struct SleepTab: View {
     @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(AppModel.self) private var model
-    @State private var path: [UUID] = []
+    @Binding var path: [UUID]
 
     @State private var feelings = Feelings.shared
     @State private var goal = SleepGoal.shared

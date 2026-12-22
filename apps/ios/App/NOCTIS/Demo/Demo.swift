@@ -35,6 +35,16 @@ enum Demo {
         return args[i + 1]
     }()
 
+    /// `-NOCTIS_LIVE`: everything moves as it does on a phone, for filming. Without it the demo holds still for the pictures.
+    static let live = ProcessInfo.processInfo.arguments.contains("-NOCTIS_LIVE")
+
+    /// `-NOCTIS_PLAY dial` and the like: the screen plays its own gesture, for films of it.
+    static let play: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-NOCTIS_PLAY"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }()
+
     /// `-NOCTIS_SKY rain` (or clear, partlyCloudy, cloudy, fog, storm, snow): the weather the sample sky shows.
     static let sky: SkyCondition? = {
         let args = ProcessInfo.processInfo.arguments

@@ -198,38 +198,58 @@ struct PanelRow: View {
     }
 }
 
-/// The card's one button: 50 points tall, the full width of the card less 12 a side. Dark on white glass, pale on dark.
+/// The one big button of a page: a bar of lamplight. It glows a little on the night, sinks under the finger and springs back.
 struct StageButton: View {
-    @Environment(\.stageInk) private var ink
     let title: String
+    var icon: String?
     var busy = false
     let action: () -> Void
 
     var body: some View {
-        Button {
-            Haptics.tap()
-            action()
-        } label: {
+        Button(action: action) {
             ZStack {
-                Text(title)
-                    .font(.headline)
-                    .kerning(-0.34)
-                    .foregroundStyle(Brand.ink)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .opacity(busy ? 0 : 1)
-                if busy { EyesLoader(width: 46, color: Brand.ink) }
+                HStack(spacing: 8) {
+                    if let icon { Image(systemName: icon).font(.headline).accessibilityHidden(true) }
+                    Text(title)
+                        .font(.headline)
+                        .kerning(-0.34)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                }
+                .foregroundStyle(Brand.ink)
+                .opacity(busy ? 0 : 1)
+                if busy { EyesLoader(width: 46, color: Brand.ink).transition(.scale(scale: 0.6).combined(with: .opacity)) }
             }
             .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity, minHeight: 50)
-
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .contentShape(Capsule())
         }
-        .modifier(PrimaryGlass())
+        .buttonStyle(LampButtonStyle())
         .disabled(busy)
+        .animation(Pace.state, value: busy)
         .padding(.horizontal, 12)
         .padding(.top, 2)
-        .accessibilityLabel(title)
+        .accessibilityLabel(busy ? "\(title), working" : title)
+    }
+}
+
+private struct LampButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                Capsule()
+                    .fill(LinearGradient(colors: [Color(hex: 0xFFE2C2), Brand.dawn, Color(hex: 0xFFBE80)], startPoint: .top, endPoint: .bottom))
+                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0)],
+                                                                   startPoint: .top, endPoint: .center), lineWidth: 1))
+                    .shadow(color: Brand.amber.opacity(configuration.isPressed ? 0.5 : 0.24), radius: configuration.isPressed ? 26 : 18, y: 5)
+            }
+            .opacity(enabled ? 1 : 0.5)
+            .modifier(Give(pressed: configuration.isPressed, scale: 0.965))
+            .onChange(of: configuration.isPressed) { _, pressed in if pressed { Haptics.tap() } }
     }
 }
 
@@ -248,15 +268,5 @@ struct MadeByOffhours: View {
         .padding(.top, 8)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("NOCTIS by offhours")
-    }
-}
-
-private struct PrimaryGlass: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glassProminent).tint(Brand.dawn)
-        } else {
-            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Brand.dawn)
-        }
     }
 }

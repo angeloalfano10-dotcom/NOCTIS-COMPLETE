@@ -40,6 +40,7 @@ struct TabPage<Content: View>: View {
             .padding(.top, 6)
             .padding(.bottom, 32)
         }
+        .leavesRoomForBar()
         .scrollDismissesKeyboard(.interactively)
         .background { WeatherCanvas(quiet: true) }
         .toolbarBackground(.hidden, for: .navigationBar)

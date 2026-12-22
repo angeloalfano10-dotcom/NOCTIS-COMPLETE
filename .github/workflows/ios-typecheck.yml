@@ -1,0 +1,44 @@
+name: iOS branch type check
+
+# The quick answer for a branch named ios-*: does the app's Swift compile? Pushes the log to the branch ci-ios-typecheck.
+on:
+  push:
+    branches: ["ios-*"]
+    paths: ["apps/ios/**", ".github/workflows/ios-typecheck.yml"]
+
+concurrency:
+  group: ios-typecheck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          (cd Packages/NoctisCore && xcodebuild build -scheme NoctisCore -destination 'generic/platform=iOS Simulator' -derivedDataPath "$GITHUB_WORKSPACE/build" -quiet) || true
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          FILES=$(find App/NOCTIS App/Shared -name '*.swift' ! -name NoctisApp.swift ! -name FirebaseAccountService.swift | sort)
+          for flavour in "-D DEBUG" ""; do
+            swiftc -typecheck -wmo -sdk "$SDK" -target arm64-apple-ios17.0-simulator -swift-version 5 $flavour -module-name NOCTIS \
+              -I "$GITHUB_WORKSPACE/build/Build/Products/Debug-iphonesimulator" $FILES >> "$RUNNER_TEMP/out/log.txt" 2>&1
+            echo "== flavour '$flavour' exit $?" >> "$RUNNER_TEMP/out/log.txt"
+          done
+          python3 Tools/lint/copy_lint.py >> "$RUNNER_TEMP/out/log.txt" 2>&1 || true
+      - name: Push the log
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/out"; echo "${{ github.sha }}" > sha.txt
+          git init -q && git checkout -q -b ci-ios-typecheck && git add -A
+          git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" push -f "https://github.com/${{ github.repository }}.git" ci-ios-typecheck

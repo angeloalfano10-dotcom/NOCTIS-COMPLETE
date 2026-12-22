@@ -10,12 +10,25 @@ struct PressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
-            .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(Pace.instant, value: configuration.isPressed)
+            .modifier(Give(pressed: configuration.isPressed, scale: scale))
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic { Haptics.tap() }
             }
+    }
+}
+
+/// How anything pressed behaves: it sinks at once and springs back when let go. With Reduce Motion it only dims.
+struct Give: ViewModifier {
+    let pressed: Bool
+    var scale: CGFloat = 0.97
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !reduceMotion ? scale : 1)
+            .brightness(pressed ? 0.05 : 0)
+            .opacity(pressed ? 0.88 : 1)
+            .animation(pressed ? Pace.instant : Pace.touch, value: pressed)
     }
 }
 
@@ -23,8 +36,8 @@ struct PressStyle: ButtonStyle {
 struct RowPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.55 : 1)
-            .animation(Pace.instant, value: configuration.isPressed)
+            .modifier(Give(pressed: configuration.isPressed, scale: 0.985))
+            .onChange(of: configuration.isPressed) { _, pressed in if pressed { Haptics.tap() } }
     }
 }
 

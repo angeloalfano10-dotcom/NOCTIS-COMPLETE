@@ -13,6 +13,10 @@ struct MainView: View {
     @AppStorage("alarm.default.tone") private var tone = 0
     @State private var tab: MainTab
     @State private var noctisPath: [MainTab]
+    @State private var sleepPath: [UUID] = []
+    /// The pages opened so far: each is built the first time it is asked for, and keeps its place from then on.
+    @State private var opened: Set<MainTab>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sheet: Sheet?
     @State private var stage = StageState()
     /// True once the night screen covers the pages: they stop drawing NOCTIS.
@@ -35,6 +39,7 @@ struct MainView: View {
 
     init(launch: LaunchState = .current, firstAlarm: Bool = false) {
         _tab = State(initialValue: launch.tab.tab)
+        _opened = State(initialValue: [launch.tab.tab])
         _noctisPath = State(initialValue: launch.tab.tab == launch.tab ? [] : [launch.tab])
         let initialSheet: Sheet?
         if firstAlarm {
@@ -70,15 +75,26 @@ struct MainView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            NavigationStack { TonightTab() }
-                .environment(\.activePage, tab == .tonight && !nightCovers)
-                .tabItem { Label("Tonight", systemImage: "moon.stars.fill") }.tag(MainTab.tonight)
-            SleepTab()
-                .tabItem { Label("Sleep", systemImage: "bed.double.fill") }.tag(MainTab.sleep)
-            DeviceTab(path: $noctisPath)
-                .environment(\.activePage, tab == .device && noctisPath.isEmpty && !nightCovers)
-                .tabItem { Label("NOCTIS", systemImage: "deskclock.fill") }.tag(MainTab.device)
+        ZStack {
+            page(.tonight) {
+                NavigationStack { TonightTab() }
+                    .environment(\.activePage, tab == .tonight && !nightCovers)
+            }
+            page(.sleep) {
+                SleepTab(path: $sleepPath)
+                    .environment(\.activePage, tab == .sleep && !nightCovers)
+            }
+            page(.device) {
+                DeviceTab(path: $noctisPath)
+                    .environment(\.activePage, tab == .device && noctisPath.isEmpty && !nightCovers)
+            }
+        }
+        .environment(\.barRoom, EyeBar.room)
+        .overlay(alignment: .bottom) {
+            EyeBar(tab: $tab)
+                .padding(.bottom, 4)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.keyboard)
         }
         .background(Brand.night.ignoresSafeArea())
         .accessibilityHidden(sleep.state != .idle)
@@ -104,7 +120,6 @@ struct MainView: View {
         }
         .onAppear { nightCovers = sleep.state != .idle }
         .environment(stage)
-        .sensoryFeedback(.selection, trigger: tab)
         .tint(Ink.accent)
         .onAppear { stage.update(weather: TestLab.shared.weather(over: model.current), place: model.local.place) }
         .onChange(of: model.current) { _, now in
@@ -118,7 +133,10 @@ struct MainView: View {
         }
         .onChange(of: model.local.place) { _, place in stage.update(weather: stage.fade.weather, place: place) }
         .environment(\.noctisActions, actions)
+        .onChange(of: tab) { _, now in opened.insert(now) }
+        .onChange(of: sheet?.id) { _, id in if id != nil { Haptics.bloom() } }
         .sheet(item: $sheet) { which in
+            Group {
             switch which {
             case .profile: ClockSettings().environment(stage)
             case .people: PeopleSheet(initial: model.local.contacts)
@@ -138,6 +156,9 @@ struct MainView: View {
                     }
                 )
             }
+            }
+            .environment(stage)
+            .environment(\.barRoom, 0)
         }
         .task {
             // Space's pictures take a moment to draw: draw them now, in the background, so the night opens at once.
@@ -148,6 +169,21 @@ struct MainView: View {
             guard !preview.isOn, let link = WidgetInbox.shared.pending else { return }
             WidgetInbox.shared.pending = nil
             await follow(link)
+        }
+    }
+
+    /// One of the pages. They lie on top of each other under one sky: the one you leave drifts off the way you came from.
+    @ViewBuilder private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
+        let order: [MainTab] = [.tonight, .sleep, .device]
+        let side = CGFloat((order.firstIndex(of: which) ?? 0) - (order.firstIndex(of: tab) ?? 0))
+        if opened.contains(which) || which == tab {
+            content()
+                .opacity(which == tab ? 1 : 0)
+                .offset(x: reduceMotion ? 0 : min(max(side, -1), 1) * 44)
+                .allowsHitTesting(which == tab)
+                .accessibilityHidden(which != tab)
+                .animation(reduceMotion ? Pace.state : Pace.page, value: tab)
+                .zIndex(which == tab ? 1 : 0)
         }
     }
 

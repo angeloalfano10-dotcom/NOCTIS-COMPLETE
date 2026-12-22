@@ -25,7 +25,7 @@ struct SkyView: View {
     /// sky that never stops moving never is.
     private var reduceMotion: Bool {
         #if DEBUG
-        if Demo.scenario != nil { return true }
+        if Demo.scenario != nil && !Demo.live { return true }
         #endif
         return systemReduceMotion
     }
