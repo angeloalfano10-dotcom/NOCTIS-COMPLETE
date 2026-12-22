@@ -1,5 +1,8 @@
 # Design
 
+> The current look is described in [DESIGN_LANGUAGE.md](DESIGN_LANGUAGE.md) (one 3D world, black and white, system parts). Where the two
+> disagree, that one is right; the accessibility rules here still hold.
+
 How NOCTIS for iPhone looks, and why. The rules are Apple's [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/).
 This file says where the app follows them and how to keep it that way. A copy that reads better in a browser is the Claude Doc
 "NOCTIS app design: Apple's rules and how the app follows them"; change both when the text changes.

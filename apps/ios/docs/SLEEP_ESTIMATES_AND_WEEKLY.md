@@ -9,9 +9,9 @@ Every 30-second interval returned by NOCTIS is classified into `RoomSampleState`
 
 Critical guarantees in `Sleep.swift` (`SleepNight`):
 1. Missing (`0xFF`) slots stay `.missing` and **never** contribute to `observedQuietTime`, `asleep`, or `isValidForReview`.
-2. `SleepNight.isSoundOnly` defaults to `true` (including all decoded legacy nights unless explicitly flagged otherwise). Sound-only reports return `0` for `.deep` and `.rem`, empty `runs`, and never render Deep / REM / Dream stage claims in `NightReport`, `RoomSoundChart`, `SleepTab`, or `TonightTab`.
-3. Legacy `SleepSound` tags (`snoring`, `talking`, `coughing`) remain readable under a clearly separated `"Legacy sound labels"` section in `NightReport` without inventing medical claims.
-4. Onboarding (`SetupView.swift`), bedtime promise (`DeviceTab.swift`), and `HowItWorks` (`SleepTab.swift`) explain clearly that NOCTIS estimates rest from room sound alone and does not measure sleep stages or diagnose sleep conditions.
+2. `SleepNight` holds only what was heard, so `duration(of: .deep)` and `.rem` are `0` there. Estimated stages come from `SleepEstimate` (`SleepStages.swift`), and what the page says about them from `SleepInsights`.
+3. Stages are always called an estimate and never a medical reading. Missing time is never sleep, and a loud or patchy night is not read (`isReadable`).
+4. `SleepSound` tags (`snoring`, `talking`, `coughing`) from old nights remain readable.
 
 ### Fixture Definitions for Angelo (#14 Handoff)
 
@@ -32,7 +32,7 @@ Submitted in a separate reviewable branch/PR (`ben/sleep-and-identity`) on `Nick
 
 ## 2. Weekly Sleep Review (#18)
 
-Implemented in `Packages/NoctisCore/Sources/NoctisCore/SleepReview.swift` and rendered by `App/NOCTIS/Screens/Sleep/WeeklyReviewCard.swift`:
+Implemented in `Packages/NoctisCore/Sources/NoctisCore/SleepReview.swift`. The Sleep tab now shows the week through `SleepInsights` and `WeekBars`; these rules still describe the core type:
 
 - **Documented local date rule (`WakeDateRule`)**: each completed valid night (`isValidForReview == true`) is grouped under the local calendar date (`year`, `month`, `day`) on which the session ended (`night.end`) in the active `Calendar`. Stepping across days uses `Calendar.date(byAdding: .day, ...)` to handle midnight crossings, DST transitions, and time-zone changes.
 - **Duplicate import deduplication**: duplicate imports sharing the same session start timestamp or wake date collapse cleanly to a single entry (preferring the higher observed sample count), keeping averages accurate. Please ask Angelo to replay `#14` imports against `WeeklySleepReview.build(from:endingOn:calendar:)`.

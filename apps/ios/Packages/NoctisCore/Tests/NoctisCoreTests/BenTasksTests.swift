@@ -66,7 +66,7 @@ final class BenTasksTests: XCTestCase {
         XCTAssertFalse(missing.hasSleep)
         XCTAssertEqual(missing.asleep, 0)
 
-        // Sound-only results never claim deep or REM sleep.
+        // The raw record holds no stages; SleepEstimate works them out.
         for night in [silent, noisy, partial, missing] {
             XCTAssertFalse(night.reportsStages)
             XCTAssertEqual(night.duration(of: .deep), 0)

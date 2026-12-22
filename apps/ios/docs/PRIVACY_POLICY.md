@@ -20,7 +20,7 @@ Write to us at **hello@offhours.tech**.
 - It has no analytics, no ads and no tracking.
 - It sends what you set up to NOCTIS's online services only after you agree, and you can take that back any time in
   **Profile > Privacy > Turn off sharing**.
-- You can delete your account and what the app holds from inside the app: **Profile > Delete account and data**.
+- You can delete your account and what the app holds from inside the app: **Settings > Account & Privacy > Delete account and data**.
 
 ## What the app keeps on your phone
 
@@ -40,7 +40,7 @@ There is **no wake word**: NOCTIS never listens for voice until you hold or doub
 
 The device stops after 16 hours or when it receives the end request. It keeps the latest readings in volatile memory until another night starts or it restarts. When you end a night, NOCTIS's online service opens the numbers and seals them again for the owner's phone; it does not store them. The relay holds sealed messages for up to 12 hours. The service keeps one-way hashes of request IDs so a request can't be replayed.
 
-The app estimates rest from room sound levels without sleep-stage claims, keeps up to 90 nights on the phone (excluded from backups), and never counts missing readings as quiet time. Optionally, if you connect Apple Health on the Sleep tab, NOCTIS reads `HKCategoryType(.sleepAnalysis)` read-only on this phone to display external sleep records separately; it never writes to Health or uploads Health records. Delete individual nights in Sleep or all nights under **Profile > Erase sleep history**.
+The app estimates sleep and sleep stages on the phone from room sound levels (an estimate, not a medical measurement), keeps up to 90 nights on the phone (excluded from backups), and never counts missing readings as quiet time. Optionally, if you connect Apple Health on the Sleep tab, NOCTIS reads `HKCategoryType(.sleepAnalysis)` read-only on this phone to display external sleep records separately; it never writes to Health or uploads Health records. Delete individual nights in Sleep or all nights under **Profile > Erase sleep history**.
 
 ## Your account (optional)
 
@@ -120,7 +120,7 @@ in your Google account under Security > Third-party access.
 - **Take back your agreement:** Profile > Privacy > Turn off sharing. NOCTIS's service deletes what you told it and your Google
   connection, and the phone is unlinked.
 - **Disconnect Google:** Connections > Disconnect.
-- **Delete everything:** Profile > Delete account and data.
+- **Delete everything:** Settings > Account & Privacy > Delete account and data.
 - **Ask us:** to see what we hold about you, correct it, delete it, or give it to you in a form you can move, at
   hello@offhours.tech. We answer within one month.
 - **Complain:** to the Office of the Commissioner for Personal Data Protection in Cyprus, or to the data protection authority

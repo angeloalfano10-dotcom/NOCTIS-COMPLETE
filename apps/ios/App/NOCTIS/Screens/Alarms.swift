@@ -346,10 +346,10 @@ private struct AlarmRow: View {
         let parts = AlarmCelebration.parts(alarm)
         return HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(parts.time)
-                .font(.sora(46, .light, relativeTo: .largeTitle))
+                .font(.system(size: 46, weight: .light)).monospacedDigit()
                 .monospacedDigit()
                 .contentTransition(.numericText())
-            if let suffix = parts.suffix { Text(suffix).font(.sora(16, .regular, relativeTo: .headline)) }
+            if let suffix = parts.suffix { Text(suffix).font(.system(size: 16, weight: .medium)) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.4)

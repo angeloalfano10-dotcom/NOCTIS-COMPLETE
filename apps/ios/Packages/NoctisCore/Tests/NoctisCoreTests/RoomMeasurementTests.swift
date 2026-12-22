@@ -48,7 +48,7 @@ final class RoomMeasurementTests: XCTestCase {
         XCTAssertEqual(allQuiet.longestQuietStretch, 16 * 3600)
         XCTAssertTrue(allQuiet.isValidForReview)
         for stage in SleepStage.allCases {
-            XCTAssertEqual(allQuiet.duration(of: stage), 0, "Sound alone is not a sleep stage")
+            XCTAssertEqual(allQuiet.duration(of: stage), 0, "The raw record holds no stages: SleepEstimate works them out")
         }
     }
 

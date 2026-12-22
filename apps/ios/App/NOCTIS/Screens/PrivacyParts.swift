@@ -75,7 +75,7 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
                 Line(glyph: .calendar, title: "Disconnect a calendar",
                      detail: "In Calendar, email and weather. Google access is removed at Google too; Apple Calendar events are dropped from NOCTIS."),
                 Line(glyph: .trash, title: "Delete everything",
-                     detail: "Profile > Delete account and data. Your account, this phone’s copy and the service’s copy are deleted."),
+                     detail: "Settings > Account & Privacy > Delete account and data. Your account, this phone’s copy and the service’s copy are deleted."),
                 Line(glyph: .mail, title: "Ask us",
                      detail: "To see, correct, move or delete what we hold: hello@offhours.tech. We answer within one month."),
             ]

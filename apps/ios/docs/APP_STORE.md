@@ -46,7 +46,7 @@ bridge's status page checked the day before submitting.
 | **5.1.1(ii)** Consent | Easy way to withdraw | Profile > Privacy > Turn off sharing (also NOCTIS tab > Privacy > Sharing). NOCTIS's service deletes what it holds; the phone is unlinked | |
 | **5.1.1(iv)** Permissions | Minimize permissions, ask in context, say why | No phone microphone access. Calendar full access is asked only when the owner taps Connect on Apple Calendar, and optional read-only Health sleep access (`HKCategoryType(.sleepAnalysis)`) only when the owner taps Connect on External sleep data; refusing either leaves the rest of the app working | Connections > Apple Calendar; Sleep > External sleep data; project.yml |
 | **2.5.4** Background modes | No background audio | NOCTIS continues independently | Lock the phone during a night |
-| **5.1.1(v)** Account deletion | Delete inside the app, data on the server too. Don't make it only a web form | Profile > Delete account and data (guests: Clear data on this phone). Order: NOCTIS's service deletes the owner record, people, sent-notes list, Google tokens (revoked at Google), calendar feed and the link (`forget`); then the account is deleted (after a fresh sign-in if Firebase asks), then the phone cleared | |
+| **5.1.1(v)** Account deletion | Delete inside the app, data on the server too. Don't make it only a web form | Settings > Account & Privacy > Delete account and data (guests: Clear data on this phone). Order: NOCTIS's service deletes the owner record, people, sent-notes list, Google tokens (revoked at Google), calendar feed and the link (`forget`); then the account is deleted (after a fresh sign-in if Firebase asks), then the phone cleared | |
 | **5.1.2(i)** Sharing and AI | Say where personal data goes, including to third-party AI, and get explicit permission first | The first time you link NOCTIS, a sheet shows, fully open, what is shared, who receives it (NOCTIS's own service, xiaozhi.me, Google through NOCTIS's own service), how long it is kept and your choices, and that answers are written by an AI service run by another company. Nothing is ticked in advance; "Agree and continue" and "Not now" are the same size. Nothing is sent before "Agree and continue" | Setup step 1 > Link; Profile > Sharing with NOCTIS |
 | **5.1.1(v)** Tokens | Don't keep social-network tokens off the device | Google tokens are held by NOCTIS's own service on Cloudflare, for the device, not by the app, and deleted (and revoked at Google) on Turn off sharing or Delete account. The review notes say so; it is the one place a reviewer could object | Notes below |
 | **5.1.2** Tracking | No tracking without permission | None: no analytics, ads or identifiers. `NSPrivacyTracking` is false | `PrivacyInfo.xcprivacy` |
@@ -69,7 +69,7 @@ To see every feature without the device:
 2. On "Link your NOCTIS" tap "Look around with sample data". The app opens on invented data (Sam, Maya, Dad). A banner at the
    top of each tab says "Preview, sample data" and nothing is sent or saved. Tap Leave on the banner, or Profile > Leave
    preview, to go back.
-3. Tonight, Sleep and NOCTIS are the three tabs. The profile (top right) has Sharing with NOCTIS, the
+3. Tonight, Sleep and NOCTIS are the three tabs. Settings, in the NOCTIS tab, has Account & Privacy with Sharing with NOCTIS, the
    privacy notice, licences, and Delete account and data.
 
 Linking a real device uses a six-digit code the device reads out. The first time, the app asks the user to agree to
@@ -77,7 +77,7 @@ sharing (guideline 5.1.2(i)). To see that sheet in the preview: Profile > Privac
 tab type any six digits. Each part of the privacy notice also opens in place under Profile > Privacy, next to a link to the
 full notice.
 
-Sign-in: Google, Sign in with Apple (Apple's own button), or email and password. Account deletion: Profile > Delete
+Sign-in: Google, Sign in with Apple (Apple's own button), or email and password. Account deletion: Settings > Account & Privacy > Delete
 account and data. It deletes the account, what the app keeps, and what NOCTIS's own service holds for the user.
 
 Google Calendar and Gmail are connected through NOCTIS's own service, which holds the connection for the user (the app
@@ -132,7 +132,7 @@ They match `App/NOCTIS/Resources/PrivacyInfo.xcprivacy`. Answer "No" to tracking
 > in a voice you choose.
 >
 > This app sets it up: choose how it talks to you, set its alarms, connect Google Calendar and Gmail, and decide who it may
-> write to for you. At bedtime, start sleep tracking: NOCTIS listens for room sound levels (never recording audio) to show quiet and active periods overnight (not sleep stages or medical data).
+> write to for you. At bedtime, start sleep tracking: NOCTIS listens for room sound levels (never recording audio) and the app turns them into an estimate of your sleep stages (not medical data).
 > sleep, and NOCTIS can wake you at a light moment before your alarm.
 >
 > Requires a NOCTIS device. No NOCTIS yet? Tap "Look around with sample data" to see how the app works.

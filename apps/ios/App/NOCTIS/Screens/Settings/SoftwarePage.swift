@@ -153,7 +153,7 @@ private struct VersionCard: View {
             Text(label).noctis(.eyebrow, .secondary)
             if let number {
                 Text(number)
-                    .font(.sora(48, .light))
+                    .font(.system(size: 48, weight: .light))
                     .monospacedDigit()
                     .foregroundStyle(Ink.primary)
                     .lineLimit(1)

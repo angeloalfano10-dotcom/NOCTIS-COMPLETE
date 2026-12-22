@@ -32,7 +32,7 @@ WITH THE APP YOU CAN
 • Let it plan your morning. Connect Google Calendar and Gmail, or the calendar on your iPhone, and NOCTIS tells you what's first and who is waiting on you.
 • Ask it things. Hold NOCTIS's face and speak. There is no wake word, so it only listens while you hold.
 • Choose who it may write to. NOCTIS reads each email back to you before it sends it.
-• See how your night went. NOCTIS measures how loud and busy the room is, and the app turns that into an estimate of how quietly you slept. You can also compare it with sleep from Apple Health, if you choose to connect it.
+• See how your night went. NOCTIS measures how loud and busy the room is, and the app turns that into an estimate of when you slept, and how deeply. You can also compare it with sleep from Apple Health, if you choose to connect it.
 • Pick how NOCTIS talks to you: its voice, its personality and how long its answers are.
 • Keep NOCTIS up to date. New software installs over Wi-Fi, and you don't need to keep the app open.
 
@@ -65,11 +65,11 @@ NOCTIS is the companion app for the NOCTIS bedside alarm clock made by offhours,
 DEMO MODE. We cannot give a reviewer a working device, so the app has a built-in preview with invented data (guideline 2.1(a)). We ask Apple to approve it as the demo mode in place of a demo account.
 1. Open the app. On the first screen tap "Use without an account". (Or make an account with Google, Sign in with Apple or email.)
 2. On "Link your NOCTIS" tap "Look around with sample data". The app opens on invented people and plans (Sam, Maya, Dad). A banner at the top says "Preview, sample data". Nothing is sent or saved. Tap Leave on the banner, or Profile > Leave preview, to go back.
-3. The three tabs are Tonight, Sleep and NOCTIS. The profile button (top right) has Sharing with NOCTIS, the privacy notice, licences, and Delete account and data.
+3. The three tabs are Tonight, Sleep and NOCTIS. Settings, in the NOCTIS tab, has Account & Privacy with Sharing with NOCTIS, the privacy notice, licences, and Delete account and data.
 
 Linking a real clock uses a six-digit code the clock reads out. The first time, the app asks the user to agree to sharing (guideline 5.1.2(i)). To see that sheet in the preview: Profile > Privacy > Turn off sharing, then on the NOCTIS tab type any six digits.
 
-Sign-in is optional: Google, Sign in with Apple, or email and password. Account deletion: Profile > Delete account and data. It deletes the account, what the app keeps, and what NOCTIS's own service holds for the user.
+Sign-in is optional: Google, Sign in with Apple, or email and password. Account deletion: Settings > Account & Privacy > Delete account and data. It deletes the account, what the app keeps, and what NOCTIS's own service holds for the user.
 
 Google Calendar and Gmail are connected through NOCTIS's own service, which holds the connection for the user (the app itself keeps no Google token). The user can disconnect in the app and at Google. While Google's review of that connection is pending, Google may show "Google hasn't verified this app"; the app explains how to continue.
 

@@ -229,7 +229,7 @@ struct ProfileSheet: View {
 
     private var footer: some View {
         VStack(spacing: 8) {
-            Text("NOCTIS is not a medical device. The report shows room activity, not sleep stages.")
+            Text("NOCTIS is not a medical device. Sleep stages are estimates from the sound in your room.")
             Text("© 2026 offhours. Own your off hours.")
         }
         .noctis(.footnote, .secondary)

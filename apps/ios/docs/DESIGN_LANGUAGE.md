@@ -1,53 +1,37 @@
 # NOCTIS for iPhone: the design language
 
-**The idea: one continuous night.** The app is a window onto the real sky, with NOCTIS standing on its sill. The sky is never a
-wallpaper: it tells the time. Everything else is lamplight on that night: one warm accent, big thin numbers, two round eyes.
+**The idea: one place.** Behind every page is the same real-time 3D world: a lake under the Swiss Alps, with NOCTIS standing at its
+edge, lit by the sun or moon of this minute where you live. Pages don't replace it, they move the camera. Last night's sleep stands
+in it as a range of peaks: deep sleep is the highest.
 
 ## Rules
 
-1. **One sky.** Pages and sheets sit on `WeatherCanvas(quiet: true)` or `Ink.page`, never on a new invented background.
-2. **One accent.** `Brand.dawn`/`Brand.amber` marks what acts, what is chosen and what NOCTIS has confirmed. Blue belongs to calm
-   room readings, green only to "better than usual", red only to errors and deleting.
-3. **One main button a page**: `StageButton`. Everything else is a `PillButton`/`SmallPill`/row.
-4. **Numbers are the pictures.** `Font.sora(size, .light)` for the one number a card is about; the system font for all words.
-   Never thinner than `.light` under 60 pt. Digits that change are `.monospacedDigit()` with `.contentTransition(.numericText())`.
-5. **Few boxes.** A `Tile` holds something you can act on or one complete thought. No tiles in tiles, no box round a heading.
-6. **Eyes, not spinners.** Waiting is `EyesLoader`. An empty page shows NOCTIS (`DeviceView`) and one thing to do.
-7. **Plain words.** Short, calm, true. No exclamation marks, no emoji, never the word "AI", curly apostrophes (’). Never claim more
-   than is known: sleep is an estimate from room sound; never "never listening", never a sunrise light, no wake word.
+1. **One world.** `World` (state), `WorldRenderer` + `World.metal` (drawing), `WorldBackdrop(active:)` (one per page; the newest active
+   one holds the view). Never put a second painted sky in the app.
+2. **Black, white and light.** Pages are black over the world, words are white, the main button is white with black words. Colour
+   means something: the four sleep stages (`SleepInk`), red for errors and deleting, green for a code that was right.
+3. **The system's parts.** System tab bar, system font, SF Symbols. Big numbers are the system font, thin or light, with
+   `.monospacedDigit()` and `.contentTransition(.numericText())`.
+4. **One main button a page.** Few boxes, no tiles in tiles.
+5. **Say it first, show it second, help third.** The Sleep page: a sentence, then the night, then what to try.
+6. **Plain words.** Short and true. No exclamation marks, no emoji, never the word "AI", curly apostrophes. Sleep stages are always an
+   estimate; never "never listening", never a sunrise light, no wake word.
 
-## How it moves (`Pace`, `Arrive.swift`)
+## How it moves and feels
 
-| | Use |
-| --- | --- |
-| `Pace.instant` | going down under the finger |
-| `Pace.touch` | springing back up |
-| `Pace.state` | a switch, a choice |
-| `Pace.settle` | something that travelled comes to rest |
-| `Pace.page` | a page or a step |
-| `.arrives(i)` | each part of a page as it first shows, top to bottom, `i` = 0, 1, 2 |
-| `RollingNumber` | the one big number of a card |
-| `LampRings(trigger:)` | something was confirmed |
+`Pace` holds the timings, `.rises(_:after:)` brings the parts of a page in. Things move from where they were. The water answers: a
+touch, a digit of the code or a set alarm makes rings. Every touch has one haptic (`Haptics`); the button styles bring their own, so
+don't add a second. Reduce Motion is honoured everywhere: no travel, only fades.
 
-Things move from where they were. Choices glide (`matchedGeometryEffect`), never blink on and off. Charts draw themselves once.
-**Reduce Motion** is honoured in every custom animation: no travel, only fades. Nothing loops except eyes, sky and a wait.
+Setup is three steps (link, wake time, done) after a welcome. When the alarm is set, the night plays through to the minute it rings.
 
-## How it feels (`Haptics`)
+## Widgets
 
-Every touch answers. `PressStyle`, `RowPressStyle`, `StageButton` and `EyeBar` bring their own tap: do not add a second one.
-
-| | |
-| --- | --- |
-| `tap` | a button gives |
-| `selection` | a choice or switch moves |
-| `tick` / `hour` | a dial or chart passes a mark / a big mark |
-| `bloom` | a sheet or a panel opens |
-| `land` | something comes to rest |
-| `success` | NOCTIS has confirmed it, never before |
-| `warning` / `error` | look again / that wasn't right |
-| `room(level)` | one reading of the night, felt |
+They stand on pictures of the same world, drawn by the app while it is in front (`WidgetPictures`: 24 hours in three sizes, and last
+night), because iOS lets nobody draw 3D in a widget or from the background. Until the first ones exist a painted lake stands in. The
+Lock Screen ones are plain shapes: the ring from bedtime to alarm, and the night's ridge (`WidgetNight.ridge`).
 
 ## Everyone
 
-Every control is at least 44 pt, labelled for VoiceOver, and wraps at the largest text sizes instead of cutting off. Anything you can
-drag can also be adjusted without dragging. Text is at least 4.5 to 1 against what is behind it.
+Every control is at least 44 pt, labelled for VoiceOver, and wraps at the largest text sizes. Anything you can drag can also be
+adjusted without dragging. Text is at least 4.5 to 1 against what is behind it.

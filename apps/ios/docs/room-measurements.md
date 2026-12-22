@@ -15,7 +15,9 @@ Run `swift test --filter RoomMeasurementTests` in `Packages/NoctisCore`. Fixture
 
 For a hardware trial, use a fixed bedside position and synthetic room sounds, with timed event markers instead of stored audio. Repeat quiet, fan, isolated bursts, sustained music, clock playback and microphone-unavailable intervals. Include restart and delayed sync. Match sent and received slots one-for-one. Report false active intervals per quiet hour, burst-containing intervals detected / scripted burst intervals, and unavailable intervals correctly marked as missing. Check long gaps split sound periods and that the clock does not count its own alarm. Report per room and device, not just one pooled score. Do not claim a change in human sleep accuracy based on this bench test.
 
-## Why no stages or sleep scores?
+## How far the sleep stages can be trusted
+
+The app shows estimated stages (`SleepStages.swift`), worked out from when noise happened and how sleep usually runs through a night. They are always called an estimate, a loud or patchy night is not read at all, and there is no score. The research below is why the words stay careful.
 
 [Dafna et al., 2015](https://pmc.ncbi.nlm.nih.gov/articles/PMC4339734/) trained a breathing-sound model against simultaneous polysomnography. In validation it identified 92.2% of sleep intervals but only 56.6% of awake intervals. [HomeSleepNet, 2023](https://www.jmir.org/2023/1/e46216/) used richer smartphone audio and extensive training, achieving 76.2% three-class accuracy on its own home test set. Neither result validates NOCTIS's single-byte measurements.
 
