@@ -184,6 +184,11 @@ final class OnboardingScene {
     /// The words go, then does `then`; the camera moves on by itself.
     func leave(_ then: @escaping @MainActor () -> Void) {
         guard !leaving else { return }
+        // The night may still be playing: the app opens on the real hour.
+        opening?.cancel()
+        world.star.target = 0
+        world.house.target = 1
+        world.comeBack()
         guard !holdsStill else { then(); return }
         withAnimation(.easeIn(duration: 0.22)) { leaving = true }
         Task {
