@@ -75,13 +75,20 @@ private struct NightView: View {
                 }
                 Group {
                     if sleep.syncing {
-                        ProgressView("Bringing your night home").tint(Ink.lamp)
+                        VStack(spacing: 12) {
+                            EyesLoader(width: 52, color: Brand.dawn)
+                            Text("Bringing your night home").noctis(.small, .night)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Bringing your night home")
+                        .transition(.opacity)
                     } else {
                         HoldButton(title: sleep.syncError == nil ? "I’m up" : "Retry report",
                                    done: sleep.syncError == nil ? "I’m up" : "Retry report",
                                    retry: sleep.syncError != nil) { sleep.wakeUp() }
                     }
                 }
+                .animation(Pace.state, value: sleep.syncing)
                 .padding(.horizontal, 48)
                 .padding(.bottom, 28)
             }
@@ -142,6 +149,7 @@ private struct NightView: View {
     }
 
     private func wake() {
+        if !awake { Haptics.bloom() }
         awake = true
         fade?.cancel()
         fade = Task {
@@ -293,7 +301,10 @@ private struct MorningView: View {
         .environment(\.activePage, true)
         .environment(\.colorScheme, .dark)
         // NOCTIS drops back onto its sill as the page shows.
-        .onAppear { NoctisScene.shared.land(animated: true) }
+        .onAppear {
+            NoctisScene.shared.land(animated: true)
+            Haptics.heartbeat()
+        }
     }
 
     private var panel: some View {
@@ -312,11 +323,11 @@ private struct MorningView: View {
                     .font(.body).foregroundStyle(.white.opacity(0.86))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            StageButton(title: "Start my day") { finish() }
+            StageButton(title: "Start my day", icon: "sun.max.fill") { finish() }
                 .padding(.horizontal, -12)
         }
-        .padding(20)
-        .stageGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(18)
+        .stageGlass(RoundedRectangle(cornerRadius: 32, style: .continuous))
     }
 
     private var caption: String? {

@@ -21,4 +21,7 @@ shot|19-profile|4|-NOCTIS_DEMO profile
 shot|20-consent|4|-NOCTIS_DEMO consent
 shot|21-people|4|-NOCTIS_DEMO people
 shot|22-place|4|-NOCTIS_DEMO place
-film|f1-welcome|8|-NOCTIS_DEMO welcome
+film|f1-welcome|8|-NOCTIS_DEMO welcome -NOCTIS_LIVE
+film|f2-tonight|8|-NOCTIS_DEMO tonight -NOCTIS_LIVE
+film|f3-dial|9|-NOCTIS_DEMO alarmEditor -NOCTIS_LIVE -NOCTIS_PLAY dial
+film|f4-sleep|7|-NOCTIS_DEMO sleep -NOCTIS_LIVE
