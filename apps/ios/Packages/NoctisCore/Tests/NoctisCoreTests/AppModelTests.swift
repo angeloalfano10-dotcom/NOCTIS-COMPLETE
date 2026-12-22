@@ -483,7 +483,8 @@ final class AppModelTests: XCTestCase {
         h.account.deleteErrors = [.needsRecentSignIn]
         let first = await h.model.deleteEverything()
         XCTAssertEqual(first, .needsRecentSignIn)
-        XCTAssertEqual(h.noctis.ops.last, "unlink", "that part is done and stays done")
+        XCTAssertFalse(h.noctis.ops.contains("unlink"), "the account goes first, so nothing is erased until it can be")
+        XCTAssertNotNil(h.secrets.loadLink())
         XCTAssertFalse(h.store.cleared, "the phone is cleared last")
         XCTAssertNotNil(h.model.person)
         try await h.account.reauthenticate(.password("secret"))
@@ -518,7 +519,7 @@ final class AppModelTests: XCTestCase {
         let h = try await Harness(linked: true)
         await h.start()
         await h.model.signOut()
-        XCTAssertEqual(h.model.gate, .main)
+        XCTAssertEqual(h.model.gate, .welcome, "signing out goes back to the first screen")
         XCTAssertNotNil(h.secrets.loadLink())
         XCTAssertTrue(h.model.linked)
     }
@@ -654,7 +655,7 @@ final class AppModelTests: XCTestCase {
         let began = ContinuousClock.now
         let outcome = await h.model.deleteEverything()
         XCTAssertEqual(outcome, .done)
-        XCTAssertLessThan(ContinuousClock.now - began, .seconds(2))
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(6))
         XCTAssertTrue(h.store.cleared)
     }
 

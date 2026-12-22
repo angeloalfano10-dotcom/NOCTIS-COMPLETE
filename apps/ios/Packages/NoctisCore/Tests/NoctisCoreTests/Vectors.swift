@@ -127,7 +127,7 @@ final class VectorTests: XCTestCase {
 
     func testNonceAndChannelShapes() {
         let n = Topics.nonce()
-        XCTAssertEqual(n.count, 24)
+        XCTAssertEqual(n.count, 32)
         XCTAssertTrue(n.allSatisfy { "0123456789abcdef".contains($0) })
         XCTAssertNotEqual(n, Topics.nonce())
         XCTAssertTrue(Topics.isPlausibleChannel("0123456789abcdef0123456789abcdef"))

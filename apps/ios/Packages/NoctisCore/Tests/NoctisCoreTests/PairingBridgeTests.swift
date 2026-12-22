@@ -26,7 +26,7 @@ final class PairingTests: XCTestCase {
         // the app's message carries its public key and a nonce, and nothing secret
         let sent = JSON.parse(relay.postsTo(Topics.pair(code: "481293"))[0])!
         XCTAssertEqual(sent["op"].stringValue, "pair")
-        XCTAssertEqual(sent["nonce"].stringValue.count, 24)
+        XCTAssertEqual(sent["nonce"].stringValue.count, 32)
         XCTAssertFalse(relay.posts[0].body.contains(link.channel))
     }
 
@@ -157,7 +157,7 @@ final class BridgeTests: XCTestCase {
         XCTAssertNotNil(text)
         let req = JSON.parse(text!)!
         XCTAssertEqual(req["op"].stringValue, "hello")
-        XCTAssertEqual(req["id"].stringValue.count, 24)
+        XCTAssertEqual(req["id"].stringValue.count, 32)
         XCTAssertEqual(req["args"], [:])
         XCTAssertTrue(req["who"].isNull, "no who when nobody is signed in")
         XCTAssertNil(Seal.open(key: link.key, box: m["box"].stringValue, aad: Topics.down(channel: link.channel)))

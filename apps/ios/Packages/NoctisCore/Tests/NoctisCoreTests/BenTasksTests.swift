@@ -167,7 +167,9 @@ final class BenTasksTests: XCTestCase {
         let timeline = AlarmTimeline.build(for: alarm, after: now, calendar: utc)
         XCTAssertTrue(timeline.crossesMidnight)
         XCTAssertEqual(timeline.earliestFraction, 0.0, accuracy: 1e-6)
-        XCTAssertEqual(try XCTUnwrap(timeline.sunriseFraction), 10.0 / 30.0, accuracy: 1e-6)
+        XCTAssertNil(timeline.sunriseFraction, "NOCTIS wakes with sound and vibration, not light")
+        let lit = AlarmTimeline.build(ringAt: date(15, 0, 15), windowMinutes: 30, sunriseMinutes: 20, calendar: utc)
+        XCTAssertEqual(try XCTUnwrap(lit.sunriseFraction), 10.0 / 30.0, accuracy: 1e-6)
         XCTAssertEqual(timeline.latestFraction, 1.0, accuracy: 1e-6)
 
         // Disabled sunrise
