@@ -13,7 +13,12 @@ concurrency:
 
 jobs:
   pictures:
-    runs-on: macos-26-intel
+    # Both kinds of Mac race: the arm64 ones are quicker but not always free. The branch takes whichever finishes.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     permissions:
       contents: write
@@ -43,20 +48,34 @@ jobs:
           print(best[1])")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$udid" || true
+      # The finished app, kept for as long as its code stays the same.
+      - uses: actions/cache/restore@v5
+        id: app
+        with:
+          path: apps/ios/built
+          key: quick-app-${{ matrix.mac }}-${{ hashFiles('apps/ios/App/**', 'apps/ios/Packages/**', 'apps/ios/Config/*.xcconfig') }}
       - name: Build
+        if: steps.app.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
           xcodebuild build -project NOCTIS.xcodeproj -scheme NOCTIS -configuration Debug \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO \
             -quiet > "$OUT/build.log" 2>&1 && echo ok > "$OUT/build.status" || { echo failed > "$OUT/build.status"; exit 1; }
+          mkdir -p built && cp -R build/Build/Products/Debug-iphonesimulator/NOCTIS.app built/
+      - uses: actions/cache/save@v5
+        if: steps.app.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: apps/ios/built
+          key: ${{ steps.app.outputs.cache-primary-key }}
       - name: Pictures
-        run: bash Tools/shots/shots.sh "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/NOCTIS.app "$OUT"
+        run: bash Tools/shots/shots.sh "${{ steps.sim.outputs.udid }}" built/NOCTIS.app "$OUT"
       - name: Push them
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd "$OUT"; echo "${{ github.sha }}" > sha.txt; du -sh .
+          cd "$OUT"; echo "${{ github.sha }}" > sha.txt; echo "${{ matrix.mac }}" > mac.txt; du -sh .
           git init -q && git checkout -q -b ci-ios-quick && git add -A
           git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
