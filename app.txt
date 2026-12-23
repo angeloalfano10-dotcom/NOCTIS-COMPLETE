@@ -1,0 +1,29 @@
+App/NOCTIS/Screens/RootView.swift:22:35: warning: converting non-Sendable function value to '@Sendable (Date) -> Date' may introduce data races
+20 |             if phase == .active { model.appBecameActive() }
+21 |         }
+22 |         .environment(\.noctisNow, clock)
+   |                                   `- warning: converting non-Sendable function value to '@Sendable (Date) -> Date' may introduce data races
+23 |         #if DEBUG
+24 |         .modifier(ForcedAppearance())
+App/NOCTIS/Screens/Sleep/SleepParts.swift:309:88: warning: main actor-isolated static property 'screen' can not be referenced from a Sendable closure
+307 | 
+308 |     func body(content: Content) -> some View {
+309 |         content.onGeometryChange(for: Bool.self) { $0.frame(in: .global).minY < Design.screen.height - 90 } action: { now in
+    |                                                                                        `- warning: main actor-isolated static property 'screen' can not be referenced from a Sendable closure
+310 |             guard now != seen else { return }
+311 |             seen = now
+
+App/NOCTIS/World/WorldHands.swift:9:16: note: static property declared here
+  7 | @MainActor
+  8 | enum Design {
+  9 |     static let screen = UIScreen.main.bounds.size
+    |                `- note: static property declared here
+ 10 |     static let scale = screen.width / 402
+ 11 |     static let fit = min(1, screen.height / screen.width * 402 / 874)
+App/NOCTIS/Services/NoctisShortcuts.swift:58:13: warning: no 'async' operations occur within 'await' expression
+56 |                 bridges: RelayBridgeProvider()
+57 |             )
+58 |             await model.start()
+   |             `- warning: no 'async' operations occur within 'await' expression
+59 |             await model.refreshAndWait(force: true)
+60 |             outcome = await model.startSleepFromShortcut()
