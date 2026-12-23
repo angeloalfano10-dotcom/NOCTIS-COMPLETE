@@ -1,0 +1,60 @@
+    t =    19.92s     Checking `Expect predicate `existsNoRetry == 1` for object "night.end" Button`
+    t =    19.92s         Checking existence of `"night.end" Button`
+    t =    21.37s Tap "night.end" Button
+    t =    21.38s     Wait for tech.offhours.noctis to idle
+    t =    21.41s     Find the "night.end" Button
+    t =    23.06s     Check for interrupting elements affecting "night.end" Button
+    t =    24.01s     Synthesize event
+    t =    25.58s     Wait for tech.offhours.noctis to idle
+    t =    30.64s Waiting 3.0s for "End the night" Button to exist
+    t =    31.64s     Checking `Expect predicate `existsNoRetry == 1` for object "End the night" Button`
+    t =    31.65s         Checking existence of `"End the night" Button`
+    t =    32.16s Checking existence of `"Cancel" Button`
+    t =    33.22s Tap Target Application 'tech.offhours.noctis'[0.50, 0.20]
+    t =    33.22s     Wait for tech.offhours.noctis to idle
+    t =    33.28s     Find the Target Application 'tech.offhours.noctis'
+    t =    33.83s     Check for interrupting elements affecting "NOCTIS" Application
+    t =    35.65s     Synthesize event
+    t =    35.72s         Find the Target Application 'tech.offhours.noctis'
+    t =    36.76s         Find the Target Application 'tech.offhours.noctis'
+    t =    39.14s         Find the Target Application 'tech.offhours.noctis'
+    t =    39.66s     Wait for tech.offhours.noctis to idle
+    t =    40.16s Waiting 3.0s for "night.end" Button to exist
+    t =    41.17s     Checking `Expect predicate `existsNoRetry == 1` for object "night.end" Button`
+    t =    41.18s         Checking existence of `"night.end" Button`
+    t =    41.80s Tap "night.end" Button
+    t =    41.80s     Wait for tech.offhours.noctis to idle
+    t =    41.86s     Find the "night.end" Button
+    t =    42.42s     Check for interrupting elements affecting "night.end" Button
+    t =    42.91s     Synthesize event
+    t =    43.57s     Wait for tech.offhours.noctis to idle
+    t =    44.11s Waiting 3.0s for "End the night" Button to exist
+    t =    45.20s     Checking `Expect predicate `existsNoRetry == 1` for object "End the night" Button`
+    t =    45.21s         Checking existence of `"End the night" Button`
+    t =    45.61s Tap "End the night" Button
+    t =    45.61s     Wait for tech.offhours.noctis to idle
+    t =    45.69s     Find the "End the night" Button
+    t =    47.04s     Check for interrupting elements affecting "End the night" Button
+    t =    48.05s     Synthesize event
+    t =    48.68s     Wait for tech.offhours.noctis to idle
+    t =    49.36s Waiting 5.0s for "Start my day" Button to exist
+    t =    50.40s     Checking `Expect predicate `existsNoRetry == 1` for object "Start my day" Button`
+    t =    50.40s         Checking existence of `"Start my day" Button`
+    t =    51.68s Tear Down
+Test Case '-[NOCTISUITests.AlarmInteractionTests testTapCanCancelAndThenFinishNight]' passed (58.031 seconds).
+Test Suite 'AlarmInteractionTests' passed at 2026-12-23 03:26:48.180.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 122.019 (122.035) seconds
+Test Suite 'NOCTISUITests.xctest' passed at 2026-12-23 03:26:48.182.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 122.019 (122.037) seconds
+Test Suite 'Selected tests' passed at 2026-12-23 03:26:48.184.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 122.019 (122.042) seconds
+2026-12-23 03:26:49.534 xcodebuild[5423:33706] [MT] IDETestOperationsObserverDebug: 200.854 elapsed -- Testing started completed.
+2026-12-23 03:26:49.534 xcodebuild[5423:33706] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-23 03:26:49.535 xcodebuild[5423:33706] [MT] IDETestOperationsObserverDebug: 200.854 sec, +200.854 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/r.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

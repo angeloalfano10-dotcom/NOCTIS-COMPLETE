@@ -1,0 +1,7 @@
+Test Case '-[NOCTISUITests.AlarmInteractionTests testHoldFinishesWithoutAnExtraTap]' started.
+Test Case '-[NOCTISUITests.AlarmInteractionTests testHoldFinishesWithoutAnExtraTap]' passed (63.988 seconds).
+Test Case '-[NOCTISUITests.AlarmInteractionTests testTapCanCancelAndThenFinishNight]' started.
+Test Case '-[NOCTISUITests.AlarmInteractionTests testTapCanCancelAndThenFinishNight]' passed (58.031 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 122.019 (122.035) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 122.019 (122.037) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 122.019 (122.042) seconds
