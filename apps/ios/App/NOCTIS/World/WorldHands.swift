@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import NoctisCore
 
 /// The design is drawn on a page 402 points wide and 874 tall. This puts a place on it onto this phone's screen, the same way the
@@ -12,6 +13,28 @@ enum Design {
 
     /// How far down the screen a place on the design is.
     static func y(_ v: Double) -> CGFloat { CGFloat(v) * fit * scale }
+}
+
+/// A drag that gives up as soon as the finger goes up or down, a few points in, so the page's own scroll takes the finger at once.
+/// (Deciding only when the drag was recognised, ten points in, left a swipe that began on NOCTIS without scrolling the page.)
+private final class SidewaysPan: UIPanGestureRecognizer {
+    private var start = CGPoint.zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        start = touches.first?.location(in: nil) ?? .zero
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if state == .possible, let now = touches.first?.location(in: nil) {
+            let dx = abs(now.x - start.x), dy = abs(now.y - start.y)
+            if max(dx, dy) > 3, dy >= dx {
+                state = .failed
+                return
+            }
+        }
+        super.touchesMoved(touches, with: event)
+    }
 }
 
 // MARK: - NOCTIS and the water
@@ -34,7 +57,7 @@ struct NoctisTouch: UIViewRepresentable {
         init() {
             super.init(frame: .zero)
             backgroundColor = .clear
-            let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+            let pan = SidewaysPan(target: self, action: #selector(pan(_:)))
             pan.delegate = self
             pan.maximumNumberOfTouches = 1
             addGestureRecognizer(pan)
@@ -61,12 +84,6 @@ struct NoctisTouch: UIViewRepresentable {
             let p = place(touch.location(in: nil)), spot = world.spot(x: p.x, y: p.y)
             world.face.look(spot.x * 0.8, spot.y * 0.8, for: 0.9)
             world.stir()
-        }
-
-        override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
-            let v = pan.velocity(in: self)
-            return abs(v.x) > abs(v.y)
         }
 
         @objc private func pan(_ pan: UIPanGestureRecognizer) {
