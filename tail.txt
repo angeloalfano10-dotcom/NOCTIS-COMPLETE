@@ -1,0 +1,60 @@
+Test Suite 'CaseModelTests' passed at 2026-12-23 01:27:55.465.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.166 (0.170) seconds
+Test Suite 'DesignTests' started at 2026-12-23 01:27:55.466.
+Test Case '-[NOCTISTests.DesignTests testEachWeightIsReallyHeavierThanTheLast]' started.
+Test Case '-[NOCTISTests.DesignTests testEachWeightIsReallyHeavierThanTheLast]' passed (0.007 seconds).
+Test Case '-[NOCTISTests.DesignTests testEveryKindOfSleepIsExplained]' started.
+Test Case '-[NOCTISTests.DesignTests testEveryKindOfSleepIsExplained]' passed (0.003 seconds).
+Test Case '-[NOCTISTests.DesignTests testGlyphsAllHaveShapes]' started.
+Test Case '-[NOCTISTests.DesignTests testGlyphsAllHaveShapes]' passed (0.008 seconds).
+Test Case '-[NOCTISTests.DesignTests testLicenceAndPrivacyManifestShipInTheApp]' started.
+Test Case '-[NOCTISTests.DesignTests testLicenceAndPrivacyManifestShipInTheApp]' passed (0.002 seconds).
+Test Case '-[NOCTISTests.DesignTests testLicenceTextsReadOnAPhone]' started.
+Test Case '-[NOCTISTests.DesignTests testLicenceTextsReadOnAPhone]' passed (0.015 seconds).
+Test Case '-[NOCTISTests.DesignTests testManropeIsBundledInAllFiveWeights]' started.
+Test Case '-[NOCTISTests.DesignTests testManropeIsBundledInAllFiveWeights]' passed (0.009 seconds).
+Test Case '-[NOCTISTests.DesignTests testNoPhoneMicrophoneOrBackgroundAudio]' started.
+Test Case '-[NOCTISTests.DesignTests testNoPhoneMicrophoneOrBackgroundAudio]' passed (0.002 seconds).
+Test Case '-[NOCTISTests.DesignTests testSoraIsBundledInAllFiveWeights]' started.
+Test Case '-[NOCTISTests.DesignTests testSoraIsBundledInAllFiveWeights]' passed (0.007 seconds).
+Test Case '-[NOCTISTests.DesignTests testTextStaysReadableInLightAndDark]' started.
+Test Case '-[NOCTISTests.DesignTests testTextStaysReadableInLightAndDark]' passed (0.013 seconds).
+Test Case '-[NOCTISTests.DesignTests testTheBigNumbersAreThin]' started.
+Test Case '-[NOCTISTests.DesignTests testTheBigNumbersAreThin]' passed (0.003 seconds).
+Test Case '-[NOCTISTests.DesignTests testTheCardsWordsReadOnTheNight]' started.
+Test Case '-[NOCTISTests.DesignTests testTheCardsWordsReadOnTheNight]' passed (0.002 seconds).
+Test Case '-[NOCTISTests.DesignTests testTheSleepColoursReadOnTheNight]' started.
+Test Case '-[NOCTISTests.DesignTests testTheSleepColoursReadOnTheNight]' passed (0.002 seconds).
+Test Case '-[NOCTISTests.DesignTests testWordsOnTheNightStayReadable]' started.
+Test Case '-[NOCTISTests.DesignTests testWordsOnTheNightStayReadable]' passed (0.002 seconds).
+Test Suite 'DesignTests' passed at 2026-12-23 01:27:55.870.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.075 (0.404) seconds
+Test Suite 'FirmwarePreviewEntryTests' started at 2026-12-23 01:27:55.893.
+Test Case '-[NOCTISTests.FirmwarePreviewEntryTests testDevicePreviewEntryRunsRealAppCommandsAndSampleBridge]' started.
+2026-12-23 01:27:56.128395+0000 NOCTIS[14503:59756] [General] Failed to send CA Event for app launch measurements for ca_event_type: 1 event_name: com.apple.app_launch_measurement.ExtendedLaunchMetrics
+Test Case '-[NOCTISTests.FirmwarePreviewEntryTests testDevicePreviewEntryRunsRealAppCommandsAndSampleBridge]' passed (0.943 seconds).
+Test Suite 'FirmwarePreviewEntryTests' passed at 2026-12-23 01:27:56.839.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.943 (0.946) seconds
+Test Suite 'SecretDemoTests' started at 2026-12-23 01:27:56.840.
+Test Case '-[NOCTISTests.SecretDemoTests testAPauseStartsTheCountAgain]' started.
+Test Case '-[NOCTISTests.SecretDemoTests testAPauseStartsTheCountAgain]' passed (0.007 seconds).
+Test Case '-[NOCTISTests.SecretDemoTests testItCountsAgainAfterOpening]' started.
+Test Case '-[NOCTISTests.SecretDemoTests testItCountsAgainAfterOpening]' passed (0.158 seconds).
+Test Case '-[NOCTISTests.SecretDemoTests testSevenQuickTapsOpenTheDemo]' started.
+Test Case '-[NOCTISTests.SecretDemoTests testSevenQuickTapsOpenTheDemo]' passed (0.002 seconds).
+Test Suite 'SecretDemoTests' passed at 2026-12-23 01:27:57.013.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.167 (0.173) seconds
+Test Suite 'NOCTISTests.xctest' passed at 2026-12-23 01:27:57.013.
+	 Executed 22 tests, with 0 failures (0 unexpected) in 1.575 (1.967) seconds
+Test Suite 'All tests' passed at 2026-12-23 01:27:57.014.
+	 Executed 22 tests, with 0 failures (0 unexpected) in 1.575 (1.972) seconds
+2026-12-23 01:28:01.523 xcodebuild[6367:36973] [MT] IDETestOperationsObserverDebug: 208.776 elapsed -- Testing started completed.
+2026-12-23 01:28:01.523 xcodebuild[6367:36973] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-23 01:28:01.523 xcodebuild[6367:36973] [MT] IDETestOperationsObserverDebug: 208.776 sec, +208.776 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/r.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
