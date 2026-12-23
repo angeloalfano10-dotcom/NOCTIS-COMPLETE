@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     name: Build
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     defaults: {run: {working-directory: apps/ios}}
     env:
@@ -59,8 +59,8 @@ jobs:
   tests:
     name: Tests (${{ matrix.name }})
     needs: build
-    runs-on: macos-26
-    timeout-minutes: 35
+    runs-on: macos-26-intel
+    timeout-minutes: 75
     permissions:
       contents: write
     strategy:
@@ -75,7 +75,7 @@ jobs:
           name: products
           path: products
       - name: Test
-        timeout-minutes: 28
+        timeout-minutes: 65
         run: |
           mkdir -p out
           # Artifacts forget which files may run.
@@ -90,10 +90,19 @@ jobs:
                   if d['name']=='iPhone 17 Pro' and (best is None or v>best[0]): best=(v,d['udid'])
           print(best[1])")
           xcrun simctl boot "$udid" || true; xcrun simctl bootstatus "$udid" > /dev/null
-          xcodebuild test-without-building -xctestrun "$(ls products/*.xctestrun | head -1)" -destination "id=$udid" \
-            ${{ matrix.only }} -resultBundlePath "$RUNNER_TEMP/r.xcresult" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 \
-            2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E "Test Case .*(started|passed|failed)|error:|Executed|crash|exceeded" | tee out/log.txt || true
+          # A slow Intel Mac sometimes can't start the UI test runner at all. That says nothing about the app: try again.
+          sleep 60
+          for try in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/r.xcresult"
+            xcodebuild test-without-building -xctestrun "$(ls products/*.xctestrun | head -1)" -destination "id=$udid" \
+              ${{ matrix.only }} -resultBundlePath "$RUNNER_TEMP/r.xcresult" -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 \
+              2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E "Test Case .*(started|passed|failed)|error:|Executed|crash|exceeded" | tee out/log.txt || true
+            grep -qE "Timed out while loading Accessibility|failed to initialize for UI testing" "$RUNNER_TEMP/all.log" || break
+            echo "The test runner didn't start (try $try)"
+            xcrun simctl shutdown "$udid" || true; xcrun simctl erase "$udid" || true
+            xcrun simctl boot "$udid" || true; xcrun simctl bootstatus "$udid" > /dev/null; sleep 90
+          done
       - name: What was seen
         if: always()
         run: |
