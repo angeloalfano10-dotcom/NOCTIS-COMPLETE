@@ -1,0 +1,6 @@
+Test Case '-[NOCTISUITests.ReviewerPathTests testASwipeThatBeginsOnTheDeviceStillScrollsThePage]' started.
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTISUITests/ReviewerPathTests.swift:119: error: -[NOCTISUITests.ReviewerPathTests testASwipeThatBeginsOnTheDeviceStillScrollsThePage] : failed - A quick swipe on the device doesn't scroll (1120.2083333333333 to 1120.2083333333333); from bare page: 500.6666666666667; device (0.0, -525.6666666666666, 402.0, 400.0)
+Test Case '-[NOCTISUITests.ReviewerPathTests testASwipeThatBeginsOnTheDeviceStillScrollsThePage]' failed (235.988 seconds).
+	 Executed 1 test, with 1 failure (0 unexpected) in 235.988 (235.999) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 235.988 (236.002) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 235.988 (236.006) seconds

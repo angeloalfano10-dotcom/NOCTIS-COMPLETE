@@ -1,0 +1,60 @@
+Test Suite 'ReviewerPathTests' started at 2026-12-23 04:04:49.080.
+Test Case '-[NOCTISUITests.ReviewerPathTests testASwipeThatBeginsOnTheDeviceStillScrollsThePage]' started.
+    t =     0.01s Start Test at 2026-12-23 04:04:49.092
+    t =     2.39s Set Up
+    t =     2.51s Open tech.offhours.noctis
+    t =     2.51s     Launch tech.offhours.noctis
+2026-12-23 04:05:11.756 xcodebuild[6301:35535] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-23 04:05:11.756 xcodebuild[6301:35535] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =    72.78s         Setting up automation session
+    t =    83.88s         Wait for tech.offhours.noctis to idle
+    t =   103.13s Waiting 15.0s for Button (First Match) to exist
+    t =   104.19s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =   104.19s         Checking existence of `Button (First Match)`
+    t =   118.43s         Capturing element debug description
+    t =   118.44s     Checking existence of `Button (First Match)`
+    t =   128.44s Find the Button (First Match)
+    t =   131.26s Checking existence of `"NOCTIS bedside clock" Any`
+    t =   133.93s Swipe up "NOCTIS bedside clock" Any
+    t =   133.93s     Wait for tech.offhours.noctis to idle
+    t =   133.96s     Find the "NOCTIS bedside clock" Any
+    t =   139.02s     Check for interrupting elements affecting "NOCTIS bedside clock" Button
+    t =   159.48s     Synthesize event
+    t =   170.16s     Wait for tech.offhours.noctis to idle
+    t =   173.21s Find the "Voice and personality, Calm, female" Button
+    t =   191.32s Added attachment named 'swipe-did-nothing'
+    t =   191.34s Press Target Application 'tech.offhours.noctis'[0.03, 0.70] for 0.1 seconds, then drag to Target Application 'tech.offhours.noctis'[0.03, 0.25] with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =   191.34s     Wait for tech.offhours.noctis to idle
+    t =   191.47s     Find the Target Application 'tech.offhours.noctis'
+    t =   192.85s     Check for interrupting elements affecting "NOCTIS" Application
+    t =   193.69s     Synthesize event
+    t =   193.92s         Find the Target Application 'tech.offhours.noctis'
+    t =   194.61s         Find the Target Application 'tech.offhours.noctis'
+    t =   195.55s         Find the Target Application 'tech.offhours.noctis'
+    t =   196.03s         Find the Target Application 'tech.offhours.noctis'
+    t =   196.94s         Find the Target Application 'tech.offhours.noctis'
+    t =   198.94s     Wait for tech.offhours.noctis to idle
+    t =   201.76s Find the "Voice and personality, Calm, female" Button
+    t =   202.69s Find the "NOCTIS bedside clock" Button
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/App/NOCTISUITests/ReviewerPathTests.swift:119: error: -[NOCTISUITests.ReviewerPathTests testASwipeThatBeginsOnTheDeviceStillScrollsThePage] : failed - A quick swipe on the device doesn't scroll (1120.2083333333333 to 1120.2083333333333); from bare page: 500.6666666666667; device (0.0, -525.6666666666666, 402.0, 400.0)
+    t =   235.19s Tear Down
+Test Case '-[NOCTISUITests.ReviewerPathTests testASwipeThatBeginsOnTheDeviceStillScrollsThePage]' failed (235.988 seconds).
+Test Suite 'ReviewerPathTests' failed at 2026-12-23 04:08:45.079.
+	 Executed 1 test, with 1 failure (0 unexpected) in 235.988 (235.999) seconds
+Test Suite 'NOCTISUITests.xctest' failed at 2026-12-23 04:08:45.081.
+	 Executed 1 test, with 1 failure (0 unexpected) in 235.988 (236.002) seconds
+Test Suite 'Selected tests' failed at 2026-12-23 04:08:45.082.
+	 Executed 1 test, with 1 failure (0 unexpected) in 235.988 (236.006) seconds
+2026-12-23 04:12:22.204 xcodebuild[6301:35535] [MT] IDETestOperationsObserverDebug: 673.871 elapsed -- Testing started completed.
+2026-12-23 04:12:22.205 xcodebuild[6301:35535] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-23 04:12:22.205 xcodebuild[6301:35535] [MT] IDETestOperationsObserverDebug: 673.871 sec, +673.870 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/r.xcresult
+
+Failing tests:
+	ReviewerPathTests.testASwipeThatBeginsOnTheDeviceStillScrollsThePage()
+
+** TEST EXECUTE FAILED **
+
+Testing started

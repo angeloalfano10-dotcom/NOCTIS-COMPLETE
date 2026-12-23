@@ -1,0 +1,5 @@
+Query chain:
+ →Find: Target Application 'tech.offhours.noctis'
+  ↪︎Find: Descendants matching type Button
+    ↪︎Find: Elements matching predicate 'label BEGINSWITH "Voice and personality"'
+      ↪︎Find: First Match

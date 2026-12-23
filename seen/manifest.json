@@ -1,0 +1,62 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "50382EF1-04F4-4A89-BFFA-FAB16BF8C6AF",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "UI Snapshot 2026-12-23 at 04.08.02 AM",
+        "timestamp" : 1797998882.992
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "4AD12D80-4786-484D-90BA-0A3F4CFE067E",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Synthesized Event 2026-12-23 at 04.08.08 AM",
+        "timestamp" : 1797998888.015
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "8FC2882A-4884-43A6-B842-F7EA20C7C939.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "swipe-did-nothing_0_D32E1BAE-3CBF-4405-8615-38B411E3D540.png",
+        "timestamp" : 1797998880.398
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "8FB73C4E-2348-48CD-85A0-B7E1E58C7F28",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Synthesized Event 2026-12-23 at 04.07.39 AM",
+        "timestamp" : 1797998859.211
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "36F7D7A5-CB2B-447D-AE10-169BD3EB25E4.txt",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Debug description for `Button (First Match)`_0_623AF2EF-A22B-46BA-A789-E58B79CFBDCC.txt",
+        "timestamp" : 1797998807.515
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "7D5FB030-AD1E-4E46-9BDF-4B23057BA4C0.mp4",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Screen Recording 2026-12-23 at 04.04.51 AM.mp4",
+        "timestamp" : 1797998691.446
+      }
+    ],
+    "testIdentifier" : "ReviewerPathTests/testASwipeThatBeginsOnTheDeviceStillScrollsThePage()",
+    "testIdentifierURL" : "test://com.apple.xcode/NOCTIS/NOCTISUITests/ReviewerPathTests/testASwipeThatBeginsOnTheDeviceStillScrollsThePage"
+  }
+]
