@@ -17,7 +17,7 @@ enum Design {
 
 /// A drag that gives up as soon as the finger goes up or down, a few points in, so the page's own scroll takes the finger at once.
 /// (Deciding only when the drag was recognised, ten points in, left a swipe that began on NOCTIS without scrolling the page.)
-private final class SidewaysPan: UIPanGestureRecognizer {
+private final class DeviceSidePan: UIPanGestureRecognizer {
     private var start = CGPoint.zero
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -57,7 +57,7 @@ struct NoctisTouch: UIViewRepresentable {
         init() {
             super.init(frame: .zero)
             backgroundColor = .clear
-            let pan = SidewaysPan(target: self, action: #selector(pan(_:)))
+            let pan = DeviceSidePan(target: self, action: #selector(pan(_:)))
             pan.delegate = self
             pan.maximumNumberOfTouches = 1
             addGestureRecognizer(pan)
