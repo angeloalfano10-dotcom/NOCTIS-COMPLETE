@@ -1,0 +1,713 @@
+[0/1] Planning build
+Test Suite 'All tests' started at 2026-12-23 11:48:53.487.
+Test Suite 'NoctisCorePackageTests.xctest' started at 2026-12-23 11:48:53.489.
+Test Suite 'AppModelTests' started at 2026-12-23 11:48:53.489.
+Test Case '-[NoctisCoreTests.AppModelTests testAForecastForAPlaceThatWasLeftIsDropped]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAForecastForAPlaceThatWasLeftIsDropped]' passed (0.488 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAGuestCanClearThePhone]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAGuestCanClearThePhone]' passed (0.041 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testALinkedPhoneChecksNoctisAndTheCalendar]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testALinkedPhoneChecksNoctisAndTheCalendar]' passed (0.015 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testALinkThatCannotBeSavedIsNotKept]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testALinkThatCannotBeSavedIsNotKept]' passed (0.028 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAnEditMadeWhileAnotherIsOnItsWayIsNotLost]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAnEditMadeWhileAnotherIsOnItsWayIsNotLost]' passed (0.046 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAnUnansweringNoctisCanAlwaysBeUnlinked]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAnUnansweringNoctisCanAlwaysBeUnlinked]' passed (0.180 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAnUnchangedAppleCalendarIsNotSentAgain]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAnUnchangedAppleCalendarIsNotSentAgain]' passed (0.113 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAppleCalendarShowsWithGoogleAndGoesToNoctis]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAppleCalendarShowsWithGoogleAndGoesToNoctis]' passed (0.025 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAppleCalendarWorksWithoutALinkedNoctis]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAppleCalendarWorksWithoutALinkedNoctis]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAToastFadesByItself]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAToastFadesByItself]' passed (0.206 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testAWrongCodeLeavesThePhoneUnlinkedWithWordsToActOn]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testAWrongCodeLeavesThePhoneUnlinkedWithWordsToActOn]' passed (0.314 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testBrightnessOnlyWhenReportedAndWithinLimits]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testBrightnessOnlyWhenReportedAndWithinLimits]' passed (0.019 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testCachedTimeAndMismatchedAcknowledgement]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testCachedTimeAndMismatchedAcknowledgement]' passed (0.029 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testCallsCloseTogetherAreSkippedUnlessForced]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testCallsCloseTogetherAreSkippedUnlessForced]' passed (0.176 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testChangesMadeOfflineWaitAndGoAtTheNextContact]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testChangesMadeOfflineWaitAndGoAtTheNextContact]' passed (0.882 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testConnectingAndDisconnecting]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testConnectingAndDisconnecting]' passed (0.047 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testConnectingNeedsALink]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testConnectingNeedsALink]' passed (0.005 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingEverythingAlsoAsksNoctisToForget]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingEverythingAlsoAsksNoctisToForget]' passed (0.051 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingEverythingUsesOneForgetWhenTheBridgeKnowsIt]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingEverythingUsesOneForgetWhenTheBridgeKnowsIt]' passed (0.019 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingGoesInTheRightOrder]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingGoesInTheRightOrder]' passed (0.055 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingThatFailsKeepsTheAccountAndSaysWhy]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingThatFailsKeepsTheAccountAndSaysWhy]' passed (0.013 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingThatNeedsAFreshSignInKeepsThePhoneUntilItSucceeds]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testDeletingThatNeedsAFreshSignInKeepsThePhoneUntilItSucceeds]' passed (0.049 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testForecastFailureIsSaidAndKeepsTheLastOne]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testForecastFailureIsSaidAndKeepsTheLastOne]' passed (0.185 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testLinkingRunsInTheModelAndLandsOnline]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testLinkingRunsInTheModelAndLandsOnline]' passed (0.015 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testManyRefreshesAreOneAskAndNeverLeaveItStuckOnChecking]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testManyRefreshesAreOneAskAndNeverLeaveItStuckOnChecking]' passed (0.171 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNewPhoneShowsWelcomeThenSetupThenMain]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNewPhoneShowsWelcomeThenSetupThenMain]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNoCalendarMeansNoEventsRequest]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNoCalendarMeansNoEventsRequest]' passed (0.015 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNoConnectionAndRateLimitAreSaidInWords]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNoConnectionAndRateLimitAreSaidInWords]' passed (0.034 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNoctisBeingOutOfReachDoesNotHoldDeletionUp]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNoctisBeingOutOfReachDoesNotHoldDeletionUp]' passed (3.703 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNoctisForgettingThePhoneIsSaidAndClearsTheLink]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNoctisForgettingThePhoneIsSaidAndClearsTheLink]' passed (0.049 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNoctisLearnsTheNameWhenItHasNone]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNoctisLearnsTheNameWhenItHasNone]' passed (0.015 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNoPlaceAndNoGuessSaysSo]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNoPlaceAndNoGuessSaysSo]' passed (0.010 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNothingIsSentAndNoCodeIsTriedBeforeTheOwnerAgrees]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNothingIsSentAndNoCodeIsTriedBeforeTheOwnerAgrees]' passed (0.093 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testNothingLinkedMeansUnlinkedAndTheForecastLoads]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testNothingLinkedMeansUnlinkedAndTheForecastLoads]' passed (0.005 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testOfflineThenBackOnlineChecksAgain]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testOfflineThenBackOnlineChecksAgain]' passed (0.814 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testPeopleAreCleanedKeptAndAdopted]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testPeopleAreCleanedKeptAndAdopted]' passed (0.039 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testReceiptSurvivesUpgradeButCannotAuthorizeEdits]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testReceiptSurvivesUpgradeButCannotAuthorizeEdits]' passed (0.043 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testRefusedCalendarAccessSendsNothing]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testRefusedCalendarAccessSendsNothing]' passed (0.025 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testSettingsChosenBeforeLinkingGoToNoctis]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testSettingsChosenBeforeLinkingGoToNoctis]' passed (0.022 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testSignedInOwnerSkipsWelcome]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testSignedInOwnerSkipsWelcome]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testSignInDefaultsWhatNoctisCallsThem]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testSignInDefaultsWhatNoctisCallsThem]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testSigningOutKeepsTheLinkAndSettings]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testSigningOutKeepsTheLinkAndSettings]' passed (0.019 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testSkipAndUndoNextAlarm]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testSkipAndUndoNextAlarm]' passed (0.035 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testTakingTheAgreementBackAsksNoctisToForgetAndUnlinks]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testTakingTheAgreementBackAsksNoctisToForgetAndUnlinks]' passed (0.066 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testTheAgreementIsKeptOnThePhoneAndOldFilesStillRead]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testTheAgreementIsKeptOnThePhoneAndOldFilesStillRead]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testTurningAppleCalendarOffTellsNoctisOnce]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testTurningAppleCalendarOffTellsNoctisOnce]' passed (0.039 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testUnlinkingTellsNoctisAndStopsAskingThings]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testUnlinkingTellsNoctisAndStopsAskingThings]' passed (0.110 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testWhatNoctisChangedByVoiceComesBackUnlessEditsAreWaiting]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testWhatNoctisChangedByVoiceComesBackUnlessEditsAreWaiting]' passed (0.847 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testWithdrawingWhileNoctisIsOutOfReachStillUnlinksAndSaysWhatIsLeft]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testWithdrawingWhileNoctisIsOutOfReachStillUnlinksAndSaysWhatIsLeft]' passed (3.705 seconds).
+Test Case '-[NoctisCoreTests.AppModelTests testWithdrawingWithoutAnyLinkJustTakesTheAgreementBack]' started.
+Test Case '-[NoctisCoreTests.AppModelTests testWithdrawingWithoutAnyLinkJustTakesTheAgreementBack]' passed (0.015 seconds).
+Test Suite 'AppModelTests' passed at 2026-12-23 11:49:06.403.
+	 Executed 50 tests, with 0 failures (0 unexpected) in 12.888 (12.914) seconds
+Test Suite 'AtmosphereTests' started at 2026-12-23 11:49:06.403.
+Test Case '-[NoctisCoreTests.AtmosphereTests testEveningIsAmberAndTheSmallHoursAreBlue]' started.
+Test Case '-[NoctisCoreTests.AtmosphereTests testEveningIsAmberAndTheSmallHoursAreBlue]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.AtmosphereTests testMinuteOfDayFollowsTheCalendar]' started.
+Test Case '-[NoctisCoreTests.AtmosphereTests testMinuteOfDayFollowsTheCalendar]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.AtmosphereTests testTheGlowIsContinuousAndWrapsAtMidnight]' started.
+Test Case '-[NoctisCoreTests.AtmosphereTests testTheGlowIsContinuousAndWrapsAtMidnight]' passed (0.140 seconds).
+Test Suite 'AtmosphereTests' passed at 2026-12-23 11:49:06.547.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.143 (0.144) seconds
+Test Suite 'BedsideTests' started at 2026-12-23 11:49:06.547.
+Test Case '-[NoctisCoreTests.BedsideTests testAlarmOptions]' started.
+Test Case '-[NoctisCoreTests.BedsideTests testAlarmOptions]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.BedsideTests testBoardDateAndSkip]' started.
+Test Case '-[NoctisCoreTests.BedsideTests testBoardDateAndSkip]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.BedsideTests testMissingIntervalsAreNotQuietSleep]' started.
+Test Case '-[NoctisCoreTests.BedsideTests testMissingIntervalsAreNotQuietSleep]' passed (0.002 seconds).
+Test Suite 'BedsideTests' passed at 2026-12-23 11:49:06.557.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+Test Suite 'BenTasksTests' started at 2026-12-23 11:49:06.557.
+Test Case '-[NoctisCoreTests.BenTasksTests testAlarmSaveRevisionConflictRefreshesAndMatchesReturnedState]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testAlarmSaveRevisionConflictRefreshesAndMatchesReturnedState]' passed (0.873 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testAlarmTimelineMidnightRolloverDisabledSunriseAndSerialization]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testAlarmTimelineMidnightRolloverDisabledSunriseAndSerialization]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testLegacyReportJSONDecodesCleanlyAsSoundOnly]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testLegacyReportJSONDecodesCleanlyAsSoundOnly]' passed (0.012 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testSilentNoisyPartialAndAllMissingFixtures]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testSilentNoisyPartialAndAllMissingFixtures]' passed (0.071 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testTonightSixStatesAndVoiceOverDistinction]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testTonightSixStatesAndVoiceOverDistinction]' passed (0.309 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testVisualIdentityRGB565AndEyeProportions]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testVisualIdentityRGB565AndEyeProportions]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testWeeklySleepReviewSixAndEightHoursEmptyMidnightTimezoneAndDuplicates]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testWeeklySleepReviewSixAndEightHoursEmptyMidnightTimezoneAndDuplicates]' passed (0.259 seconds).
+Test Case '-[NoctisCoreTests.BenTasksTests testWidgetStatesShortcutRefusalAndHealthDenial]' started.
+Test Case '-[NoctisCoreTests.BenTasksTests testWidgetStatesShortcutRefusalAndHealthDenial]' passed (0.044 seconds).
+Test Suite 'BenTasksTests' passed at 2026-12-23 11:49:08.133.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1.571 (1.576) seconds
+Test Suite 'BridgeE2ETests' started at 2026-12-23 11:49:08.133.
+Test Case '-[NoctisCoreTests.BridgeE2ETests testWholeConversationWithTheRealBridge]' started.
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/BridgeE2ETests.swift:11: -[NoctisCoreTests.BridgeE2ETests testWholeConversationWithTheRealBridge] : Test skipped - needs Tools/e2e/run.sh
+Test Case '-[NoctisCoreTests.BridgeE2ETests testWholeConversationWithTheRealBridge]' skipped (0.006 seconds).
+Test Suite 'BridgeE2ETests' passed at 2026-12-23 11:49:08.140.
+	 Executed 1 test, with 1 test skipped and 0 failures (0 unexpected) in 0.006 (0.007) seconds
+Test Suite 'BridgeTests' started at 2026-12-23 11:49:08.140.
+Test Case '-[NoctisCoreTests.BridgeTests testAMessageTooBigForTheRelayIsRefusedBeforeSending]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testAMessageTooBigForTheRelayIsRefusedBeforeSending]' passed (0.009 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testCancellingARequestStopsIt]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testCancellingARequestStopsIt]' passed (0.070 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testConnectGivesALinkOrSaysConnected]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testConnectGivesALinkOrSaysConnected]' passed (0.015 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testContactsAreCleanedBeforeTheySend]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testContactsAreCleanedBeforeTheySend]' passed (0.013 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testDisconnectEventsAndUnlink]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testDisconnectEventsAndUnlink]' passed (0.821 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testErrorsFromNoctisBecomeRefusals]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testErrorsFromNoctisBecomeRefusals]' passed (0.013 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testHelloAsksAndReadsTheState]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testHelloAsksAndReadsTheState]' passed (0.010 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testNoAnswerIsNotAnError_ItIsNoAnswer]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testNoAnswerIsNotAnError_ItIsNoAnswer]' passed (0.815 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testRelayProblemsBecomeOffline]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testRelayProblemsBecomeOffline]' passed (0.008 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testRepliesForOtherRequestsAreIgnored]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testRepliesForOtherRequestsAreIgnored]' passed (0.010 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testSettingsAreSentAndTheBridgesVersionComesBack]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testSettingsAreSentAndTheBridgesVersionComesBack]' passed (0.010 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testTheRequestOpensWithTheUpTopicAsAssociatedData]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testTheRequestOpensWithTheUpTopicAsAssociatedData]' passed (0.010 seconds).
+Test Case '-[NoctisCoreTests.BridgeTests testTwelveLongPeopleStillFitInOneMessage]' started.
+Test Case '-[NoctisCoreTests.BridgeTests testTwelveLongPeopleStillFitInOneMessage]' passed (0.017 seconds).
+Test Suite 'BridgeTests' passed at 2026-12-23 11:49:10.095.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 1.822 (1.955) seconds
+Test Suite 'CalendarDisconnectTests' started at 2026-12-23 11:49:10.095.
+Test Case '-[NoctisCoreTests.CalendarDisconnectTests testDisconnectClearsAnAcceptedUploadWithALostReply]' started.
+Test Case '-[NoctisCoreTests.CalendarDisconnectTests testDisconnectClearsAnAcceptedUploadWithALostReply]' passed (0.838 seconds).
+Test Case '-[NoctisCoreTests.CalendarDisconnectTests testDisconnectDuringCalendarReadDoesNotResurfaceEvents]' started.
+Test Case '-[NoctisCoreTests.CalendarDisconnectTests testDisconnectDuringCalendarReadDoesNotResurfaceEvents]' passed (0.016 seconds).
+Test Case '-[NoctisCoreTests.CalendarDisconnectTests testFailedDisconnectIsRetriedWithoutSendingTheEventsAgain]' started.
+Test Case '-[NoctisCoreTests.CalendarDisconnectTests testFailedDisconnectIsRetriedWithoutSendingTheEventsAgain]' passed (0.045 seconds).
+Test Suite 'CalendarDisconnectTests' passed at 2026-12-23 11:49:10.995.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.899 (0.900) seconds
+Test Suite 'CaseSpeckleTests' started at 2026-12-23 11:49:10.995.
+Test Case '-[NoctisCoreTests.CaseSpeckleTests testSpecklesAreTheSameEveryTime]' started.
+Test Case '-[NoctisCoreTests.CaseSpeckleTests testSpecklesAreTheSameEveryTime]' passed (0.001 seconds).
+Test Suite 'CaseSpeckleTests' passed at 2026-12-23 11:49:10.997.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'CurrentWeatherTests' started at 2026-12-23 11:49:10.997.
+Test Case '-[NoctisCoreTests.CurrentWeatherTests testNoCurrentBlockIsUnavailable]' started.
+Test Case '-[NoctisCoreTests.CurrentWeatherTests testNoCurrentBlockIsUnavailable]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.CurrentWeatherTests testTheWeatherNowWithTheSunsTimesInThePlacesOwnZone]' started.
+Test Case '-[NoctisCoreTests.CurrentWeatherTests testTheWeatherNowWithTheSunsTimesInThePlacesOwnZone]' passed (0.006 seconds).
+Test Suite 'CurrentWeatherTests' passed at 2026-12-23 11:49:11.005.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'DeviceAlarmTests' started at 2026-12-23 11:49:11.005.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testAlarmsGoToNoctisAndComeBack]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testAlarmsGoToNoctisAndComeBack]' passed (0.009 seconds).
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testALightMomentIsStirringInTheLastMinute]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testALightMomentIsStirringInTheLastMinute]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testNoAlarmsInTheStateMeansNoctisCantTakeThem]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testNoAlarmsInTheStateMeansNoctisCantTakeThem]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testOnTheWire]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testOnTheWire]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testTheNextOfSeveral]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testTheNextOfSeveral]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testTodaysNoctisSaysItCantAndTheAppSaysSo]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testTodaysNoctisSaysItCantAndTheAppSaysSo]' passed (0.007 seconds).
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testWeekdayAlarmsSkipTheWeekend]' started.
+Test Case '-[NoctisCoreTests.DeviceAlarmTests testWeekdayAlarmsSkipTheWeekend]' passed (0.001 seconds).
+Test Suite 'DeviceAlarmTests' passed at 2026-12-23 11:49:11.028.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.021 (0.024) seconds
+Test Suite 'EyesTests' started at 2026-12-23 11:49:11.029.
+Test Case '-[NoctisCoreTests.EyesTests testAJumpInTimeIsHandledCalmly]' started.
+Test Case '-[NoctisCoreTests.EyesTests testAJumpInTimeIsHandledCalmly]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testChangingMoodWakesTheEyes]' started.
+Test Case '-[NoctisCoreTests.EyesTests testChangingMoodWakesTheEyes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testHopLiftsSquashesAndLandsAgain]' started.
+Test Case '-[NoctisCoreTests.EyesTests testHopLiftsSquashesAndLandsAgain]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testLayoutOfTheRestingEyes]' started.
+Test Case '-[NoctisCoreTests.EyesTests testLayoutOfTheRestingEyes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testLookingTowardATouchAndLettingGo]' started.
+Test Case '-[NoctisCoreTests.EyesTests testLookingTowardATouchAndLettingGo]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testReduceMotionKeepsEyesStillButBlinksInsteadOfHopping]' started.
+Test Case '-[NoctisCoreTests.EyesTests testReduceMotionKeepsEyesStillButBlinksInsteadOfHopping]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testShutEyesAreFlatAndLookingMovesThePair]' started.
+Test Case '-[NoctisCoreTests.EyesTests testShutEyesAreFlatAndLookingMovesThePair]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testSleepIsNearlyShutAndBreathesWithoutBlinking]' started.
+Test Case '-[NoctisCoreTests.EyesTests testSleepIsNearlyShutAndBreathesWithoutBlinking]' passed (0.010 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testStartsAtRestAndStaysInRange]' started.
+Test Case '-[NoctisCoreTests.EyesTests testStartsAtRestAndStaysInRange]' passed (0.183 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testTheSameSeedGivesTheSameBehaviour]' started.
+Test Case '-[NoctisCoreTests.EyesTests testTheSameSeedGivesTheSameBehaviour]' passed (0.016 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testThinkingLooksFromSideToSide]' started.
+Test Case '-[NoctisCoreTests.EyesTests testThinkingLooksFromSideToSide]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.EyesTests testWakeUpStartsShutAndOpens]' started.
+Test Case '-[NoctisCoreTests.EyesTests testWakeUpStartsShutAndOpens]' passed (0.001 seconds).
+Test Suite 'EyesTests' passed at 2026-12-23 11:49:11.261.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.227 (0.232) seconds
+Test Suite 'FirmwareModelTests' started at 2026-12-23 11:49:11.261.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testAnOldNoctisIsLeftAlone]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testAnOldNoctisIsLeftAlone]' passed (0.011 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testARefusedInstallShowsNoctisWordsAndChangesNothing]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testARefusedInstallShowsNoctisWordsAndChangesNothing]' passed (0.084 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testAutomaticCanBeSwitchedOff]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testAutomaticCanBeSwitchedOff]' passed (0.052 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testCheckingFindsTheUpdate]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testCheckingFindsTheUpdate]' passed (0.022 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testCheckingWithNothingNewSaysSo]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testCheckingWithNothingNewSaysSo]' passed (0.027 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testInstallDoesNotMistakeRebootOrOptimisticTextForSuccess]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testInstallDoesNotMistakeRebootOrOptimisticTextForSuccess]' passed (0.032 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testOfflineCachedReplyIsNotAnInstallAcknowledgement]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testOfflineCachedReplyIsNotAnInstallAcknowledgement]' passed (0.030 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testOlderClockWaitsRatherThanPretendingItCanQueue]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testOlderClockWaitsRatherThanPretendingItCanQueue]' passed (0.016 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testQueueAcknowledgementAndCancelArePinnedToTheVersionShown]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testQueueAcknowledgementAndCancelArePinnedToTheVersionShown]' passed (0.039 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testRollbackAfterRebootComesFromTheClock]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testRollbackAfterRebootComesFromTheClock]' passed (0.065 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testTheModelShowsTheVersionAndNothingElseWhenUpToDate]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testTheModelShowsTheVersionAndNothingElseWhenUpToDate]' passed (0.015 seconds).
+Test Case '-[NoctisCoreTests.FirmwareModelTests testThereIsNothingToInstallBeforeAnUpdateIsFound]' started.
+Test Case '-[NoctisCoreTests.FirmwareModelTests testThereIsNothingToInstallBeforeAnUpdateIsFound]' passed (0.010 seconds).
+Test Suite 'FirmwareModelTests' passed at 2026-12-23 11:49:11.672.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.403 (0.411) seconds
+Test Suite 'FirmwareTests' started at 2026-12-23 11:49:11.672.
+Test Case '-[NoctisCoreTests.FirmwareTests testAnOldNoctisHasNoFirmwareBlock]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testAnOldNoctisHasNoFirmwareBlock]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FirmwareTests testCheckInstallAndAutomaticReachNoctis]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testCheckInstallAndAutomaticReachNoctis]' passed (0.019 seconds).
+Test Case '-[NoctisCoreTests.FirmwareTests testNoctisSaysWhyNotNowInItsOwnWords]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testNoctisSaysWhyNotNowInItsOwnWords]' passed (0.008 seconds).
+Test Case '-[NoctisCoreTests.FirmwareTests testReadsEverythingNoctisSays]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testReadsEverythingNoctisSays]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.FirmwareTests testTheStateCarriesIt]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testTheStateCarriesIt]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FirmwareTests testUnknownStatesAndMissingCapabilitiesFailClosed]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testUnknownStatesAndMissingCapabilitiesFailClosed]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FirmwareTests testWireFieldsDistinguishQueueTrialVerificationAndRollback]' started.
+Test Case '-[NoctisCoreTests.FirmwareTests testWireFieldsDistinguishQueueTrialVerificationAndRollback]' passed (0.001 seconds).
+Test Suite 'FirmwareTests' passed at 2026-12-23 11:49:11.710.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.033 (0.037) seconds
+Test Suite 'FormattingTests' started at 2026-12-23 11:49:11.710.
+Test Case '-[NoctisCoreTests.FormattingTests testDayLabels]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testDayLabels]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.FormattingTests testEventTimes]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testEventTimes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FormattingTests testFirstEventPrefersATimedOne]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testFirstEventPrefersATimedOne]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FormattingTests testGreetingByHour]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testGreetingByHour]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FormattingTests testNowLineLikeTheSite]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testNowLineLikeTheSite]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FormattingTests testTomorrowKeyAcrossMonthsAndYears]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testTomorrowKeyAcrossMonthsAndYears]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.FormattingTests testWeatherLines]' started.
+Test Case '-[NoctisCoreTests.FormattingTests testWeatherLines]' passed (0.001 seconds).
+Test Suite 'FormattingTests' passed at 2026-12-23 11:49:11.721.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.008 (0.011) seconds
+Test Suite 'JSONTests' started at 2026-12-23 11:49:11.721.
+Test Case '-[NoctisCoreTests.JSONTests testHexRoundTrip]' started.
+Test Case '-[NoctisCoreTests.JSONTests testHexRoundTrip]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.JSONTests testNotJSON]' started.
+Test Case '-[NoctisCoreTests.JSONTests testNotJSON]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.JSONTests testPythonStyleSpacingParses]' started.
+Test Case '-[NoctisCoreTests.JSONTests testPythonStyleSpacingParses]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.JSONTests testReadsLeniently]' started.
+Test Case '-[NoctisCoreTests.JSONTests testReadsLeniently]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.JSONTests testUnicodeAndSlashes]' started.
+Test Case '-[NoctisCoreTests.JSONTests testUnicodeAndSlashes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.JSONTests testWritesCompactSortedText]' started.
+Test Case '-[NoctisCoreTests.JSONTests testWritesCompactSortedText]' passed (0.001 seconds).
+Test Suite 'JSONTests' passed at 2026-12-23 11:49:11.731.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.008 (0.010) seconds
+Test Suite 'ModelCodingTests' started at 2026-12-23 11:49:11.731.
+Test Case '-[NoctisCoreTests.ModelCodingTests testEmailRule]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testEmailRule]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testErrorsHaveCalmWordsAndNoShouting]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testErrorsHaveCalmWordsAndNoShouting]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testLinkRoundTripsForTheKeychain]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testLinkRoundTripsForTheKeychain]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testLocalDataSurvivesAFileRoundTripAndMissingKeys]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testLocalDataSurvivesAFileRoundTripAndMissingKeys]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testPersonNames]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testPersonNames]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testRecentTimesReadAsMinutesAgo]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testRecentTimesReadAsMinutesAgo]' passed (0.005 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testSettingsFromTheBridgeUseDefaultsForWhatItDoesNotKnow]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testSettingsFromTheBridgeUseDefaultsForWhatItDoesNotKnow]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testStateFromTheRealBridgesShape]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testStateFromTheRealBridgesShape]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.ModelCodingTests testTheLinkAndItsKeyAreNotPartOfTheFile]' started.
+Test Case '-[NoctisCoreTests.ModelCodingTests testTheLinkAndItsKeyAreNotPartOfTheFile]' passed (0.001 seconds).
+Test Suite 'ModelCodingTests' passed at 2026-12-23 11:49:11.755.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.019 (0.023) seconds
+Test Suite 'MoonPhaseTests' started at 2026-12-23 11:49:11.755.
+Test Case '-[NoctisCoreTests.MoonPhaseTests testKnownMoons]' started.
+Test Case '-[NoctisCoreTests.MoonPhaseTests testKnownMoons]' passed (0.001 seconds).
+Test Suite 'MoonPhaseTests' passed at 2026-12-23 11:49:11.756.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'NtfyRelayTests' started at 2026-12-23 11:49:11.756.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testAClosedStreamIsOpenedAgainFromTheLastTime]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testAClosedStreamIsOpenedAgainFromTheLastTime]' passed (0.081 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testAMessageSeenTwiceIsOnlyOfferedOnce]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testAMessageSeenTwiceIsOnlyOfferedOnce]' passed (0.403 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testARelayThatKeepsFailingEventuallyThrows]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testARelayThatKeepsFailingEventuallyThrows]' passed (0.062 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testATopicWithOddCharactersCannotChangeThePath]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testATopicWithOddCharactersCannotChangeThePath]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testCancellingStopsReadingAtOnce]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testCancellingStopsReadingAtOnce]' passed (0.125 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testMessagesThatAreNotJSONAreSkipped]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testMessagesThatAreNotJSONAreSkipped]' passed (0.039 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testNothingMatchingEndsAtTheDeadlineWithNil]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testNothingMatchingEndsAtTheDeadlineWithNil]' passed (0.307 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testPostFailures]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testPostFailures]' passed (0.840 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testPostSendsPlainTextAndReturnsTheRelaysTime]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testPostSendsPlainTextAndReturnsTheRelaysTime]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testReadsAMessageSplitAcrossPiecesAndSkipsOtherEvents]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testReadsAMessageSplitAcrossPiecesAndSkipsOtherEvents]' passed (0.048 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testSeveralLinesInOnePieceAndWindowsLineEndings]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testSeveralLinesInOnePieceAndWindowsLineEndings]' passed (0.009 seconds).
+Test Case '-[NoctisCoreTests.NtfyRelayTests testTooManyRequestsStopsAtOnce]' started.
+Test Case '-[NoctisCoreTests.NtfyRelayTests testTooManyRequestsStopsAtOnce]' passed (0.004 seconds).
+Test Suite 'NtfyRelayTests' passed at 2026-12-23 11:49:13.687.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 1.925 (1.931) seconds
+Test Suite 'PairingTests' started at 2026-12-23 11:49:13.687.
+Test Case '-[NoctisCoreTests.PairingTests testAChannelThatCouldChangeATopicIsRefused]' started.
+Test Case '-[NoctisCoreTests.PairingTests testAChannelThatCouldChangeATopicIsRefused]' passed (0.007 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testAnAnswerForAnotherNonceIsIgnored]' started.
+Test Case '-[NoctisCoreTests.PairingTests testAnAnswerForAnotherNonceIsIgnored]' passed (0.311 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testAnAnswerThatDoesNotOpenIsRefused]' started.
+Test Case '-[NoctisCoreTests.PairingTests testAnAnswerThatDoesNotOpenIsRefused]' passed (0.005 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testARefusalFromNoctisShowsItsWords]' started.
+Test Case '-[NoctisCoreTests.PairingTests testARefusalFromNoctisShowsItsWords]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testAWrongCodeGetsNoAnswerAndSaysSo]' started.
+Test Case '-[NoctisCoreTests.PairingTests testAWrongCodeGetsNoAnswerAndSaysSo]' passed (0.304 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testBoardNameDefaultsToNoctis]' started.
+Test Case '-[NoctisCoreTests.PairingTests testBoardNameDefaultsToNoctis]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testCancellingStopsTheWait]' started.
+Test Case '-[NoctisCoreTests.PairingTests testCancellingStopsTheWait]' passed (0.052 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testLinksWithTheRightCode]' started.
+Test Case '-[NoctisCoreTests.PairingTests testLinksWithTheRightCode]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testNormalizesWhatTheOwnerTypes]' started.
+Test Case '-[NoctisCoreTests.PairingTests testNormalizesWhatTheOwnerTypes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testNotSixDigitsNeverReachesTheRelay]' started.
+Test Case '-[NoctisCoreTests.PairingTests testNotSixDigitsNeverReachesTheRelay]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testOfflineAndRateLimit]' started.
+Test Case '-[NoctisCoreTests.PairingTests testOfflineAndRateLimit]' passed (0.009 seconds).
+Test Case '-[NoctisCoreTests.PairingTests testSilentNoctisIsTheSameAsAWrongCode]' started.
+Test Case '-[NoctisCoreTests.PairingTests testSilentNoctisIsTheSameAsAWrongCode]' passed (0.310 seconds).
+Test Suite 'PairingTests' passed at 2026-12-23 11:49:14.706.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 1.013 (1.019) seconds
+Test Suite 'RoomMeasurementTests' started at 2026-12-23 11:49:14.706.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testEveryWireValueIncludingMissingAndThreshold]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testEveryWireValueIncludingMissingAndThreshold]' passed (0.008 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testGapsSplitLouderPeriodsAndQuietStretches]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testGapsSplitLouderPeriodsAndQuietStretches]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testHealthIntervalsAreClippedMergedAndNeverInventTimeBetweenGaps]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testHealthIntervalsAreClippedMergedAndNeverInventTimeBetweenGaps]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testInvalidDurationCannotCreateAnUnboundedAllocation]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testInvalidDurationCannotCreateAnUnboundedAllocation]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testMissingJSONLevelIsNotAZeroReading]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testMissingJSONLevelIsNotAZeroReading]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testNoisyNightsStayInAverageAndDailySelectionDoesNotFavourQuiet]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testNoisyNightsStayInAverageAndDailySelectionDoesNotFavourQuiet]' passed (0.065 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testNoReadingsAreNotEquivalentToAQuietRoom]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testNoReadingsAreNotEquivalentToAQuietRoom]' passed (0.038 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testPartialFinalIntervalOutliersAndReplays]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testPartialFinalIntervalOutliersAndReplays]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testStartConsistencyUsesStartTimeNotFirstQuietPeriod]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testStartConsistencyUsesStartTimeNotFirstQuietPeriod]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testSummaryAndReviewBoundariesDependOnUsableWindows]' started.
+Test Case '-[NoctisCoreTests.RoomMeasurementTests testSummaryAndReviewBoundariesDependOnUsableWindows]' passed (0.015 seconds).
+Test Suite 'RoomMeasurementTests' passed at 2026-12-23 11:49:14.845.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.134 (0.138) seconds
+Test Suite 'SVGPathTests' started at 2026-12-23 11:49:14.845.
+Test Case '-[NoctisCoreTests.SVGPathTests testArcSweepFlagPicksTheSide]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testArcSweepFlagPicksTheSide]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testArcWithTooSmallRadiusIsScaledUp]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testArcWithTooSmallRadiusIsScaledUp]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testCloseGoesBackToTheStartOfTheSubpath]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testCloseGoesBackToTheStartOfTheSubpath]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testCrescentAndGoogleG]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testCrescentAndGoogleG]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testCubicAndSmoothCubic]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testCubicAndSmoothCubic]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testEveryIconReadsToTheSameBoxAsAReferenceReader]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testEveryIconReadsToTheSameBoxAsAReferenceReader]' passed (0.031 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testFlagsWrittenWithoutSpaces]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testFlagsWrittenWithoutSpaces]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testLinesAbsoluteRelativeAndImplicit]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testLinesAbsoluteRelativeAndImplicit]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testNumbersWithSignsDotsAndCommas]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testNumbersWithSignsDotsAndCommas]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testQuadraticBecomesCubic]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testQuadraticBecomesCubic]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testQuarterArcIsOneCurveThroughTheRightPoints]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testQuarterArcIsOneCurveThroughTheRightPoints]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SVGPathTests testUnknownCommandStopsInsteadOfGuessing]' started.
+Test Case '-[NoctisCoreTests.SVGPathTests testUnknownCommandStopsInsteadOfGuessing]' passed (0.001 seconds).
+Test Suite 'SVGPathTests' passed at 2026-12-23 11:49:14.898.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.048 (0.053) seconds
+Test Suite 'SkyFadeTests' started at 2026-12-23 11:49:14.898.
+Test Case '-[NoctisCoreTests.SkyFadeTests testAChangeDuringAFadeWaitsItsTurn]' started.
+Test Case '-[NoctisCoreTests.SkyFadeTests testAChangeDuringAFadeWaitsItsTurn]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SkyFadeTests testAChangeFadesOverSixSecondsAndNeverJumps]' started.
+Test Case '-[NoctisCoreTests.SkyFadeTests testAChangeFadesOverSixSecondsAndNeverJumps]' passed (0.022 seconds).
+Test Case '-[NoctisCoreTests.SkyFadeTests testTheSameSkyWithANewTemperatureDoesNotFade]' started.
+Test Case '-[NoctisCoreTests.SkyFadeTests testTheSameSkyWithANewTemperatureDoesNotFade]' passed (0.001 seconds).
+Test Suite 'SkyFadeTests' passed at 2026-12-23 11:49:14.923.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.024 (0.025) seconds
+Test Suite 'SkyTests' started at 2026-12-23 11:49:14.923.
+Test Case '-[NoctisCoreTests.SkyTests testADayChangesGraduallyEveryMinute]' started.
+Test Case '-[NoctisCoreTests.SkyTests testADayChangesGraduallyEveryMinute]' passed (10.366 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testAWeatherChangeBlendsFromOneSkyToTheOther]' started.
+Test Case '-[NoctisCoreTests.SkyTests testAWeatherChangeBlendsFromOneSkyToTheOther]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testNightIsDarkAndMiddayIsBright]' started.
+Test Case '-[NoctisCoreTests.SkyTests testNightIsDarkAndMiddayIsBright]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testNoSunsetInThePolarSummer]' started.
+Test Case '-[NoctisCoreTests.SkyTests testNoSunsetInThePolarSummer]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testOvercastLightIsSoftAndClearLightIsSharp]' started.
+Test Case '-[NoctisCoreTests.SkyTests testOvercastLightIsSoftAndClearLightIsSharp]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testRainMakesTheSillWet]' started.
+Test Case '-[NoctisCoreTests.SkyTests testRainMakesTheSillWet]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testSunriseAndSunsetInLimassolInDecember]' started.
+Test Case '-[NoctisCoreTests.SkyTests testSunriseAndSunsetInLimassolInDecember]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testTheArcRunsFromFootToFootOverTheTop]' started.
+Test Case '-[NoctisCoreTests.SkyTests testTheArcRunsFromFootToFootOverTheTop]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testTheShadowFallsAwayFromTheSun]' started.
+Test Case '-[NoctisCoreTests.SkyTests testTheShadowFallsAwayFromTheSun]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testTheSunStandsAboutThirtyTwoDegreesAtNoonInWinter]' started.
+Test Case '-[NoctisCoreTests.SkyTests testTheSunStandsAboutThirtyTwoDegreesAtNoonInWinter]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.SkyTests testWMOCodesBecomeWhatPeopleSee]' started.
+Test Case '-[NoctisCoreTests.SkyTests testWMOCodesBecomeWhatPeopleSee]' passed (0.001 seconds).
+Test Suite 'SkyTests' passed at 2026-12-23 11:49:25.309.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 10.380 (10.385) seconds
+Test Suite 'SleepScheduleTests' started at 2026-12-23 11:49:25.309.
+Test Case '-[NoctisCoreTests.SleepScheduleTests testAlarmIdeasPutTheGoalFirst]' started.
+Test Case '-[NoctisCoreTests.SleepScheduleTests testAlarmIdeasPutTheGoalFirst]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SleepScheduleTests testTooFewNightsHaveNoUsual]' started.
+Test Case '-[NoctisCoreTests.SleepScheduleTests testTooFewNightsHaveNoUsual]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.SleepScheduleTests testUsualTimesAcrossMidnight]' started.
+Test Case '-[NoctisCoreTests.SleepScheduleTests testUsualTimesAcrossMidnight]' passed (0.008 seconds).
+Test Suite 'SleepScheduleTests' passed at 2026-12-23 11:49:25.323.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.012 (0.014) seconds
+Test Suite 'SleepSessionTests' started at 2026-12-23 11:49:25.323.
+Test Case '-[NoctisCoreTests.SleepSessionTests testAForgottenNightEndsByItself]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testAForgottenNightEndsByItself]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testAMicrophoneThatIsOffIsSaidPlainlyAndNothingStarts]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testAMicrophoneThatIsOffIsSaidPlainlyAndNothingStarts]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testAnAlarmThatIsOffIsLeftAlone]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testAnAlarmThatIsOffIsLeftAlone]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testANightInterruptedByTheAppClosingIsKeptNextTime]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testANightInterruptedByTheAppClosingIsKeptNextTime]' passed (0.434 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testANoctisThatDidntTakeItIsToldAgainAtTheNextLightMoment]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testANoctisThatDidntTakeItIsToldAgainAtTheNextLightMoment]' passed (0.033 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testAShortTryIsNotKept]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testAShortTryIsNotKept]' passed (0.020 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testErasingStopsEverythingAndForgetsTheNights]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testErasingStopsEverythingAndForgetsTheNights]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testNoctisIsToldOnceAtALightMomentInsideTheWindow]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testNoctisIsToldOnceAtALightMomentInsideTheWindow]' passed (0.097 seconds).
+Test Case '-[NoctisCoreTests.SleepSessionTests testWithoutAWindowOrWithoutAlarmsItOnlyListens]' started.
+Test Case '-[NoctisCoreTests.SleepSessionTests testWithoutAWindowOrWithoutAlarmsItOnlyListens]' passed (0.065 seconds).
+Test Suite 'SleepSessionTests' passed at 2026-12-23 11:49:25.991.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.663 (0.669) seconds
+Test Suite 'SleepStagesTests' started at 2026-12-23 11:49:25.992.
+Test Case '-[NoctisCoreTests.SleepStagesTests testAFirstNightIsNotComparedWithAnything]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testAFirstNightIsNotComparedWithAnything]' passed (0.423 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testALongNoiseIsWaking]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testALongNoiseIsWaking]' passed (0.164 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testALoudRoomIsNotCalledSleep]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testALoudRoomIsNotCalledSleep]' passed (0.011 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testANightPrintsAsAClosedSolid]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testANightPrintsAsAClosedSolid]' passed (0.812 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testANightWithNothingHeardStillMakesGround]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testANightWithNothingHeardStillMakesGround]' passed (0.085 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testAUsualNightHasBelievableAmountsOfEachStage]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testAUsualNightHasBelievableAmountsOfEachStage]' passed (1.317 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testDeepSleepComesEarlyAndREMLate]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testDeepSleepComesEarlyAndREMLate]' passed (0.143 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testDeepSleepStandsHighestAndNothingIsBroken]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testDeepSleepStandsHighestAndNothingIsBroken]' passed (2.863 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testMissingTimeIsNeverSleep]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testMissingTimeIsNeverSleep]' passed (0.169 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testREMAndDeepNeverTouch]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testREMAndDeepNeverTouch]' passed (4.161 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testTheMonthReadsAndSpeaksPlainly]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testTheMonthReadsAndSpeaksPlainly]' passed (4.215 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testTheWakeTimeIsTheEndOfACycleNeverAfterTheAlarm]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testTheWakeTimeIsTheEndOfACycleNeverAfterTheAlarm]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.SleepStagesTests testYourOwnCycleLengthIsLearnedSlowly]' started.
+Test Case '-[NoctisCoreTests.SleepStagesTests testYourOwnCycleLengthIsLearnedSlowly]' passed (1.043 seconds).
+Test Suite 'SleepStagesTests' passed at 2026-12-23 11:49:41.405.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 15.407 (15.413) seconds
+Test Suite 'SleepTests' started at 2026-12-23 11:49:41.405.
+Test Case '-[NoctisCoreTests.SleepTests testAGapInListeningDoesNotInventQuietSlices]' started.
+Test Case '-[NoctisCoreTests.SleepTests testAGapInListeningDoesNotInventQuietSlices]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testANightSurvivesBeingSavedAndLegacyReportsStayReadable]' started.
+Test Case '-[NoctisCoreTests.SleepTests testANightSurvivesBeingSavedAndLegacyReportsStayReadable]' passed (0.024 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testAQuietRoomMakesQuietSlices]' started.
+Test Case '-[NoctisCoreTests.SleepTests testAQuietRoomMakesQuietSlices]' passed (0.023 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testAStillNightCountsObservedQuietTimeWithoutStageClaims]' started.
+Test Case '-[NoctisCoreTests.SleepTests testAStillNightCountsObservedQuietTimeWithoutStageClaims]' passed (0.018 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testDurations]' started.
+Test Case '-[NoctisCoreTests.SleepTests testDurations]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testNoSleepAtAllSaysSo]' started.
+Test Case '-[NoctisCoreTests.SleepTests testNoSleepAtAllSaysSo]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testRecognisedSoundsLandInTheirSlice]' started.
+Test Case '-[NoctisCoreTests.SleepTests testRecognisedSoundsLandInTheirSlice]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testRestlessnessBeforeSleepIsObservedAsDisturbed]' started.
+Test Case '-[NoctisCoreTests.SleepTests testRestlessnessBeforeSleepIsObservedAsDisturbed]' passed (0.004 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testRunsCoverTheNightWithoutGaps]' started.
+Test Case '-[NoctisCoreTests.SleepTests testRunsCoverTheNightWithoutGaps]' passed (0.007 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testShortBurstsAreMovementsAndLongOnesAreNot]' started.
+Test Case '-[NoctisCoreTests.SleepTests testShortBurstsAreMovementsAndLongOnesAreNot]' passed (0.005 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testTalkingInTheNightIsAWaking]' started.
+Test Case '-[NoctisCoreTests.SleepTests testTalkingInTheNightIsAWaking]' passed (0.022 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testTheBookKeepsNights]' started.
+Test Case '-[NoctisCoreTests.SleepTests testTheBookKeepsNights]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testThePreviewNeverWrites]' started.
+Test Case '-[NoctisCoreTests.SleepTests testThePreviewNeverWrites]' passed (0.073 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testTheSampleNightLooksLikeANight]' started.
+Test Case '-[NoctisCoreTests.SleepTests testTheSampleNightLooksLikeANight]' passed (0.055 seconds).
+Test Case '-[NoctisCoreTests.SleepTests testTrends]' started.
+Test Case '-[NoctisCoreTests.SleepTests testTrends]' passed (0.226 seconds).
+Test Suite 'SleepTests' passed at 2026-12-23 11:49:41.883.
+	 Executed 15 tests, with 0 failures (0 unexpected) in 0.471 (0.478) seconds
+Test Suite 'StageLightTests' started at 2026-12-23 11:49:41.883.
+Test Case '-[NoctisCoreTests.StageLightTests testAClearDayHasNavyWordsOnWhiteGlassAndADarkButton]' started.
+Test Case '-[NoctisCoreTests.StageLightTests testAClearDayHasNavyWordsOnWhiteGlassAndADarkButton]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.StageLightTests testAClearNightIsCreamOnDarkGlass]' started.
+Test Case '-[NoctisCoreTests.StageLightTests testAClearNightIsCreamOnDarkGlass]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.StageLightTests testDawnTurnsTheGlassLightWithoutAJump]' started.
+Test Case '-[NoctisCoreTests.StageLightTests testDawnTurnsTheGlassLightWithoutAJump]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.StageLightTests testRainHasPaleWordsOnDarkGlass]' started.
+Test Case '-[NoctisCoreTests.StageLightTests testRainHasPaleWordsOnDarkGlass]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.StageLightTests testTheKeyLightFollowsTheMockupPresets]' started.
+Test Case '-[NoctisCoreTests.StageLightTests testTheKeyLightFollowsTheMockupPresets]' passed (0.001 seconds).
+Test Suite 'StageLightTests' passed at 2026-12-23 11:49:41.889.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.006) seconds
+Test Suite 'StageWordsTests' started at 2026-12-23 11:49:41.889.
+Test Case '-[NoctisCoreTests.StageWordsTests testDay]' started.
+Test Case '-[NoctisCoreTests.StageWordsTests testDay]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.StageWordsTests testUntil]' started.
+Test Case '-[NoctisCoreTests.StageWordsTests testUntil]' passed (0.001 seconds).
+Test Suite 'StageWordsTests' passed at 2026-12-23 11:49:41.892.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'TonightPanelTests' started at 2026-12-23 11:49:41.892.
+Test Case '-[NoctisCoreTests.TonightPanelTests testEveryKindHasWords]' started.
+Test Case '-[NoctisCoreTests.TonightPanelTests testEveryKindHasWords]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.TonightPanelTests testMorningFollowsTheWeather]' started.
+Test Case '-[NoctisCoreTests.TonightPanelTests testMorningFollowsTheWeather]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.TonightPanelTests testOfflineAndUnlinked]' started.
+Test Case '-[NoctisCoreTests.TonightPanelTests testOfflineAndUnlinked]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.TonightPanelTests testPastBedtime]' started.
+Test Case '-[NoctisCoreTests.TonightPanelTests testPastBedtime]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.TonightPanelTests testWindDownShowsBedtimeAndHowLongIsLeft]' started.
+Test Case '-[NoctisCoreTests.TonightPanelTests testWindDownShowsBedtimeAndHowLongIsLeft]' passed (0.001 seconds).
+Test Suite 'TonightPanelTests' passed at 2026-12-23 11:49:41.899.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.005 (0.007) seconds
+Test Suite 'VectorTests' started at 2026-12-23 11:49:41.899.
+Test Case '-[NoctisCoreTests.VectorTests testAFreshKeyPairAgreesWithItsPeer]' started.
+Test Case '-[NoctisCoreTests.VectorTests testAFreshKeyPairAgreesWithItsPeer]' passed (0.006 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testAppPublicKeyIsTheVectorsDER]' started.
+Test Case '-[NoctisCoreTests.VectorTests testAppPublicKeyIsTheVectorsDER]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testChannelKey]' started.
+Test Case '-[NoctisCoreTests.VectorTests testChannelKey]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testNonceAndChannelShapes]' started.
+Test Case '-[NoctisCoreTests.VectorTests testNonceAndChannelShapes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testOpensTheThreeBoxes]' started.
+Test Case '-[NoctisCoreTests.VectorTests testOpensTheThreeBoxes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testPairTopicFromCode]' started.
+Test Case '-[NoctisCoreTests.VectorTests testPairTopicFromCode]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testRejectsAPublicKeyThatIsNotP256]' started.
+Test Case '-[NoctisCoreTests.VectorTests testRejectsAPublicKeyThatIsNotP256]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testRoundTripWithARandomIV]' started.
+Test Case '-[NoctisCoreTests.VectorTests testRoundTripWithARandomIV]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testSealingWithTheVectorsIVGivesTheVectorsBoxes]' started.
+Test Case '-[NoctisCoreTests.VectorTests testSealingWithTheVectorsIVGivesTheVectorsBoxes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testSharedSecret]' started.
+Test Case '-[NoctisCoreTests.VectorTests testSharedSecret]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testWrongAssociatedDataFails]' started.
+Test Case '-[NoctisCoreTests.VectorTests testWrongAssociatedDataFails]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.VectorTests testWrongKeyOrDamagedBoxFails]' started.
+Test Case '-[NoctisCoreTests.VectorTests testWrongKeyOrDamagedBoxFails]' passed (0.001 seconds).
+Test Suite 'VectorTests' passed at 2026-12-23 11:49:41.926.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.021 (0.027) seconds
+Test Suite 'WakeRecoveryTests' started at 2026-12-23 11:49:41.926.
+Test Case '-[NoctisCoreTests.WakeRecoveryTests testARecoveredNightWithoutALinkShowsAnErrorAndKeepsItsReceiptPending]' started.
+Test Case '-[NoctisCoreTests.WakeRecoveryTests testARecoveredNightWithoutALinkShowsAnErrorAndKeepsItsReceiptPending]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WakeRecoveryTests testMissingSlotsDoNotMakeAShortNightUsable]' started.
+Test Case '-[NoctisCoreTests.WakeRecoveryTests testMissingSlotsDoNotMakeAShortNightUsable]' passed (0.001 seconds).
+Test Suite 'WakeRecoveryTests' passed at 2026-12-23 11:49:41.929.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'WeatherTests' started at 2026-12-23 11:49:41.929.
+Test Case '-[NoctisCoreTests.WeatherTests testBlankSearchAndFailures]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testBlankSearchAndFailures]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testBrokenForecastsAreUnavailableNotCrashes]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testBrokenForecastsAreUnavailableNotCrashes]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testMissingRainChanceIsZero]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testMissingRainChanceIsZero]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testPlacesFromTheGeocoder]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testPlacesFromTheGeocoder]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testRoundingMatchesTheAndroidApp]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testRoundingMatchesTheAndroidApp]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testTheRequestsCarryOnlyWhatTheyNeed]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testTheRequestsCarryOnlyWhatTheyNeed]' passed (0.009 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testTheSlotIsFoundByTimeNotByPosition]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testTheSlotIsFoundByTimeNotByPosition]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testTimeZoneCities]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testTimeZoneCities]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testTomorrowAtSevenFromTheSecondDay]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testTomorrowAtSevenFromTheSecondDay]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.WeatherTests testWeatherWords]' started.
+Test Case '-[NoctisCoreTests.WeatherTests testWeatherWords]' passed (0.001 seconds).
+Test Suite 'WeatherTests' passed at 2026-12-23 11:49:41.959.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.025 (0.030) seconds
+Test Suite 'WidgetBoardTests' started at 2026-12-23 11:49:41.959.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testATrackedNightTurnsIntoTheMorningWhenTheAlarmRings]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testATrackedNightTurnsIntoTheMorningWhenTheAlarmRings]' passed (0.067 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testBarsAverageTheNight]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testBarsAverageTheNight]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testLinksRoundTrip]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testLinksRoundTrip]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testMomentLookupNeverShowsOldWords]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testMomentLookupNeverShowsOldWords]' passed (0.012 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testSunLine]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testSunLine]' passed (0.005 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testTheBoardSurvivesTheTripThroughTheAppGroup]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testTheBoardSurvivesTheTripThroughTheAppGroup]' passed (0.008 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testTheEveningSaysTheAlarmAndWindsDownBeforeBed]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testTheEveningSaysTheAlarmAndWindsDownBeforeBed]' passed (0.013 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testTheNightBecomesARidge]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testTheNightBecomesARidge]' passed (0.002 seconds).
+Test Case '-[NoctisCoreTests.WidgetBoardTests testUnlinkedSaysSoAndLinks]' started.
+Test Case '-[NoctisCoreTests.WidgetBoardTests testUnlinkedSaysSoAndLinks]' passed (0.003 seconds).
+Test Suite 'WidgetBoardTests' passed at 2026-12-23 11:49:42.077.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.113 (0.118) seconds
+Test Suite 'WireBudgetModelTests' started at 2026-12-23 11:49:42.077.
+Test Case '-[NoctisCoreTests.WireBudgetModelTests testTheModelRefusesWhatWouldNotFit]' started.
+Test Case '-[NoctisCoreTests.WireBudgetModelTests testTheModelRefusesWhatWouldNotFit]' passed (0.013 seconds).
+Test Suite 'WireBudgetModelTests' passed at 2026-12-23 11:49:42.091.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.013 (0.013) seconds
+Test Suite 'WireBudgetTests' started at 2026-12-23 11:49:42.091.
+Test Case '-[NoctisCoreTests.WireBudgetTests testEverydayContentFitsWithRoomToSpare]' started.
+Test Case '-[NoctisCoreTests.WireBudgetTests testEverydayContentFitsWithRoomToSpare]' passed (0.003 seconds).
+Test Case '-[NoctisCoreTests.WireBudgetTests testFiveHundredLettersOfGreekDoNot]' started.
+Test Case '-[NoctisCoreTests.WireBudgetTests testFiveHundredLettersOfGreekDoNot]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WireBudgetTests testTheLimitHoldsForTheRealBridgesAnswerSize]' started.
+Test Case '-[NoctisCoreTests.WireBudgetTests testTheLimitHoldsForTheRealBridgesAnswerSize]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WireBudgetTests testUnitsAreHowPythonWritesJSON]' started.
+Test Case '-[NoctisCoreTests.WireBudgetTests testUnitsAreHowPythonWritesJSON]' passed (0.001 seconds).
+Test Case '-[NoctisCoreTests.WireBudgetTests testUnitsMatchPython]' started.
+Test Case '-[NoctisCoreTests.WireBudgetTests testUnitsMatchPython]' passed (0.336 seconds).
+Test Suite 'WireBudgetTests' passed at 2026-12-23 11:49:42.435.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.342 (0.344) seconds
+Test Suite 'NoctisCorePackageTests.xctest' passed at 2026-12-23 11:49:42.435.
+	 Executed 296 tests, with 1 test skipped and 0 failures (0 unexpected) in 48.670 (48.947) seconds
+Test Suite 'All tests' passed at 2026-12-23 11:49:42.436.
+	 Executed 296 tests, with 1 test skipped and 0 failures (0 unexpected) in 48.670 (48.950) seconds
+◇ Test run started.
+↳ Testing Library Version: 1902
+↳ Target Platform: x86_64-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.002 seconds.
+== tests exit 0

@@ -1,0 +1,116 @@
+Building for debugging...
+[0/8] /Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/.build/x86_64-apple-macosx/debug/NoctisCorePackageTests.derived/runner.swift
+[1/8] Write sources
+[3/8] Copying Resources
+[3/8] Write sources
+[5/8] Write swift-version-7974D3F7F03D5E95.txt
+[7/36] Compiling NoctisCore Sky.swift
+[8/36] Compiling NoctisCore Sleep.swift
+[9/36] Compiling NoctisCore SleepBook.swift
+[10/36] Compiling NoctisCore SleepFixtures.swift
+[11/36] Compiling NoctisCore SleepInsights.swift
+[12/36] Compiling NoctisCore SleepReview.swift
+[13/36] Compiling NoctisCore SleepSchedule.swift
+[14/36] Compiling NoctisCore SleepSession.swift
+[15/36] Compiling NoctisCore SleepStages.swift
+[16/36] Compiling NoctisCore Formatting.swift
+[17/36] Compiling NoctisCore GlyphData.swift
+[18/36] Compiling NoctisCore JSON.swift
+[19/36] Compiling NoctisCore Models.swift
+[20/36] Compiling NoctisCore Pairing.swift
+[21/36] Compiling NoctisCore Relay.swift
+[22/36] Compiling NoctisCore SVGPath.swift
+[23/36] Compiling NoctisCore Seal.swift
+[24/36] Compiling NoctisCore Services.swift
+[25/45] Compiling NoctisCore Alarms.swift
+[26/45] Compiling NoctisCore AppModel.swift
+[27/45] Compiling NoctisCore AppleIntegrations.swift
+[28/45] Compiling NoctisCore Atmosphere.swift
+[29/45] Compiling NoctisCore Bridge.swift
+[30/45] Compiling NoctisCore BridgeError.swift
+[31/45] Compiling NoctisCore Bytes.swift
+[32/45] Compiling NoctisCore Eyes.swift
+[33/45] Compiling NoctisCore Firmware.swift
+[34/45] Emitting module NoctisCore
+[35/45] Compiling NoctisCore Stage.swift
+[36/45] Compiling NoctisCore StageLight.swift
+[37/45] Compiling NoctisCore Terrain.swift
+[38/45] Compiling NoctisCore TonightState.swift
+[39/45] Compiling NoctisCore Topics.swift
+[40/45] Compiling NoctisCore VisualIdentity.swift
+[41/45] Compiling NoctisCore Weather.swift
+[42/45] Compiling NoctisCore WidgetBoard.swift
+[43/45] Compiling NoctisCore WireBudget.swift
+[44/64] Emitting module NoctisCoreTests
+[45/64] Compiling NoctisCoreTests Fakes.swift
+[46/64] Compiling NoctisCoreTests FirmwareTests.swift
+[47/64] Compiling NoctisCoreTests NtfyRelayTests.swift
+[48/64] Compiling NoctisCoreTests PairingBridgeTests.swift
+[49/64] Compiling NoctisCoreTests RoomMeasurementTests.swift
+[50/64] Compiling NoctisCoreTests SkyTests.swift
+[51/64] Compiling NoctisCoreTests SleepScheduleTests.swift
+[52/64] Compiling NoctisCoreTests SleepSessionTests.swift
+[53/64] Compiling NoctisCoreTests SleepStagesTests.swift
+[54/64] Compiling NoctisCoreTests SleepTests.swift
+[55/64] Compiling NoctisCoreTests StageLightTests.swift
+[56/64] Compiling NoctisCoreTests StageTests.swift
+[57/64] Compiling NoctisCoreTests AppModelTests.swift
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/DrawingTests.swift:238:62: warning: variable 't' was written to, but never read
+236 |         _ = run(a, seconds: 1)
+237 |         a.hop()
+238 |         var minLift = 0.0, minSquash = 1.0, maxSquash = 1.0, t = 1.0
+    |                                                              `- warning: variable 't' was written to, but never read
+239 |         var settledAt: Double?
+240 |         _ = run(a, seconds: 2.5, from: 1.0 + 1 / 60) { time, p in
+[58/64] Compiling NoctisCoreTests BedsideTests.swift
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/DrawingTests.swift:238:62: warning: variable 't' was written to, but never read
+236 |         _ = run(a, seconds: 1)
+237 |         a.hop()
+238 |         var minLift = 0.0, minSquash = 1.0, maxSquash = 1.0, t = 1.0
+    |                                                              `- warning: variable 't' was written to, but never read
+239 |         var settledAt: Double?
+240 |         _ = run(a, seconds: 2.5, from: 1.0 + 1 / 60) { time, p in
+[59/64] Compiling NoctisCoreTests BenTasksTests.swift
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/DrawingTests.swift:238:62: warning: variable 't' was written to, but never read
+236 |         _ = run(a, seconds: 1)
+237 |         a.hop()
+238 |         var minLift = 0.0, minSquash = 1.0, maxSquash = 1.0, t = 1.0
+    |                                                              `- warning: variable 't' was written to, but never read
+239 |         var settledAt: Double?
+240 |         _ = run(a, seconds: 2.5, from: 1.0 + 1 / 60) { time, p in
+[60/64] Compiling NoctisCoreTests BridgeE2ETests.swift
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/DrawingTests.swift:238:62: warning: variable 't' was written to, but never read
+236 |         _ = run(a, seconds: 1)
+237 |         a.hop()
+238 |         var minLift = 0.0, minSquash = 1.0, maxSquash = 1.0, t = 1.0
+    |                                                              `- warning: variable 't' was written to, but never read
+239 |         var settledAt: Double?
+240 |         _ = run(a, seconds: 2.5, from: 1.0 + 1 / 60) { time, p in
+[61/64] Compiling NoctisCoreTests CalendarDisconnectTests.swift
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/DrawingTests.swift:238:62: warning: variable 't' was written to, but never read
+236 |         _ = run(a, seconds: 1)
+237 |         a.hop()
+238 |         var minLift = 0.0, minSquash = 1.0, maxSquash = 1.0, t = 1.0
+    |                                                              `- warning: variable 't' was written to, but never read
+239 |         var settledAt: Double?
+240 |         _ = run(a, seconds: 2.5, from: 1.0 + 1 / 60) { time, p in
+[62/64] Compiling NoctisCoreTests DrawingTests.swift
+/Users/runner/work/NOCTIS-COMPLETE/NOCTIS-COMPLETE/apps/ios/Packages/NoctisCore/Tests/NoctisCoreTests/DrawingTests.swift:238:62: warning: variable 't' was written to, but never read
+236 |         _ = run(a, seconds: 1)
+237 |         a.hop()
+238 |         var minLift = 0.0, minSquash = 1.0, maxSquash = 1.0, t = 1.0
+    |                                                              `- warning: variable 't' was written to, but never read
+239 |         var settledAt: Double?
+240 |         _ = run(a, seconds: 2.5, from: 1.0 + 1 / 60) { time, p in
+[63/70] Compiling NoctisCoreTests Vectors.swift
+[64/70] Compiling NoctisCoreTests WakeRecoveryTests.swift
+[65/70] Compiling NoctisCoreTests WeatherFormattingTests.swift
+[66/70] Compiling NoctisCoreTests WidgetBoardTests.swift
+[67/70] Compiling NoctisCoreTests WireBudgetTests.swift
+[68/70] Compiling NoctisCoreTests resource_bundle_accessor.swift
+[69/72] Emitting module NoctisCorePackageTests
+[70/72] Compiling NoctisCorePackageTests runner.swift
+[70/72] Write Objects.LinkFileList
+[71/72] Linking NoctisCorePackageTests
+Build complete! (165.88s)
+== build exit 0
