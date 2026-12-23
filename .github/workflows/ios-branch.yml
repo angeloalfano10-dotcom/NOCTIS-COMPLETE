@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     name: Build
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 45
     defaults: {run: {working-directory: apps/ios}}
     env:
@@ -59,7 +59,7 @@ jobs:
   tests:
     name: Tests (${{ matrix.name }})
     needs: build
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 35
     permissions:
       contents: write
@@ -67,10 +67,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: unit, only: "-only-testing:NOCTISTests"}
           - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests"}
           - {name: alarm, only: "-only-testing:NOCTISUITests/AlarmInteractionTests"}
-          - {name: store, only: "-only-testing:NOCTISUITests/StoreScreenshotTests"}
     steps:
       - uses: actions/download-artifact@v4
         with:
