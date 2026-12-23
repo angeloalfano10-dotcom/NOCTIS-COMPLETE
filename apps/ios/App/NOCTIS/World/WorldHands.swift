@@ -63,12 +63,8 @@ struct NoctisTouch: UIViewRepresentable {
             world.stir()
         }
 
-        // UIKit asks this view about the page's scroll gesture too, not only about its own: saying no to that one
-        // stopped a swipe on NOCTIS from scrolling the page.
         override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer, pan.view === self else {
-                return super.gestureRecognizerShouldBegin(recognizer)
-            }
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
             let v = pan.velocity(in: self)
             return abs(v.x) > abs(v.y)
         }

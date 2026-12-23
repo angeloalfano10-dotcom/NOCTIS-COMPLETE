@@ -67,7 +67,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests/testASwipeThatBeginsOnTheDeviceStillScrollsThePage"}
+          - {name: unit, only: "-only-testing:NOCTISTests"}
+          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests"}
+          - {name: alarm, only: "-only-testing:NOCTISUITests/AlarmInteractionTests"}
+          - {name: store, only: "-only-testing:NOCTISUITests/StoreScreenshotTests"}
     steps:
       - uses: actions/download-artifact@v4
         with:
