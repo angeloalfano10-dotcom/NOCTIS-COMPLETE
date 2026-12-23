@@ -1,0 +1,60 @@
+    t =    39.98s Tear Down
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore2Tonight]' passed (48.077 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore3Sleep]' started.
+    t =     0.00s Start Test at 2026-12-23 01:27:11.714
+    t =     0.04s Set Up
+    t =     0.04s Open tech.offhours.noctis
+    t =     0.04s     Launch tech.offhours.noctis
+2026-12-23 01:27:11.797 xcodebuild[7299:37831] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-23 01:27:11.798 xcodebuild[7299:37831] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     3.30s         Setting up automation session
+    t =    23.01s         Wait for tech.offhours.noctis to idle
+    t =    61.39s Wait for tech.offhours.noctis to become Running Foreground
+    t =    66.82s Added attachment named 'store-3-sleep'
+    t =    66.82s Terminate tech.offhours.noctis:16780
+    t =    76.83s Tear Down
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore3Sleep]' passed (81.630 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore4Night]' started.
+    t =     0.00s Start Test at 2026-12-23 01:28:33.343
+    t =     0.03s Set Up
+    t =     0.03s Open tech.offhours.noctis
+    t =     0.03s     Launch tech.offhours.noctis
+2026-12-23 01:28:33.403 xcodebuild[7299:37831] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-23 01:28:33.403 xcodebuild[7299:37831] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     0.81s         Setting up automation session
+    t =    11.80s         Wait for tech.offhours.noctis to idle
+    t =    31.47s Wait for tech.offhours.noctis to become Running Foreground
+    t =    36.12s Added attachment named 'store-4-night'
+    t =    36.13s Terminate tech.offhours.noctis:18974
+    t =    56.15s Tear Down
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore4Night]' passed (66.953 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore5Device]' started.
+    t =     0.00s Start Test at 2026-12-23 01:29:40.299
+    t =     0.03s Set Up
+    t =     0.03s Open tech.offhours.noctis
+    t =     0.04s     Launch tech.offhours.noctis
+2026-12-23 01:29:40.401 xcodebuild[7299:37831] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-23 01:29:40.401 xcodebuild[7299:37831] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     0.87s         Setting up automation session
+    t =     7.90s         Wait for tech.offhours.noctis to idle
+    t =    17.08s Wait for tech.offhours.noctis to become Running Foreground
+    t =    21.92s Added attachment named 'store-5-device'
+    t =    21.93s Terminate tech.offhours.noctis:20607
+    t =    31.97s Tear Down
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore5Device]' passed (33.653 seconds).
+Test Suite 'StoreScreenshotTests' passed at 2026-12-23 01:30:13.951.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 303.619 (303.632) seconds
+Test Suite 'NOCTISUITests.xctest' passed at 2026-12-23 01:30:13.953.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 303.619 (303.635) seconds
+Test Suite 'Selected tests' passed at 2026-12-23 01:30:13.954.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 303.619 (303.637) seconds
+2026-12-23 01:30:14.595 xcodebuild[7299:37831] [MT] IDETestOperationsObserverDebug: 448.766 elapsed -- Testing started completed.
+2026-12-23 01:30:14.595 xcodebuild[7299:37831] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-23 01:30:14.595 xcodebuild[7299:37831] [MT] IDETestOperationsObserverDebug: 448.766 sec, +448.766 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/r.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

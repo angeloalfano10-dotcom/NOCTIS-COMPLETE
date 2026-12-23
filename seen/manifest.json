@@ -1,0 +1,77 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "F1FB4169-4589-4B02-8CCE-EE78DB85AB6D.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "store-1-welcome_0_31A7A3B4-5B1A-464C-86A5-966DC3C5346E.png",
+        "timestamp" : 1797989148.069
+      }
+    ],
+    "testIdentifier" : "StoreScreenshotTests/testStore1Welcome()",
+    "testIdentifierURL" : "test://com.apple.xcode/NOCTIS/NOCTISUITests/StoreScreenshotTests/testStore1Welcome"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "3E2C47F5-895C-4B62-AE50-528616F8C5C2.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "store-2-tonight_0_EF7094F5-0FF2-4434-8962-73B7C2EEA264.png",
+        "timestamp" : 1797989203.538
+      }
+    ],
+    "testIdentifier" : "StoreScreenshotTests/testStore2Tonight()",
+    "testIdentifierURL" : "test://com.apple.xcode/NOCTIS/NOCTISUITests/StoreScreenshotTests/testStore2Tonight"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "8E65C513-0556-4023-863E-3DF12EC5DD69.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "store-3-sleep_0_75AD85F8-53CC-4D3E-A166-3603D0CE9013.png",
+        "timestamp" : 1797989298.527
+      }
+    ],
+    "testIdentifier" : "StoreScreenshotTests/testStore3Sleep()",
+    "testIdentifierURL" : "test://com.apple.xcode/NOCTIS/NOCTISUITests/StoreScreenshotTests/testStore3Sleep"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "C2AAD82A-AE51-4F8A-944C-E625F50EAA41.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "store-4-night_0_6DB3C3D0-3DA0-44B7-BD59-EF3C99EB9FA3.png",
+        "timestamp" : 1797989349.465
+      }
+    ],
+    "testIdentifier" : "StoreScreenshotTests/testStore4Night()",
+    "testIdentifierURL" : "test://com.apple.xcode/NOCTIS/NOCTISUITests/StoreScreenshotTests/testStore4Night"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2",
+        "deviceName" : "iPhone 17 Pro",
+        "exportedFileName" : "7132B668-0392-4742-B328-96A66E2A4F55.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "store-5-device_0_4E3AA289-72E8-4C95-B636-FDAA8BAFAD1E.png",
+        "timestamp" : 1797989402.213
+      }
+    ],
+    "testIdentifier" : "StoreScreenshotTests/testStore5Device()",
+    "testIdentifierURL" : "test://com.apple.xcode/NOCTIS/NOCTISUITests/StoreScreenshotTests/testStore5Device"
+  }
+]

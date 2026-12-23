@@ -1,0 +1,13 @@
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore1Welcome]' started.
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore1Welcome]' passed (73.307 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore2Tonight]' started.
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore2Tonight]' passed (48.077 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore3Sleep]' started.
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore3Sleep]' passed (81.630 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore4Night]' started.
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore4Night]' passed (66.953 seconds).
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore5Device]' started.
+Test Case '-[NOCTISUITests.StoreScreenshotTests testStore5Device]' passed (33.653 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 303.619 (303.632) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 303.619 (303.635) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 303.619 (303.637) seconds
