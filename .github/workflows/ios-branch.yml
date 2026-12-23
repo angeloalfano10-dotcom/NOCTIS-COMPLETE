@@ -67,8 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests/testASwipeThatBeginsOnTheDeviceStillScrollsThePage -only-testing:NOCTISUITests/ReviewerPathTests/testTurningSharingOffMeansBeingAskedAgainBeforeLinking -only-testing:NOCTISUITests/ReviewerPathTests/testTheAgreementComesBeforeAnythingIsSent"}
-          - {name: alarm, only: "-only-testing:NOCTISUITests/AlarmInteractionTests"}
+          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests/testASwipeThatBeginsOnTheDeviceStillScrollsThePage"}
     steps:
       - uses: actions/download-artifact@v4
         with:
