@@ -1,0 +1,2 @@
+== core read after 82s
+== typecheck exit 0 after 134s
