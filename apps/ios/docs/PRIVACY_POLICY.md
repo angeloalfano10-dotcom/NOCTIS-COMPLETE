@@ -15,7 +15,7 @@ Write to us at **hello@offhours.tech**.
 
 ## The short version
 
-- Your phone never uses its microphone. On the device, there is **no wake word** — NOCTIS is never listening until you touch it (hold or double-tap its face). During a tracked night it records numeric room sound levels, never audio.
+- Your phone never uses its microphone. On the device, there is **no wake word** — NOCTIS is never listening until you touch it (hold its face). During a tracked night it records numeric room sound levels, never audio.
 - It never uses your camera, location or contacts. It sends one kind of notification, a bedtime reminder, and only if you turn it on. It reads your calendars only if you connect Apple Calendar.
 - It has no analytics, no ads and no tracking.
 - It sends what you set up to NOCTIS's online services only after you agree, and you can take that back any time in
@@ -36,7 +36,7 @@ Uninstalling the app removes the file. The key is removed the next time the app 
 
 ## Sleep tracking, and the microphone
 
-There is **no wake word**: NOCTIS never listens for voice until you hold or double-tap its face. Tap **Start sleep** on the bedside device or start from Tonight on the phone to begin a night. For each 30-second interval, the bedside device keeps a relative sound level and a count of short bursts. It does not record or send audio for sleep tracking. Voice conversations are a separate feature.
+There is **no wake word**: NOCTIS never listens for voice until you hold its face. Tap **Start sleep** on the bedside device or start from Tonight on the phone to begin a night. For each 30-second interval, the bedside device keeps a relative sound level and a count of short bursts. It does not record or send audio for sleep tracking. Voice conversations are a separate feature.
 
 The device stops after 16 hours or when it receives the end request. It keeps the latest readings in volatile memory until another night starts or it restarts. When you end a night, NOCTIS's online service opens the numbers and seals them again for the owner's phone; it does not store them. The relay holds sealed messages for up to 12 hours. The service keeps one-way hashes of request IDs so a request can't be replayed.
 

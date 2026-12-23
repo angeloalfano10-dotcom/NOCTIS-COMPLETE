@@ -42,6 +42,8 @@ jobs:
       - name: HQ tests
         working-directory: hq
         run: npm ci && npm test
+      - name: Python image library for the E2E checks
+        run: python3 -m pip install --quiet pillow
       - name: iPhone copy rules
         run: python3 apps/ios/Tools/lint/copy_lint.py
       - name: Device PC bridge parses

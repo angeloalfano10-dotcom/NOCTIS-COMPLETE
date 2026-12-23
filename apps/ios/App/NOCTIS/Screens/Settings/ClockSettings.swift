@@ -78,7 +78,7 @@ struct ClockSettings: View {
                 RowDivider()
             }
             DropdownRow(glyph: .wifi, title: "Wi-Fi help", open: $wifiHelp) {
-                Text("Swipe up on the clock face and tap Wi-Fi. Choose a 2.4 GHz network.")
+                Text("Swipe down on the clock face and tap Wi-Fi. Choose a 2.4 GHz network.")
                     .noctis(.small, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -46,7 +46,7 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
                 Line(glyph: .calendar, title: "Calendar and email",
                      detail: "Only if you connect them. From Google Calendar or Apple Calendar on this iPhone, NOCTIS gets event titles and times. With Gmail it sends notes you have approved; it doesn’t read your inbox."),
                 Line(glyph: .moon, title: "Alarms and room sound levels",
-                     detail: "No wake word: NOCTIS only listens while you hold or double-tap its face. Alarms sync both ways. During a tracked night it sends room sound levels and burst counts, never audio."),
+                     detail: "No wake word: NOCTIS only listens while you hold its face. Alarms sync both ways. During a tracked night it sends room sound levels and burst counts, never audio."),
             ]
         case .receivers:
             return [

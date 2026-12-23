@@ -107,7 +107,11 @@ final class ReviewerPathTests: XCTestCase {
             let before = status.frame.minY
             let device = app.descendants(matching: .any)["NOCTIS bedside clock"].firstMatch
             XCTAssertTrue(device.exists, "The device isn't there to touch")
-            if slow { device.swipeUp(velocity: .slow) } else { device.swipeUp() }
+            // A finger on the picture of NOCTIS, in screen terms. The device's own frame is not used: XCUITest reports it far above
+            // the screen here, so a swipe from its centre would start off screen and prove nothing.
+            let onDevice = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+            let upTheScreen = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            onDevice.press(forDuration: slow ? 0.35 : 0.02, thenDragTo: upTheScreen, withVelocity: slow ? 150 : 900, thenHoldForDuration: 0)
             Thread.sleep(forTimeInterval: 1.0)
             let after = status.frame.minY
             if after >= before - 40 {
