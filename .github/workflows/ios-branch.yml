@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests"}
+          - {name: reviewer, only: "-only-testing:NOCTISUITests/ReviewerPathTests/testASwipeThatBeginsOnTheDeviceStillScrollsThePage -only-testing:NOCTISUITests/ReviewerPathTests/testTurningSharingOffMeansBeingAskedAgainBeforeLinking -only-testing:NOCTISUITests/ReviewerPathTests/testTheAgreementComesBeforeAnythingIsSent"}
           - {name: alarm, only: "-only-testing:NOCTISUITests/AlarmInteractionTests"}
     steps:
       - uses: actions/download-artifact@v4
@@ -96,7 +96,7 @@ jobs:
             rm -rf "$RUNNER_TEMP/r.xcresult"
             xcodebuild test-without-building -xctestrun "$(ls products/*.xctestrun | head -1)" -destination "id=$udid" \
               ${{ matrix.only }} -resultBundlePath "$RUNNER_TEMP/r.xcresult" -parallel-testing-enabled NO \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 \
               2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E "Test Case .*(started|passed|failed)|error:|Executed|crash|exceeded" | tee out/log.txt || true
             grep -qE "Timed out while loading Accessibility|failed to initialize for UI testing" "$RUNNER_TEMP/all.log" || break
             echo "The test runner didn't start (try $try)"

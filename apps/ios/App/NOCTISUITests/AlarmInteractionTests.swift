@@ -14,9 +14,10 @@ final class AlarmInteractionTests: XCTestCase {
         let end = app.buttons["night.end"]
         XCTAssertTrue(end.waitForExistence(timeout: 10))
         end.tap()
+        XCTAssertTrue(app.buttons["End the night"].waitForExistence(timeout: 3))
+        // From iOS 26 the question is a bubble with no Cancel button: a tap anywhere else closes it.
         let cancel = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
-        cancel.tap()
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
         XCTAssertTrue(end.waitForExistence(timeout: 3))
         end.tap()
         let confirm = app.buttons["End the night"]

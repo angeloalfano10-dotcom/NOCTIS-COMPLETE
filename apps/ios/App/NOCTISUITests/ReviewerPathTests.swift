@@ -110,7 +110,14 @@ final class ReviewerPathTests: XCTestCase {
             if slow { device.swipeUp(velocity: .slow) } else { device.swipeUp() }
             Thread.sleep(forTimeInterval: 1.0)
             let after = status.frame.minY
-            XCTAssertLessThan(after, before - 40, "A \(slow ? "slow" : "quick") swipe that begins on the device doesn't scroll the page (\(before) to \(after))")
+            if after >= before - 40 {
+                keep("swipe-did-nothing")
+                // The same swipe from bare page, to tell a device that keeps the finger from a page that can't be scrolled here.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.7))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.25)))
+                Thread.sleep(forTimeInterval: 1.0)
+                XCTFail("A \(slow ? "slow" : "quick") swipe on the device doesn't scroll (\(before) to \(after)); from bare page: \(status.frame.minY); device \(device.frame)")
+            }
             app.terminate()
         }
     }
@@ -168,9 +175,13 @@ final class ReviewerPathTests: XCTestCase {
         // The real field is a thin line across the middle of the boxes. A tap on the upper part of a box has to open the
         // keyboard as well: that is where a thumb lands.
         code.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: -0.5)).tap()
-        code.typeText("123456")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "A tap on the boxes didn't open the keyboard")
+        // One digit at a time, as a thumb does it: a slow simulator loses keys that arrive while the keyboard is still coming up.
+        Thread.sleep(forTimeInterval: 2.0)
+        for digit in "123456" { code.typeText(String(digit)) }
+        keep("reviewer-4-typed")
         let agree = app.buttons["Agree and continue"]
-        XCTAssertTrue(agree.waitForExistence(timeout: 15), "Nothing asked before the phone was linked again")
+        XCTAssertTrue(agree.waitForExistence(timeout: 15), "Nothing asked before the phone was linked again; the boxes hold \(code.value ?? "nothing")")
         keep("reviewer-4-asked-again")
         agree.tap()
         XCTAssertTrue(app.descendants(matching: .any)["NOCTIS: Online"].waitForExistence(timeout: 30), "After agreeing, the sample NOCTIS links")
