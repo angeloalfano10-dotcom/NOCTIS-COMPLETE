@@ -64,14 +64,10 @@ final class ReviewerPathTests: XCTestCase {
         app.launchArguments = ["-NOCTIS_DEMO", "welcome", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let guest = app.buttons["Link my NOCTIS"]
-        XCTAssertTrue(guest.waitForExistence(timeout: 15), "The first screen has no way in")
-        guest.tap()
-
-        let lookAround = app.buttons["Look around with sample data"]
-        XCTAssertTrue(lookAround.waitForExistence(timeout: 10), "Linking has no way to look around without a NOCTIS")
-        XCTAssertTrue(lookAround.isHittable, "The way to look around is covered by the buttons at the bottom of the screen")
-        lookAround.tap()
+        let explore = app.buttons["Explore without a device"]
+        XCTAssertTrue(explore.waitForExistence(timeout: 30), "The first screen has no way to look around without a NOCTIS")
+        XCTAssertTrue(explore.isHittable, "The way to look around is covered")
+        explore.tap()
 
         XCTAssertTrue(app.descendants(matching: .any)["Preview, sample data"].waitForExistence(timeout: 10), "The preview doesn't say it is a preview")
         XCTAssertTrue(app.tabBars.buttons["Tonight"].exists)
@@ -94,7 +90,7 @@ final class ReviewerPathTests: XCTestCase {
         XCTAssertTrue(leave.waitForExistence(timeout: 10))
         for _ in 0..<6 where !leave.isHittable { app.scrollViews.firstMatch.swipeUp() }
         leave.tap()
-        XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 10) || app.buttons["Link my NOCTIS"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons["Explore without a device"].waitForExistence(timeout: 10) || app.buttons["Link my NOCTIS"].waitForExistence(timeout: 10),
                       "Leaving the preview should land back where it started")
         XCTAssertFalse(app.descendants(matching: .any)["Preview, sample data"].exists)
     }
@@ -125,17 +121,14 @@ final class ReviewerPathTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let guest = app.buttons["Link my NOCTIS"]
-        XCTAssertTrue(guest.waitForExistence(timeout: 30), "The app doesn't open on its first screen")
+        let explore = app.buttons["Explore without a device"]
+        XCTAssertTrue(explore.waitForExistence(timeout: 30), "The app doesn't open on its first screen")
         keep("real-1-welcome")
-        guest.tap()
-        let lookAround = app.buttons["Look around with sample data"]
-        XCTAssertTrue(lookAround.waitForExistence(timeout: 15), "Linking has no way to look around without a NOCTIS")
-        lookAround.tap()
+        explore.tap()
         XCTAssertTrue(app.descendants(matching: .any)["Preview, sample data"].waitForExistence(timeout: 15))
         keep("real-2-preview")
         app.buttons["Leave preview"].tap()
-        XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 15),
+        XCTAssertTrue(app.buttons["Explore without a device"].waitForExistence(timeout: 15),
                       "Leaving the preview should land back in the real app, where the phone was before")
         XCTAssertFalse(app.descendants(matching: .any)["Preview, sample data"].exists)
     }

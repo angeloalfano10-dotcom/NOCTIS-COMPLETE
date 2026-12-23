@@ -27,15 +27,14 @@ struct TapCombo {
     }
 }
 
-/// Where the secret demo is allowed. Never in the App Store: the shop's reviewers and customers see only the visible
-/// "Look around with sample data" button. It is on in Xcode builds and in TestFlight builds, which is where the team tests.
+/// Where the secret demo and the testing mode are allowed: Xcode builds only. Never in a build that goes to Apple. App Review
+/// runs with the same sandbox receipt as TestFlight, so a receipt check would leave them open on the reviewer's phone.
 enum TestBuild {
     static var allowsSecretDemo: Bool {
         #if DEBUG
         return true
         #else
-        // TestFlight builds carry a "sandboxReceipt"; App Store builds carry "receipt".
-        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        return false
         #endif
     }
 }

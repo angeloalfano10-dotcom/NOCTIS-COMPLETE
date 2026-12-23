@@ -333,7 +333,7 @@ struct TonightTab: View {
         }
     }
 
-    /// Testing mode's secret knock: three taps on the words over the time, then three on NOCTIS. Only in TestFlight and Xcode
+    /// Testing mode's secret knock: three taps on the words over the time, then three on NOCTIS. Only in Xcode
     /// builds, and only while no NOCTIS is paired (or the sample data is on), so a real night is never in the way.
     private func knocked(_ what: StageKnock) {
         guard TestBuild.allowsSecretDemo, !model.linked || preview.isOn else { return }

@@ -79,8 +79,6 @@ Widgets: Home Screen and Lock Screen widgets show the next alarm, last night's s
 
 Notifications: one optional bedtime reminder, asked for only when the user taps "Remind me" on the Sleep tab.
 
-Test builds only: where the App Store receipt is a sandbox one (TestFlight, and so possibly your review device), tapping the first screen's headline seven times opens the same sample-data preview, and a tap pattern on Tonight opens our testing panel. Customers' builds have neither.
-
 Encryption: only Apple's TLS and CryptoKit.
 
 Demo video of the clock: [PASTE LINK HERE]

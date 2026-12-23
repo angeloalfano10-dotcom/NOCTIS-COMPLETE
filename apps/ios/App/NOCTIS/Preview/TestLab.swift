@@ -4,7 +4,7 @@ import NoctisCore
 
 /// Testing mode, for the team on TestFlight: every part of the app on a real phone, without waiting for Christmas, rain
 /// or a night's sleep. Opened by a secret knock on the home page (tap the greeting three times, then NOCTIS three times),
-/// only in TestFlight and Xcode builds, never in the App Store one. Nothing here is sent to NOCTIS.
+/// only in Xcode builds, never in one that goes to Apple. Nothing here is sent to NOCTIS.
 @MainActor @Observable
 final class TestLab {
     static let shared = TestLab()
