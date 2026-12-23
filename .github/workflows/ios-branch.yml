@@ -103,6 +103,11 @@ jobs:
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path out/seen || true
           [ "${{ matrix.name }}" = store ] || find out/seen -name '*.png' -exec sips -Z 1100 {} \; > /dev/null 2>&1 || true
           find out/seen -type f -size +20M -delete || true
+          # Screen recordings make the push fail: keep pictures and words only.
+          find out/seen -type f ! -name '*.png' ! -name '*.json' ! -name '*.txt' -delete || true
+          # The result as a note on the run, readable without signing in, even if the push below fails.
+          note=$(grep -E "error:|' failed|Executed|exceeded|crash" out/log.txt | sed 's#/Users/runner/work/[^ ]*/apps/ios/##' | cut -c1-400 | tail -25 | awk '{printf "%s%%0A", $0}')
+          echo "::notice title=${{ matrix.name }} tests::${note:-nothing matched}"
           cd out; echo "${{ github.sha }}" > sha.txt
           git init -q && git checkout -q -b "ci-ios-test-${{ matrix.name }}" && git add -A
           git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" commit -q -m "${{ github.sha }}"
