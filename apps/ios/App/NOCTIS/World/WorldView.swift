@@ -16,6 +16,10 @@ final class WorldView: UIView {
     private let sky = MetalView(), stage = MetalView(), clock = ClockFace()
     private var link: CADisplayLink?
     private var last = 0.0
+    /// The motion sensor is on for the world.
+    private var leans = false
+    /// What was drawn last, while the world stands still.
+    private var drawn: WorldFrame?
     private var world: World { .shared }
 
     private init() {
@@ -73,25 +77,35 @@ final class WorldView: UIView {
         guard let link else { return }
         link.invalidate()
         self.link = nil
-        MotionSource.shared.release()
+        lean(false)
+    }
+
+    /// The motion sensor runs only while something follows it: never with Reduce Motion.
+    private func lean(_ on: Bool) {
+        guard on != leans else { return }
+        leans = on
+        if on { MotionSource.shared.acquire() } else { MotionSource.shared.release() }
     }
 
     @objc private func resume() {
         guard link == nil, window != nil else { return }
         last = 0
+        drawn = nil
         let made = CADisplayLink(target: self, selector: #selector(tick))
         made.add(to: .main, forMode: .common)
         link = made
-        MotionSource.shared.acquire()
+        lean(!world.still)
         world.stir()
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        let dt = last == 0 ? 1.0 / 60 : min(max(link.targetTimestamp - last, 0.001), 0.05)
+        // Quick while something moves, quiet while it only breathes, and quieter still when nobody would see the difference.
+        let calm = !world.busy, slow = world.drowsy || (calm && world.still)
+        let dt = last == 0 ? 1.0 / 60 : min(max(link.targetTimestamp - last, 0.001), slow ? 0.1 : 0.05)
         last = link.targetTimestamp
-        // Quick while something moves, quiet while it only breathes.
-        let calm = !world.busy
-        let rate = calm ? CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        lean(!world.still)
+        let rate = slow ? CAFrameRateRange(minimum: 10, maximum: 15, preferred: 15)
+            : calm ? CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
             : ProcessInfo.processInfo.isLowPowerModeEnabled ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
             : CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         if link.preferredFrameRateRange != rate { link.preferredFrameRateRange = rate }
@@ -106,7 +120,15 @@ final class WorldView: UIView {
         }
         CATransaction.commit()
         guard gone > 0.01 else { return }
-        WorldRenderer.shared?.draw(world.frame(), sky: sky.metal, stage: stage.metal)
+        let frame = world.frame()
+        if world.still {
+            // Standing still, the picture on the screen stays until something in it changes.
+            if calm, let drawn, frame.looks(like: drawn) { return }
+            drawn = frame
+        } else {
+            drawn = nil
+        }
+        WorldRenderer.shared?.draw(frame, sky: sky.metal, stage: stage.metal)
     }
 }
 

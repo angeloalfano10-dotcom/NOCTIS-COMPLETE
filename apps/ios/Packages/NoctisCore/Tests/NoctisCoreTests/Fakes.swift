@@ -98,6 +98,10 @@ final class FakeNoctis: @unchecked Sendable {
     var alarms: [DeviceAlarm] = []
     var revision = 1
     var enforceRevision = false
+    /// Alarms the way the real clock keeps them: no light to wake with, and a date on every alarm that rings once.
+    var keepsAlarmsLikeTheClock = false
+    /// Requests it always says no to, and why.
+    var refuses: [String: String] = [:]
     var bedside = true
     var boardZone: String?
     var capabilities: AlarmCapabilities?
@@ -183,6 +187,8 @@ final class FakeNoctis: @unchecked Sendable {
         if let error = errorForNext {
             errorForNext = nil
             out = ["re": .string(id), "ok": false, "error": .string(error)]
+        } else if let error = refuses[op] {
+            out = ["re": .string(id), "ok": false, "error": .string(error)]
         } else {
             switch op {
             case "hello": out["state"] = state()
@@ -237,6 +243,12 @@ final class FakeNoctis: @unchecked Sendable {
                     }
                 }
                 alarms = Array(DeviceAlarm.list(args["list"]).prefix(DeviceAlarm.limit))
+                if keepsAlarmsLikeTheClock {
+                    for i in alarms.indices {
+                        alarms[i].sunrise = nil
+                        if alarms[i].days.isEmpty, alarms[i].date == nil { alarms[i].date = alarms[i].nextOccurrenceDateKey(after: Date()) }
+                    }
+                }
                 revision += 1
                 out["state"] = state()
             case "start" where bedside:
@@ -426,6 +438,7 @@ final class FakeWeather: WeatherServing, @unchecked Sendable {
 struct HookedBridge: BridgeAPI {
     let base: any BridgeAPI
     var afterSettings: (@Sendable (AiSettings) async -> Void)?
+    var beforeAlarms: (@Sendable ([DeviceAlarm]) async throws -> Void)?
 
     func hello(who: Person?) async throws -> RemoteState { try await base.hello(who: who) }
     func settings(_ s: AiSettings) async throws -> RemoteState {
@@ -437,7 +450,10 @@ struct HookedBridge: BridgeAPI {
     func connect(_ t: Toolkit) async throws -> ConnectResult { try await base.connect(t) }
     func disconnect(_ t: Toolkit) async throws -> RemoteState { try await base.disconnect(t) }
     func events(days: Int) async throws -> [CalendarEvent] { try await base.events(days: days) }
-    func alarms(_ list: [DeviceAlarm]) async throws -> RemoteState { try await base.alarms(list) }
+    func alarms(_ list: [DeviceAlarm]) async throws -> RemoteState {
+        try await beforeAlarms?(list)
+        return try await base.alarms(list)
+    }
     func wake(alarm id: String) async throws { try await base.wake(alarm: id) }
     func unlink() async throws { try await base.unlink() }
     func forget() async throws { try await base.forget() }
@@ -472,8 +488,9 @@ final class FakeDeviceCalendar: DeviceCalendar {
 struct HookedProvider: BridgeProviding {
     let base: RelayBridgeProvider
     var afterSettings: (@Sendable (AiSettings) async -> Void)?
+    var beforeAlarms: (@Sendable ([DeviceAlarm]) async throws -> Void)?
     func pair(code: String) async throws -> Link { try await base.pair(code: code) }
-    func bridge(for link: Link) -> any BridgeAPI { HookedBridge(base: base.bridge(for: link), afterSettings: afterSettings) }
+    func bridge(for link: Link) -> any BridgeAPI { HookedBridge(base: base.bridge(for: link), afterSettings: afterSettings, beforeAlarms: beforeAlarms) }
 }
 
 /// A model on fakes: a relay with a NOCTIS behind it, in-memory storage, an account, a forecast.

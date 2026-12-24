@@ -85,8 +85,8 @@ final class SleepStagesTests: XCTestCase {
         let r = insights.reading(of: last)
         XCTAssertEqual(r.rows.map(\.title), ["Time asleep", "Time to fall asleep", "Woke up", "Deep sleep"])
         XCTAssertTrue(r.rows.allSatisfy { $0.verdict != nil })
-        XCTAssertTrue(r.summary.hasPrefix("You slept "), r.summary)
-        XCTAssertNotNil(insights.weekWords)
+        XCTAssertTrue(r.summary.hasPrefix("By our estimate, you slept "), r.summary)
+        XCTAssertNotNil(insights.weekWords(endingOn: day, calendar: utc))
         XCTAssertEqual(insights.easyWakes(calendar: utc).count, 3)
         let tips = insights.tips(alarm: 450, calendar: utc) { "\($0 / 60):\($0 % 60)" }
         XCTAssertFalse(tips.isEmpty)
@@ -103,6 +103,67 @@ final class SleepStagesTests: XCTestCase {
         XCTAssertEqual(SleepInsights.build([]), .empty)
     }
 
+    // MARK: Nights with holes in them
+
+    /// Seven whole nights and then this one.
+    private func after(_ slots: [SleepStages.Slot?]) -> (insights: SleepInsights, night: ReadNight) {
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let nights = (0..<8).map { k in
+            let heard = k == 7 ? slots : SampleSleep.heard(seed: UInt32(k + 1)).slots
+            let bed = start.addingTimeInterval(Double(k) * 86_400)
+            return SleepNight(start: bed, end: bed.addingTimeInterval(Double(heard.count) * SleepEpoch.seconds),
+                              epochs: heard.enumerated().compactMap { i, s in
+                                  s.map { SleepEpoch(start: bed.addingTimeInterval(Double(i) * SleepEpoch.seconds), level: $0.level, movements: $0.bursts) }
+                              })
+        }
+        let insights = SleepInsights.build(nights)
+        return (insights, insights.nights[7])
+    }
+
+    func testAPartlyRecordedNightIsNotJudged() {
+        let (insights, night) = after(SampleSleep.heard(seed: 2).slots.enumerated().map { (300..<620).contains($0) ? nil : $1 })
+        XCTAssertTrue(night.estimate.isReadable)
+        XCTAssertFalse(night.estimate.isWhole)
+        let r = insights.reading(of: night)
+        XCTAssertEqual(r.headline, "Part of a night")
+        XCTAssertTrue(r.summary.hasPrefix("NOCTIS recorded 4 h 50 min of your 7 h 30 min in bed."), r.summary)
+        XCTAssertTrue(r.rows.allSatisfy { $0.verdict == nil && $0.mark == .usual })
+        XCTAssertFalse(r.summary.contains("usual"))
+        // The same person's whole nights are.
+        XCTAssertTrue(insights.reading(of: insights.nights[6]).rows.allSatisfy { $0.verdict != nil })
+    }
+
+    func testTheTimeToFallAsleepIsUnknownWhenItsReadingsAreMissing() {
+        let (insights, night) = after(SampleSleep.heard(seed: 4, latency: 30).slots.enumerated().map { $0 < 50 ? nil : $1 })
+        XCTAssertTrue(night.estimate.isWhole)
+        XCTAssertNotNil(night.estimate.latency)
+        XCTAssertNil(night.estimate.timeToSleep)
+        XCTAssertEqual(insights.reading(of: night).rows.map(\.title), ["Time asleep", "Woke up", "Deep sleep"])
+        XCTAssertFalse(insights.tips(alarm: nil, calendar: utc) { "\($0)" }.contains { $0.id == "wind" })
+        let heard = SleepStages.estimate(SampleSleep.heard(seed: 4, latency: 30).slots)
+        XCTAssertEqual(heard.timeToSleep, heard.latency)
+    }
+
+    // MARK: The week
+
+    func testTheWeekGoesByDatesAndLeavesMissingDaysEmpty() throws {
+        let day = Date(timeIntervalSince1970: 1_790_000_000), today = utc.startOfDay(for: day)
+        let all = SampleSleep.month(endingOn: day, calendar: utc)
+        func back(_ n: Int) -> SleepNight { all[27 - n] }
+        let insights = SleepInsights.build([back(0), back(2), back(5), back(20)])
+        let week = insights.week(endingOn: day, calendar: utc)
+        XCTAssertEqual(week.count, 7)
+        XCTAssertEqual(week.last?.day, today)
+        XCTAssertEqual(week.map { $0.night?.id }, [nil, back(5).id, nil, nil, back(2).id, nil, back(0).id])
+        // A month later none of it is this week's.
+        let later = day.addingTimeInterval(30 * 86_400)
+        XCTAssertTrue(insights.week(endingOn: later, calendar: utc).allSatisfy { $0.night == nil })
+        XCTAssertNil(insights.weekWords(endingOn: later, calendar: utc))
+        // The week before is compared with only when it was there.
+        XCTAssertFalse(try XCTUnwrap(insights.weekWords(endingOn: day, calendar: utc)).contains("week before"))
+        XCTAssertTrue(try XCTUnwrap(SleepInsights.build(all).weekWords(endingOn: day, calendar: utc)).contains("week before"))
+    }
+
     // MARK: Ground
 
     func testDeepSleepStandsHighestAndNothingIsBroken() {
@@ -110,13 +171,28 @@ final class SleepStagesTests: XCTestCase {
         let t = Terrain.night(stages: s, slots: slots, seed: 1, cols: 200, rows: 120)
         XCTAssertTrue(t.vertices.allSatisfy(\.isFinite))
         XCTAssertEqual(t.indices.max(), UInt32(200 * 120 - 1))
+        func top(_ column: Int) -> Float {
+            let heights: [Float] = (0..<120).map { row in t.vertices[(row * 200 + column) * Terrain.stride + 1] }
+            return heights.max() ?? 0
+        }
         func mean(_ stage: SleepStage) -> Float {
-            let tops = (0..<200).filter { s[$0 * s.count / 200] == stage }.map { i in
-                (0..<120).map { t.vertices[($0 * 200 + i) * Terrain.stride + 1] }.max()!
-            }
+            let columns: [Int] = (0..<200).filter { s[$0 * s.count / 200] == stage }
+            let tops: [Float] = columns.map(top)
             return tops.reduce(0, +) / Float(tops.count)
         }
         XCTAssertGreaterThan(mean(.deep), mean(.light) * 1.2)
+    }
+
+    func testTimeThatWasNotRecordedIsLowGroundNotCalmSleep() {
+        let slots: [SleepStages.Slot?] = (0..<900).map { (300..<600).contains($0) ? nil : .init(level: 2, bursts: 0) }
+        let stages: [SleepStage?] = slots.map { $0 == nil ? nil : .light }
+        let t = Terrain.night(stages: stages, slots: slots, seed: 1, cols: 200, rows: 120)
+        func top(_ columns: Range<Int>) -> Float {
+            let tops: [Float] = columns.map { c in (0..<120).map { t.vertices[($0 * 200 + c) * Terrain.stride + 1] }.max() ?? 0 }
+            return tops.reduce(0, +) / Float(tops.count)
+        }
+        XCTAssertLessThan(top(90..<110), top(20..<45) * 0.4)
+        XCTAssertTrue((90..<110).allSatisfy { t.vertices[(60 * 200 + $0) * Terrain.stride + 6] == 0 }, "no snow there")
     }
 
     func testANightWithNothingHeardStillMakesGround() {

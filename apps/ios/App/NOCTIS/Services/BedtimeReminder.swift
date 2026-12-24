@@ -1,7 +1,9 @@
 import Foundation
+import UIKit
 import UserNotifications
 
-/// One notification, 30 minutes before the bedtime someone chose to try. It repeats every evening until it is switched off.
+/// One notification, 30 minutes before the bedtime someone chose to try. It repeats every evening until it is switched off, on the
+/// Sleep page or in Settings.
 @MainActor @Observable
 final class BedtimeReminder {
     static let shared = BedtimeReminder()
@@ -9,40 +11,77 @@ final class BedtimeReminder {
     private static let id = "noctis.bedtime"
     static let lead = 30
 
-    private(set) var on: Bool
+    private(set) var on = false
+    /// The bedtime it is set for, in minutes after midnight. Nil while it is off.
+    private(set) var minute: Int?
     /// False once the person said no to notifications in Settings.
     private(set) var allowed = true
 
     init() {
-        // Only a reminder that was given a bedtime is still one.
-        on = UserDefaults.standard.bool(forKey: Self.key) && UserDefaults.standard.object(forKey: Self.minuteKey) != nil
-        #if DEBUG
-        if Demo.scenario != nil { on = false }
-        #endif
+        read()
+        // Notifications may have been turned off, or on again, in the phone's Settings meanwhile.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in await BedtimeReminder.shared.refresh() }
+        }
     }
 
-    /// - Parameter bedtime: minutes after midnight.
-    func set(_ wanted: Bool, bedtime: Int) async {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.id])
-        if wanted {
-            #if DEBUG
-            if Demo.scenario != nil { on = true; return }
-            #endif
-            allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-            on = allowed
-        } else {
-            on = false
+    private func read() {
+        #if DEBUG
+        if Demo.scenario != nil { return }
+        #endif
+        // Only a reminder that was given a bedtime is still one.
+        let saved = UserDefaults.standard.bool(forKey: Self.key) ? UserDefaults.standard.object(forKey: Self.minuteKey) as? Int : nil
+        minute = allowed ? saved : nil
+        on = minute != nil
+    }
+
+    /// Looks again at what is saved and at whether notifications are still allowed. It also ends what the preview pretended.
+    func refresh() async {
+        #if DEBUG
+        if Demo.scenario != nil { return }
+        #endif
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        allowed = status != .denied
+        read()
+    }
+
+    /// - Parameters:
+    ///   - bedtime: minutes after midnight.
+    ///   - pretend: only the button changes: nothing is scheduled and nothing is saved. The preview uses it.
+    func set(_ wanted: Bool, bedtime: Int, pretend: Bool = false) async {
+        var pretend = pretend
+        #if DEBUG
+        if Demo.scenario != nil { pretend = true }
+        #endif
+        if pretend {
+            on = wanted
+            minute = wanted ? bedtime : nil
+            return
         }
-        UserDefaults.standard.set(on, forKey: Self.key)
-        guard on else { return }
+        guard wanted else { return await clear() }
+        let center = UNUserNotificationCenter.current()
+        allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        guard allowed else { return await clear() }
+        center.removePendingNotificationRequests(withIdentifiers: [Self.id])
+        UserDefaults.standard.set(true, forKey: Self.key)
         UserDefaults.standard.set(bedtime, forKey: Self.minuteKey)
+        minute = bedtime
+        on = true
         let content = UNMutableNotificationContent()
         content.title = "Bed in \(Self.lead) minutes"
-        content.body = "In bed by \(AlarmFace.clock(minutes: bedtime)) is when you sleep longest. Time to put the phone down soon."
+        content.body = "You planned to be in bed by \(AlarmFace.clock(minutes: bedtime)). Time to put the phone down soon."
         content.sound = .default
         let at = (bedtime - Self.lead + 1440) % 1440
         try? await center.add(UNNotificationRequest(identifier: Self.id, content: content,
             trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: at / 60, minute: at % 60), repeats: true)))
+    }
+
+    /// Switches it off and forgets it: the notification that waits, and what was saved.
+    func clear() async {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.id])
+        UserDefaults.standard.removeObject(forKey: Self.key)
+        UserDefaults.standard.removeObject(forKey: Self.minuteKey)
+        on = false
+        minute = nil
     }
 }

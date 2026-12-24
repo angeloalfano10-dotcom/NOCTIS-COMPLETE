@@ -226,8 +226,8 @@ final class SampleBridge: BridgeAPI, FirmwareControl, DeviceControlling, @unchec
         if case .online(let c) = mode { connected = c } else { connected = true }
         let google = Conn(available: true, linked: connected, account: connected ? Sample.person.email : "")
         let alarms = alarmsOverride ?? [
-            DeviceAlarm(id: "weekdays", hour: 6, minute: 45, days: [1, 2, 3, 4, 5], window: 30, tone: 0, sunrise: 10, volume: 70),
-            DeviceAlarm(id: "weekend", hour: 9, minute: 0, days: [6, 7], window: 20, on: false, tone: 1, sunrise: 10, volume: 65),
+            DeviceAlarm(id: "weekdays", hour: 6, minute: 45, days: [1, 2, 3, 4, 5], window: 30, tone: 0, volume: 70),
+            DeviceAlarm(id: "weekend", hour: 9, minute: 0, days: [6, 7], window: 20, on: false, tone: 1, volume: 65),
         ]
         var remote = RemoteState(
             board: "NOCTIS", assistant: true, calendar: google, gmail: google,

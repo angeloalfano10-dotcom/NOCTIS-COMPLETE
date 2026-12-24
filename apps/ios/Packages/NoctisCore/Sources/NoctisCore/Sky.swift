@@ -313,9 +313,10 @@ public enum Sky {
         let computed = SunClock.riseAndSet(on: date, lat: lat, lon: lon)
         var rise = weather?.sunrise ?? computed?.rise ?? date.addingTimeInterval(-6 * 3600)
         var set = weather?.sunset ?? computed?.set ?? date.addingTimeInterval(6 * 3600)
-        // A stale forecast: move its times onto today.
+        // A stale forecast: move its times onto today. A day after a sunrise the next one is due, so yesterday's never last
+        // into this morning.
         while rise.timeIntervalSince(date) > day / 2 + 6 * 3600 { rise -= day; set -= day }
-        while date.timeIntervalSince(set) > day { rise += day; set += day }
+        while date.timeIntervalSince(rise) >= day { rise += day; set += day }
         let nextRise = weather?.nextSunrise.flatMap { $0 > set ? $0 : nil } ?? rise.addingTimeInterval(day)
         let prevSet = set.addingTimeInterval(-day)
         return (rise, set, nextRise, prevSet)

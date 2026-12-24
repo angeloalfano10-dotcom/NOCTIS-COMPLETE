@@ -28,6 +28,13 @@ struct WorldFrame {
     }
 
     var rocks: [Rock] = []
+
+    /// Whether drawing `other` would give the same picture.
+    func looks(like other: WorldFrame) -> Bool {
+        numbers == other.numbers && hidden == other.hidden && body == other.body && glass == other.glass && face == other.face
+            && rocks.count == other.rocks.count
+            && zip(rocks, other.rocks).allSatisfy { $0.mesh === $1.mesh && $0.object.numbers == $1.object.numbers }
+    }
 }
 
 /// Where the camera stands, kept so a finger on the screen can be found on the water.

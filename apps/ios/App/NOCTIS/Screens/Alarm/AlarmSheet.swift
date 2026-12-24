@@ -15,6 +15,8 @@ struct AlarmSheet: View {
     let capabilities: AlarmCapabilities
     let commit: (Result) async -> AlarmSaveOutcome
     var latestAlarmVersion: (String) -> DeviceAlarm? = { _ in nil }
+    /// Every alarm on NOCTIS, to know which one rings next.
+    var allAlarms: () -> [DeviceAlarm] = { [] }
     var initialConflictMessage: String? = nil
     let close: () -> Void
 
@@ -49,6 +51,7 @@ struct AlarmSheet: View {
         initialConflictMessage: String? = nil,
         commit: @escaping (Result) async -> AlarmSaveOutcome,
         latestAlarmVersion: @escaping (String) -> DeviceAlarm? = { _ in nil },
+        allAlarms: @escaping () -> [DeviceAlarm] = { [] },
         close: @escaping () -> Void
     ) {
         self.close = close
@@ -57,6 +60,7 @@ struct AlarmSheet: View {
         self.initialConflictMessage = initialConflictMessage
         self.commit = commit
         self.latestAlarmVersion = latestAlarmVersion
+        self.allAlarms = allAlarms
         _original = State(initialValue: alarm)
         _alarm = State(initialValue: alarm)
         _canKeepClockTone = State(initialValue: !isNew && alarm.tone == nil)
@@ -126,12 +130,25 @@ struct AlarmSheet: View {
         alarm.minute = minutes % 60
     }
 
+    /// The alarm as it will be sent. A date that is over moves to the next one, and a skip that NOCTIS couldn't keep is left out.
+    private var wanted: DeviceAlarm {
+        let now = adjustNow(Date())
+        var result = alarm.on ? alarm.movedOn(after: now) : alarm
+        let untouched = alarm.omit == original.omit && alarm.hour == original.hour && alarm.minute == original.minute
+            && alarm.days == original.days
+        if result.omit != nil, !untouched, !(result.isSkipped(after: now) && result.canSkip(among: allAlarms(), after: now)) {
+            result.omit = nil
+        }
+        return result
+    }
+
     private var caption: String {
-        let shown = grab.minutes ?? minutes
+        let shown = grab.minutes ?? minutes, now = adjustNow(Date())
         var moving = alarm
         moving.hour = shown / 60
         moving.minute = shown % 60
-        let left = AlarmFace.caption(moving, now: adjustNow(Date()))
+        if moving.on { moving = moving.movedOn(after: now) }
+        let left = AlarmFace.caption(moving, now: now)
         return left.hasPrefix("in ") ? "Rings " + left : left
     }
 
@@ -140,7 +157,7 @@ struct AlarmSheet: View {
             GlassButton(symbol: "xmark", label: "Close") { close() }.disabled(busy)
             Spacer()
             GlassButton(symbol: "checkmark", label: saveTitle, bright: true, busy: busy) {
-                Task { await run(.save(alarm)) }
+                Task { await run(.save(wanted)) }
             }
         }
         .padding(.horizontal, Metric.margin)
@@ -182,7 +199,7 @@ struct AlarmSheet: View {
 
     private var easiest: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Easiest times to wake, between sleep cycles").noctis(.small, .nightSecondary)
+            Text("Estimated times between sleep cycles").noctis(.small, .nightSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 ForEach(easy, id: \.minutes) { item in
@@ -218,7 +235,7 @@ struct AlarmSheet: View {
             HStack {
                 Text("Repeat").noctis(.label)
                 Spacer()
-                Text(AlarmFace.days(alarm, now: adjustNow(Date()))).noctis(.small, .secondary).contentTransition(.opacity)
+                Text(AlarmFace.days(wanted, now: adjustNow(Date()))).noctis(.small, .secondary).contentTransition(.opacity)
             }
             GlideChoice(items: Self.presetNames, selected: presetIndex, choose: choosePreset)
             if scheduleMode == .repeating {
@@ -255,21 +272,30 @@ struct AlarmSheet: View {
         }
     }
 
+    /// The phone's own calendar, in the zone of the clock: the day picked here is the day it rings there.
+    private var clockCalendar: Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = alarm.resolvedCalendar().timeZone
+        return calendar
+    }
+
     private var datePicker: some View {
         DatePicker(
             "Date",
             selection: Binding(
-                get: { oneOffDate },
+                get: { wanted.oneOffDate() ?? oneOffDate },
                 set: { picked in
                     Haptics.selection()
                     oneOffDate = picked
                     alarm.setOneOffDate(picked)
                 }
             ),
-            in: Calendar.current.startOfDay(for: adjustNow(Date()))...,
+            in: clockCalendar.startOfDay(for: adjustNow(Date()))...,
             displayedComponents: .date
         )
         .datePickerStyle(.compact)
+        .environment(\.calendar, clockCalendar)
+        .environment(\.timeZone, clockCalendar.timeZone)
         .frame(minHeight: 44)
     }
 
@@ -289,7 +315,7 @@ struct AlarmSheet: View {
 
     private var windowLine: String {
         guard alarm.window > 0 else { return "Rings at \(AlarmFace.clock(minutes: minutes)) exactly" }
-        return "Rings from \(AlarmFace.clock(minutes: minutes - alarm.window)) if you’re already stirring"
+        return "Rings from \(AlarmFace.clock(minutes: minutes - alarm.window)) if the room sounds like you’re stirring"
     }
 
     private var sound: some View {
@@ -311,7 +337,7 @@ struct AlarmSheet: View {
         let now = adjustNow(Date())
         let nextKey = alarm.nextOccurrenceDateKey(after: now)
         VStack(spacing: 22) {
-            if !isNew || nextKey != nil { skipRow(nextKey, now: now) }
+            if let nextKey, alarm.isSkipped(after: now) || alarm.canSkip(among: allAlarms(), after: now) { skipRow(nextKey, now: now) }
             if !isNew {
                 PillButton(title: "Delete alarm", kind: .destructive) { confirmDelete = true }
                     .disabled(busy)
@@ -319,24 +345,24 @@ struct AlarmSheet: View {
         }
     }
 
-    private func skipRow(_ nextKey: String?, now: Date) -> some View {
-        let day = nextKey.map { DeviceAlarm.friendlyDateKey($0, now: now) }
+    /// Only for the alarm NOCTIS rings next: it can't skip any other.
+    private func skipRow(_ nextKey: String, now: Date) -> some View {
+        let day = DeviceAlarm.friendlyDateKey(nextKey, now: now, calendar: alarm.resolvedCalendar())
         return HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Skip once").noctis(.label)
-                Text(day.map { "Stays quiet \($0), then carries on as set." } ?? "There is no next ring to skip.")
+                Text("Stays quiet \(day), then carries on as set.")
                     .noctis(.small, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityHidden(true)
-            Toggle(day.map { "Skip once, \($0)" } ?? "Skip once", isOn: Binding(
-                get: { nextKey != nil && alarm.omit == nextKey },
+            Toggle("Skip once, \(day)", isOn: Binding(
+                get: { alarm.omit == nextKey },
                 set: { skip in alarm.omit = skip ? nextKey : nil }
             ))
             .tint(Ink.green)
             .labelsHidden()
-            .disabled(nextKey == nil)
         }
     }
 
@@ -370,7 +396,7 @@ struct AlarmSheet: View {
 
     @ViewBuilder private var conflictChoices: some View {
         SmallPill(title: "Keep my edits", prominent: true, busy: busy) {
-            Task { await run(.save(alarm)) }
+            Task { await run(.save(wanted)) }
         }
         if let latest = latestAlarmVersion(alarm.id) {
             SmallPill(title: "Use NOCTIS version") { use(latest) }
@@ -412,8 +438,8 @@ struct AlarmSheet: View {
         case .conflict(let latest, let revision, let message):
             let updatedMatch = latest.first(where: { $0.id == alarm.id })
             let summary = updatedMatch.map {
-                "NOCTIS now has \(Self.time($0)) (\($0.daysText)) at revision \(revision.map(String.init) ?? "latest")."
-            } ?? "Refreshed \(latest.count) alarms from NOCTIS (revision \(revision.map(String.init) ?? "latest"))."
+                "NOCTIS now has \(Self.time($0)) (\($0.daysText))."
+            } ?? (isNew ? "This alarm isn’t set yet." : "This alarm is no longer on NOCTIS.")
             conflictState = ConflictBanner(message: message, revision: revision, serverSummary: summary)
         case .failed(let message, let staleConnection):
             saveError = message

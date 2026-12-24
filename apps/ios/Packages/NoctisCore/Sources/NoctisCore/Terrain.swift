@@ -1,7 +1,7 @@
 import Foundation
 
 /// A night as ground. Read left to right from bed to waking: deep sleep is the high snow, REM catches the dawn, waking is a pass
-/// between peaks, a loud moment is a crag. Pure sums, no drawing. `Tools/preview/terrain.js` does the same.
+/// between peaks, a loud moment is a crag, and time NOCTIS missed is low bare ground. Pure sums, no drawing. `Tools/preview/terrain.js` does the same.
 public struct Terrain: Sendable {
     /// Nine numbers a corner: position, normal, then how snowy, how much dawn, and how much sky it sees.
     public var vertices: [Float]
@@ -175,7 +175,8 @@ public struct Terrain: Sendable {
         precondition(cols >= 16 && rows >= 16)
         let n = stages.count
         func at(_ i: Int) -> Int { min(max(n - 1, 0), i * n / cols) }
-        let column: [SleepStage] = (0..<cols).map { n == 0 ? .awake : stages[at($0)] ?? .light }
+        // Nil where nothing was recorded: that is not calm sleep, so nothing stands there.
+        let column: [SleepStage?] = (0..<cols).map { n == 0 ? .awake : stages[at($0)] }
         let heard: [Float] = (0..<cols).map { i in
             guard n > 0 else { return 0 }
             var m = 0.0
@@ -191,6 +192,7 @@ public struct Terrain: Sendable {
             case .rem: return 0.58
             case .light: return 0.5
             case .deep: return 1
+            case nil: return 0.08
             }
         }, cols / 13)
         let snow = smooth(column.map { $0 == .deep ? 1 : 0 }, cols / 26)

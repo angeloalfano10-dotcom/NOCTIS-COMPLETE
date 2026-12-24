@@ -56,6 +56,14 @@ public struct WidgetBoard: Codable, Equatable, Sendable {
         return dates
     }
 
+    /// How long the weather is still called the weather now.
+    public static let weatherLasts: TimeInterval = 3 * 3600
+
+    /// The weather, nil once it is too old to stand for the weather at `date`.
+    public func freshWeather(at date: Date) -> WidgetWeather? {
+        date.timeIntervalSince(savedAt) <= Self.weatherLasts ? weather : nil
+    }
+
     public func encoded() -> Data? {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
@@ -67,6 +75,38 @@ public struct WidgetBoard: Codable, Equatable, Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return try? decoder.decode(WidgetBoard.self, from: data)
+    }
+}
+
+/// The alarm a widget shows. One rule for all of them: NOCTIS rings its alarms whether or not the phone checks, so its last word
+/// holds for as far ahead as the app worked out. After that, or when NOCTIS was offline at the last check, a widget says so.
+public enum WidgetAlarm: Equatable, Sendable {
+    /// It rings then. When the word is not `trusted`, that is only the last thing known.
+    case at(Date, trusted: Bool)
+    /// NOCTIS has no alarm.
+    case off
+    case unknown
+
+    public var date: Date? { if case .at(let date, _) = self { return date } else { return nil } }
+
+    /// Whether NOCTIS's last word still holds at `date`.
+    public static func holds(_ snapshot: NextAlarmSnapshot, at date: Date) -> Bool {
+        guard snapshot.linked, !snapshot.offlineAtLastCheck, let confirmed = snapshot.confirmedAt else { return false }
+        return date.timeIntervalSince(confirmed) <= WidgetBoard.horizon
+    }
+
+    /// The next ring after `date`: the one NOCTIS confirmed, and once that has rung, the one the app worked out to come after it.
+    public static func next(after date: Date, snapshot: NextAlarmSnapshot, board: WidgetBoard?) -> WidgetAlarm {
+        guard snapshot.linked else { return .unknown }
+        let trusted = holds(snapshot, at: date)
+        if let at = snapshot.nextRingAt, at > date { return .at(at, trusted: trusted) }
+        guard trusted else { return .unknown }
+        guard snapshot.nextRingAt != nil else { return .off }
+        guard let board, board.moment(at: date) != nil else { return .unknown }
+        let rings = board.moments.compactMap(\.alarmAt)
+        if let at = rings.first(where: { $0 > date }) { return .at(at, trusted: true) }
+        // A board from an older app doesn't say when its alarms ring.
+        return rings.isEmpty && board.alarmAt != nil ? .unknown : .off
     }
 }
 
@@ -131,7 +171,8 @@ public struct WidgetNight: Codable, Equatable, Sendable {
     /// Estimated sleep when NOCTIS could tell, the quiet time in the room otherwise.
     public var rest: TimeInterval
     public var weekAverage: TimeInterval?
-    /// How deep the night was, start to end, from 0 (awake) to 1 (deep), estimated from room sound. Up to 48 values.
+    /// How deep the night was, start to end, from awake (low) to 1 (deep), estimated from room sound; 0 where nothing was
+    /// recorded. Up to 48 values, none when the night could not be read.
     public var levels: [Double]
     /// How it went in a few words, as the Sleep page says it.
     public var headline: String?
@@ -165,10 +206,15 @@ public struct WidgetNight: Codable, Equatable, Sendable {
         return .open
     }
 
-    /// The kinds of sleep as heights, bed to morning: awake is the ground and deep sleep the peak. Smoothed a little, so a glance
-    /// reads it as one range of mountains.
+    /// Awake is low, but not the ground: that is where nothing was recorded.
+    static let awakeHeight = 0.14
+
+    /// The kinds of sleep as heights, bed to morning: awake is low, deep sleep the peak, and time NOCTIS missed is flat ground.
+    /// Smoothed a little, so a glance reads it as one range of mountains.
     public static func ridge(_ stages: [SleepStage?], count: Int = 48) -> [Double] {
-        let heights = bars(stages.map { Double($0?.depth ?? 0) / 3 }, count: count)
+        let heights = bars(stages.map { stage in
+            stage.map { awakeHeight + (1 - awakeHeight) * Double($0.depth) / 3 } ?? 0
+        }, count: count)
         return heights.indices.map { i in
             let a = heights[max(0, i - 1)], b = heights[i], c = heights[min(heights.count - 1, i + 1)]
             return a * 0.25 + b * 0.5 + c * 0.25
@@ -231,9 +277,12 @@ public struct WidgetMoment: Codable, Equatable, Sendable {
     public var mood: WidgetMood
     /// True when a countdown to the alarm makes sense to show.
     public var countsDown: Bool
+    /// The next ring after this moment. Boards from older versions of the app don't have it.
+    public var alarmAt: Date?
 
     public init(at: Date, numerals: String, caption: String, strong: String, soft: String? = nil, rows: [Row] = [],
-                button: String, action: WidgetLink, mood: WidgetMood, countsDown: Bool) {
+                button: String, action: WidgetLink, mood: WidgetMood, countsDown: Bool, alarmAt: Date? = nil) {
+        self.alarmAt = alarmAt
         self.at = at
         self.numerals = numerals
         self.caption = caption
@@ -315,7 +364,7 @@ public enum WidgetPlanner {
         public var alarms: [DeviceAlarm]?
         public var latestNight: SleepNight?
         public var weather: CurrentWeather?
-        /// Tomorrow's first plan as seen from that time, in words.
+        /// The first plan of the coming morning as seen from that time, in words.
         public var firstEvent: (Date) -> String?
         /// A time of day the way the phone writes it ("6:45 AM").
         public var time: (Date) -> String
@@ -348,9 +397,15 @@ public enum WidgetPlanner {
         let trackingUntil: Date? = inputs.isTracking
             ? inputs.alarms.flatMap { DeviceAlarm.nextRing($0, after: now, calendar: calendar)?.at }
             : nil
+        // An alarm for one time only is gone once it has rung.
+        let once = (inputs.alarms ?? []).filter(\.days.isEmpty).reduce(into: [String: Date]()) {
+            $0[$1.id] = $1.next(after: now, calendar: calendar)
+        }
         var result: [WidgetMoment] = []
         var t = now
         while t <= now.addingTimeInterval(horizon) {
+            var inputs = inputs
+            inputs.alarms = inputs.alarms?.filter { alarm in once[alarm.id].map { t < $0 } ?? true }
             result.append(moment(at: t, inputs: inputs, trackingUntil: trackingUntil, calendar: calendar))
             t = t.addingTimeInterval(step)
         }
@@ -368,7 +423,7 @@ public enum WidgetPlanner {
             alarmsLoaded: inputs.alarms != nil, confirmedAt: t, hasPendingChanges: false, latestNight: inputs.latestNight,
             calendar: calendar)
         let panel = TonightPanel.build(presentation: presentation, now: t, alarmAt: next?.at, firstEvent: inputs.firstEvent(t),
-                                       weather: inputs.weather, linked: inputs.linked, time: inputs.time)
+                                       weather: inputs.weather, linked: inputs.linked, calendar: calendar, time: inputs.time)
 
         let caption: String
         if presentation.kind == .activeTracking, let started = inputs.trackingStarted {
@@ -386,6 +441,6 @@ public enum WidgetPlanner {
             at: t, numerals: inputs.clock(next?.at ?? t), caption: caption, strong: panel.strong, soft: panel.soft,
             rows: panel.rows.map { WidgetMoment.Row(label: $0.label, value: $0.value) }, button: panel.button,
             action: WidgetMoment.link(for: presentation.primaryAction), mood: mood,
-            countsDown: next != nil && presentation.kind != .activeTracking)
+            countsDown: next != nil && presentation.kind != .activeTracking, alarmAt: next?.at)
     }
 }

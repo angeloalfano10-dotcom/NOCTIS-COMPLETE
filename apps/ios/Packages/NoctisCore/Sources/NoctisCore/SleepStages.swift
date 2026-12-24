@@ -23,9 +23,9 @@ public enum SleepStages {
 
         public var title: String {
             switch self {
-            case .low: return "Not very sure"
-            case .medium: return "Fairly sure"
-            case .high: return "Very sure"
+            case .low: return "Weak reading"
+            case .medium: return "Fair reading"
+            case .high: return "Clear reading"
             }
         }
     }
@@ -50,6 +50,16 @@ public enum SleepStages {
 
         /// Whether there was enough of a night to say anything about its stages.
         public var isReadable: Bool { latency != nil }
+
+        /// Whether enough of the night was recorded to hold it against other nights.
+        public var isWhole: Bool { coverage >= SleepStages.whole }
+
+        /// `latency`, unless NOCTIS missed most of the time before it: then nobody knows how long falling asleep took.
+        public var timeToSleep: Double? {
+            guard let latency else { return nil }
+            let before = stages.prefix(Int(latency * 2))
+            return before.filter { $0 == nil }.count * 2 > before.count ? nil : latency
+        }
 
         public func minutes(_ stage: SleepStage) -> Double { minutes[stage] ?? 0 }
 
@@ -82,6 +92,9 @@ public enum SleepStages {
     }
 
     // MARK: The model
+
+    /// The share of a night that has to be recorded before it is compared with others.
+    static let whole = 0.8
 
     private static let slotMinutes = 0.5
     private static let none = -1e9
@@ -205,8 +218,8 @@ public enum SleepStages {
         for case let s? in stages { minutes[s, default: 0] += slotMinutes }
 
         let noisy = Double(act.indices.filter { i in i > from && (act[i] ?? 0) > 1.2 }.count) / Double(slots.count)
-        let confidence: Confidence = coverage < 0.8 || noisy > 0.3 ? .low : .medium
-        let reason = coverage < 0.8 ? "NOCTIS missed part of the night."
+        let confidence: Confidence = coverage < whole || noisy > 0.3 ? .low : .medium
+        let reason = coverage < whole ? "NOCTIS missed part of the night."
             : noisy > 0.3 ? "The room was too busy to read clearly." : "Read from stillness and timing."
         let asleep = (minutes[.rem] ?? 0) + (minutes[.light] ?? 0) + (minutes[.deep] ?? 0)
         return Estimate(stages: stages, minutes: minutes, asleep: asleep, latency: Double(from) * slotMinutes,

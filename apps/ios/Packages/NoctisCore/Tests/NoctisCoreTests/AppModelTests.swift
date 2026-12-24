@@ -654,7 +654,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(h.model.reach, .offline)
         let began = ContinuousClock.now
         let outcome = await h.model.deleteEverything()
-        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(outcome, .doneButNotForgotten, "and the owner is told what is left")
         XCTAssertLessThan(ContinuousClock.now - began, .seconds(6))
         XCTAssertTrue(h.store.cleared)
     }

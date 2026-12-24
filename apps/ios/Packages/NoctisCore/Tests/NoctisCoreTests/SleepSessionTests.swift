@@ -237,6 +237,39 @@ final class SleepSessionTests: XCTestCase {
     }
 }
 
+/// A night that ran on NOCTIS and whose report did not come.
+final class LeftNightTests: XCTestCase {
+    @MainActor
+    func testANightLeftWithoutItsReportStaysLeftUntilSomeoneAsks() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.nightStart = Date(timeIntervalSince1970: 1_800_000_000)
+        await h.start()
+        let remote = try XCTUnwrap(h.model.remote)
+        XCTAssertEqual(remote.night, h.noctis.nightStart)
+        let session = SleepSession(book: SleepBook(store: MemorySleepStore()), noctis: h.model)
+
+        h.noctis.online = false
+        session.receiveBoardNight(remote)
+        await h.until("the report to fail") { session.syncError != nil && !session.syncing }
+        XCTAssertFalse(session.canGetLeftReport(remote), "it has not been left yet")
+        session.leaveReport()
+        XCTAssertEqual(session.state, .idle)
+
+        // The next word from NOCTIS brings the same night again: it stays left.
+        session.receiveBoardNight(remote)
+        XCTAssertEqual(session.state, .idle)
+        XCTAssertNil(session.syncError)
+        XCTAssertTrue(session.canGetLeftReport(remote))
+
+        h.noctis.online = true
+        session.receiveBoardNight(remote, asked: true)
+        await h.until("the report") { session.state == .morning }
+        XCTAssertEqual(session.book.nights.count, 1)
+        session.closeMorning()
+        XCTAssertFalse(session.canGetLeftReport(remote), "it came home")
+    }
+}
+
 final class DeviceAlarmTests: XCTestCase {
     private var utc: Calendar = {
         var c = Calendar(identifier: .gregorian)

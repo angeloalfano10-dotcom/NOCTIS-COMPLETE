@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import NoctisCore
 
 /// The owner: their account, what this app sends, and the small print. A page of Settings, one tap in.
@@ -61,11 +62,16 @@ struct ProfileSheet: View {
         .confirmationDialog("Erase your sleep history?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Erase \(sleep.book.nights.count == 1 ? "1 night" : "\(sleep.book.nights.count) nights")", role: .destructive) {
                 sleep.eraseAll()
+                // The preview's nights are invented: what the phone really keeps is left alone.
+                if !preview.isOn {
+                    WidgetPublisher.erase()
+                    Task { await BedtimeReminder.shared.clear() }
+                }
                 model.say("Sleep history erased")
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every tracked night is removed from this phone. NOCTIS holds the latest readings until another night starts or it restarts.")
+            Text("Every tracked night is removed from this phone, with the bedtime reminder that came from them. NOCTIS holds the latest readings until another night starts or it restarts.")
         }
         .sheet(isPresented: $needsRecentSignIn) {
             ReauthSheet(provider: person?.provider ?? .password) { delete() }
@@ -170,12 +176,29 @@ struct ProfileSheet: View {
 
     private func delete() {
         error = nil
+        let hadAccount = person != nil
         Task {
             switch await model.deleteEverything() {
-            case .done: sleep.eraseAll()                        // the app goes back to its start by itself
+            case .done:                                         // the app goes back to its start by itself
+                await clearTheRest()
+            case .doneButNotForgotten:
+                await clearTheRest()
+                await NotForgottenNotice.show(hadAccount: hadAccount)
             case .needsRecentSignIn: needsRecentSignIn = true
             case .failed(let text): error = text.isEmpty ? nil : text
             }
+        }
+    }
+
+    /// What the app keeps outside the model: the nights, the bedtime reminder, what the widgets show, what a new alarm starts
+    /// with, and whether Apple Health was asked.
+    private func clearTheRest() async {
+        sleep.eraseAll()
+        await BedtimeReminder.shared.clear()
+        WidgetPublisher.erase()
+        for key in ["alarm.default.window", "alarm.default.tone", "alarm.default.sunrise",
+                    "noctis.health.requested.v1", "noctis.health.hasData.v1", "noctis.health.lastDenied.v1"] {
+            UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
@@ -260,6 +283,33 @@ struct ProfileSheet: View {
         let short = info?["CFBundleShortVersionString"] as? String ?? "2.0"
         let build = info?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
+    }
+}
+
+// MARK: - Deleted, but NOCTIS's service wasn't told
+
+/// Everything here is deleted, but NOCTIS's service couldn't be reached to delete its copy. The page that started it is gone by
+/// then, so this is the system's own alert over the first screen: it stays until it has been read.
+@MainActor
+enum NotForgottenNotice {
+    static func text(hadAccount: Bool) -> String {
+        (hadAccount ? "Your account and this phone’s data are deleted." : "This phone’s data is deleted.")
+            + " NOCTIS’s service couldn’t be reached. Write to hello@offhours.tech and we’ll delete its copy."
+    }
+
+    static func show(hadAccount: Bool) async {
+        let alert = UIAlertController(title: "One thing left", message: text(hadAccount: hadAccount), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Write to us", style: .default) { _ in UIApplication.shared.open(Legal.contact) })
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        // Settings is still closing: an alert shown on it would close with it.
+        try? await Task.sleep(for: .seconds(1.5))
+        for _ in 0..<20 {
+            if let top = Presenter.top, !top.isBeingDismissed, !top.isBeingPresented {
+                top.present(alert, animated: true)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
     }
 }
 

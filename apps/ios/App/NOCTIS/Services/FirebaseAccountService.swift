@@ -17,7 +17,17 @@ final class FirebaseAccountService: AccountService {
     private let appleEnabled: Bool
     private let apple = AppleAuthorizer()
     /// The code Apple gave at the last sign-in: it is needed to revoke the owner's Apple sign-in when they delete the account.
-    private var appleAuthorizationCode: String?
+    private var appleCode: AppleCode?
+
+    /// Apple's code works once, and only for five minutes, so it is kept with the time it came and what it was asked for.
+    private struct AppleCode {
+        let value: String
+        let at = Date()
+        /// Asked for on the "Confirm it's you" sheet, and not left over from signing in.
+        let confirmed: Bool
+
+        var isFresh: Bool { abs(at.timeIntervalSinceNow) < 4 * 60 }
+    }
 
     init(appleEnabled: Bool) {
         self.appleEnabled = appleEnabled
@@ -52,7 +62,7 @@ final class FirebaseAccountService: AccountService {
         guard appleEnabled else { throw AccountError.notAvailableHere }
         do {
             let outcome = try await apple.authorize()
-            appleAuthorizationCode = outcome.authorizationCode
+            appleCode = outcome.authorizationCode.map { AppleCode(value: $0, confirmed: false) }
             let result = try await Auth.auth().signIn(with: outcome.credential)
             // Apple gives the name once, at the first sign-in: keep it.
             if (result.user.displayName ?? "").isEmpty, let name = outcome.fullName {
@@ -128,7 +138,7 @@ final class FirebaseAccountService: AccountService {
         guard isConfigured else { return }
         try? Auth.auth().signOut()
         GIDSignIn.sharedInstance.signOut()
-        appleAuthorizationCode = nil
+        appleCode = nil
     }
 
     // MARK: Confirming it's you, and deleting
@@ -145,8 +155,9 @@ final class FirebaseAccountService: AccountService {
             case .apple:
                 guard appleEnabled else { throw AccountError.notAvailableHere }
                 let outcome = try await apple.authorize()
-                appleAuthorizationCode = outcome.authorizationCode
+                guard let code = outcome.authorizationCode else { throw AccountError.failed("Apple didn’t send what NOCTIS needs. Try again.") }
                 _ = try await user.reauthenticate(with: outcome.credential)
+                appleCode = AppleCode(value: code, confirmed: true)
             }
         } catch {
             throw Self.map(error)
@@ -157,15 +168,30 @@ final class FirebaseAccountService: AccountService {
         guard isConfigured, let user = Auth.auth().currentUser else { throw AccountError.notConfigured }
         do {
             if user.providerData.contains(where: { $0.providerID == "apple.com" }) {
-                // Apple asks apps to revoke the sign-in when an account is deleted, which needs a fresh code from Apple.
-                guard let code = appleAuthorizationCode else { throw AccountError.needsRecentSignIn }
-                try await Auth.auth().revokeToken(withAuthorizationCode: code)
-                appleAuthorizationCode = nil
+                try await revokeApple()
             }
             try await user.delete()
             GIDSignIn.sharedInstance.signOut()
         } catch {
             throw Self.map(error)
+        }
+    }
+
+    /// Apple asks apps to revoke the sign-in when an account is deleted, which needs a fresh code from Apple. Without one, or
+    /// when Apple turns it down, the owner confirms with Apple once more and it is tried with the new code.
+    private func revokeApple() async throws {
+        let code = appleCode
+        appleCode = nil                                         // it works once, whatever comes of it
+        guard let code, code.isFresh else { throw AccountError.needsRecentSignIn }
+        do {
+            try await Auth.auth().revokeToken(withAuthorizationCode: code.value)
+        } catch {
+            if Self.map(error) == .offline { throw AccountError.offline }
+            // Turned down even with a code asked for a moment ago: asking again would only go round in circles.
+            guard !code.confirmed else {
+                throw AccountError.failed("Apple couldn’t end your sign-in, so nothing was deleted. Try again, or write to hello@offhours.tech.")
+            }
+            throw AccountError.needsRecentSignIn
         }
     }
 
@@ -199,7 +225,8 @@ final class FirebaseAccountService: AccountService {
 
     private static func person(_ user: User) -> Person {
         let ids = user.providerData.map(\.providerID)
-        let provider: Person.Provider = ids.contains("google.com") ? .google : (ids.contains("apple.com") ? .apple : .password)
+        // Apple first: deleting an account that has it needs a fresh confirmation from Apple, whatever else is on it.
+        let provider: Person.Provider = ids.contains("apple.com") ? .apple : (ids.contains("google.com") ? .google : .password)
         return Person(uid: user.uid, name: user.displayName ?? "", email: user.email ?? "", verified: user.isEmailVerified, provider: provider)
     }
 

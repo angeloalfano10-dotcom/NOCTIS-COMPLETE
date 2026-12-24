@@ -17,7 +17,7 @@ enum AlarmFace {
     /// "Weekdays", "Mon, Wed", "Once" or "Tomorrow".
     static func days(_ alarm: DeviceAlarm, now: Date) -> String {
         guard alarm.days.isEmpty, let date = alarm.date, date.count == 8 else { return alarm.daysText }
-        return DeviceAlarm.friendlyDateKey(date, now: now)
+        return DeviceAlarm.friendlyDateKey(date, now: now, calendar: alarm.resolvedCalendar())
     }
 
     /// How long until it rings: "in 8 h 20 min", or the day when it is further away.

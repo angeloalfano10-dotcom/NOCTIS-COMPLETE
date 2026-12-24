@@ -4,6 +4,7 @@ import NoctisCore
 /// Google Calendar or Gmail, connected through NOCTIS: Google's sign-in page opens in a Safari view inside the app.
 struct AccountCard<Extra: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.preview) private var preview
     let toolkit: Toolkit
     let why: String
     let glyph: GlyphData.Name
@@ -42,7 +43,11 @@ struct AccountCard<Extra: View>: View {
             if conn?.linked == true {
                 SmallPill(title: "Disconnect", busy: busy) { confirmDisconnect = true }
             } else {
-                SmallPill(title: "Connect", prominent: true, busy: busy) { error = nil; showExplainer = true }
+                SmallPill(title: "Connect", prominent: true, busy: busy) {
+                    error = nil
+                    // The preview never goes to Google, so there is nothing to prepare anyone for.
+                    if preview.isOn { connect() } else { showExplainer = true }
+                }
             }
         }
     }
@@ -123,7 +128,8 @@ extension AccountCard where Extra == EmptyView {
     }
 }
 
-/// Said before Google's page opens: Google may warn that it hasn't verified this app, and why that is all right.
+/// Said before Google's page opens: what NOCTIS asks for, and that Google may say it hasn't verified this app. It says so plainly
+/// and leaves the choice open: nobody is told to go past a warning.
 struct GoogleExplainer: View {
     let toolkit: Toolkit
     let onContinue: () -> Void
@@ -145,11 +151,11 @@ struct GoogleExplainer: View {
                         GoogleG(size: 22)
                         Text("Connect \(toolkit.title)").noctis(.label, .secondary)
                     }
-                    PageHeading("Google may show a warning first")
-                    Text("NOCTIS’s connection to Google is still going through Google’s review, so the next page may say Google hasn’t verified this app. That’s expected. Tap Advanced, then the link at the bottom, to carry on.")
+                    PageHeading("Google asks you next")
+                    Text(asks).noctis(.body, .secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Google is still reviewing NOCTIS. Until it finishes, its page may warn you that it hasn’t verified this app. It’s fine to stop there and connect later. Everything else works without it.")
                         .noctis(.body, .secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(asks).noctis(.body, .secondary).fixedSize(horizontal: false, vertical: true)
                     Text("You can disconnect any time, here or in your Google account.")
                         .noctis(.small, .secondary)
                         .fixedSize(horizontal: false, vertical: true)

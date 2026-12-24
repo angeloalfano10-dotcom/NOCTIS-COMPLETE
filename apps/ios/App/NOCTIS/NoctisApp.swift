@@ -43,9 +43,11 @@ struct NoctisApp: App {
         _sleep = State(initialValue: SleepSession(book: SleepBook(store: FileSleepStore()), noctis: real))
         ShortcutRuntime.performStartSleep = { [weak real] in
             guard let real else { return .failure(.notLinked) }
+            // Siri can open the app without a screen, so nothing has loaded the link yet. Starting twice does no harm.
+            real.start()
             await real.refreshAndWait(force: true)
             let result = await real.startSleepFromShortcut()
-            SharedSnapshotStore.save(real.nextAlarmSnapshot())
+            if real.linked { SharedSnapshotStore.save(real.nextAlarmSnapshot()) }
             return result
         }
     }

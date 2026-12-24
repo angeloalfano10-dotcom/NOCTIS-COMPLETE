@@ -8,7 +8,6 @@ struct MainView: View {
     @Environment(SleepSession.self) private var sleep
     @Environment(\.preview) private var preview
     @AppStorage("alarm.default.window") private var window = 30
-    @AppStorage("alarm.default.sunrise") private var sunrise = 10
     @AppStorage("alarm.default.tone") private var tone = 0
     @State private var tab: MainTab
     @State private var noctisPath: [MainTab]
@@ -40,9 +39,9 @@ struct MainView: View {
             : launch.showsPlace ? .place : launch.showsConsent ? .consent : nil)
         if launch.showsAlarmConflict || launch.showsAlarmEditor {
             let sample = DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [1, 2, 3, 4, 5], window: 30, on: true,
-                                     tone: launch.showsAlarmConflict ? 1 : 0, sunrise: 10, volume: 70)
+                                     tone: launch.showsAlarmConflict ? 1 : 0, volume: 70)
             _editor = State(initialValue: Editor(alarm: sample, isNew: false, conflict: launch.showsAlarmConflict
-                ? "Revision conflict: alarms changed on NOCTIS (rev 4 -> rev 5)." : nil))
+                ? Say.alarmsMoved : nil))
         }
     }
 
@@ -88,6 +87,7 @@ struct MainView: View {
                     initialConflictMessage: editor.conflict,
                     commit: { await AlarmCoordinator.commit($0, on: model) },
                     latestAlarmVersion: { id in model.alarms?.first { $0.id == id } },
+                    allAlarms: { model.alarms ?? [] },
                     close: { self.editor = nil })
                 .id(editor.id)
                 .transition(.opacity)
@@ -192,8 +192,8 @@ struct MainView: View {
         if let alarm {
             editor = Editor(alarm: alarm, isNew: false)
         } else {
-            var fresh = preview.isOn ? DeviceAlarm(tone: 0, sunrise: 10)
-                : DeviceAlarm(window: window, tone: tone, sunrise: sunrise)
+            var fresh = preview.isOn ? DeviceAlarm(tone: 0)
+                : DeviceAlarm(window: window, zone: model.remote?.boardZone, tone: tone)
             if let time { fresh.hour = time.0; fresh.minute = time.1 }
             editor = Editor(alarm: fresh, isNew: true)
         }
@@ -215,7 +215,7 @@ struct MainView: View {
             choose(.tonight)
             if sleep.isTracking { return }
             if model.remote?.tracking == true {
-                sleep.receiveBoardNight(model.remote)
+                sleep.receiveBoardNight(model.remote, asked: true)
                 return
             }
             await sleep.start()

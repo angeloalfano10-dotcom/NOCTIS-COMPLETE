@@ -23,6 +23,7 @@ enum PreviewMode {
             weather: SampleWeather(),
             bridges: SampleBridges(mode: .online(connected: true), now: start, anyCode: true),
             deviceCalendar: SampleDeviceCalendar(now: start),
+            externalSleep: SampleHealth(),
             appleSignInEnabled: false,
             now: now)
     }
@@ -37,6 +38,25 @@ extension PreviewMode {
         let morning = early ? Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now : now
         return SleepSession(book: SleepBook(store: MemorySleepStore(), samples: SampleSleep.month(endingOn: morning)),
                             listener: PretendListener(), noctis: model)
+    }
+}
+
+/// Apple Health in the preview: invented figures for the invented nights. It never opens Apple's permission sheet and never reads
+/// the real Health, so whoever looks around sees the whole path, from Connect to the figures.
+@MainActor
+final class SampleHealth: ExternalSleepSource {
+    private(set) var access: HealthAccess = .notAsked
+
+    func requestAccess() async -> Bool {
+        access = .allowed
+        return true
+    }
+
+    func readSleepSummary(from start: Date, to end: Date) async -> ExternalSleepSummary? {
+        guard access == .allowed, end > start else { return nil }
+        let inBed = (end.timeIntervalSince(start) * 0.98 / 60).rounded() * 60
+        return ExternalSleepSummary(sourceLabel: "Apple Health", start: start, end: end,
+                                    asleepDuration: (inBed * 0.91 / 60).rounded() * 60, inBedDuration: inBed)
     }
 }
 

@@ -170,6 +170,9 @@ for path, text in sources.items():
         stop(f"{rel} has a TODO or FIXME.")
     if "/Demo/" in str(path) and not text.lstrip().startswith("#if DEBUG"):
         stop(f"{rel} is demo code and isn't wrapped in #if DEBUG, so it would ship.")
+lab = next((text for path, text in sources.items() if path.name == "TestLab.swift"), "")
+if "struct TestLabView" in lab and "#if DEBUG" not in lab.split("struct TestLabView")[0]:
+    stop("The testing page (TestLab.swift) isn't wrapped in #if DEBUG, so it would ship (guideline 2.3.1).")
 if not any(kind == "STOP" and "TODO" in text for kind, text in results):
     ok("No TODO or FIXME left in the app, and the debug demo is compiled out of release builds.")
 
@@ -179,6 +182,24 @@ if lint.returncode == 0:
     ok("Copy check passed (no exclamation marks, emoji or stray 'AI').")
 else:
     stop("Copy check found problems:\n" + lint.stdout.strip())
+
+# The review notes: nothing left to fill in, short enough for App Store Connect, and every label they quote is one the app shows.
+listing = read(ROOT / "docs" / "APP_STORE_LISTING.md")
+box = re.search(r"## Notes for App Review\n.*?```\n(.*?)```", listing, re.S)
+if not box:
+    stop("docs/APP_STORE_LISTING.md has no notes for App Review to paste.")
+else:
+    review = box.group(1).strip()
+    shown = everything.replace("’", "'")
+    unknown_labels = [label for label in re.findall(r'"([^"]+)"', review) if f'"{label}"' not in shown]
+    if re.search(r"\[[A-Z ]{4,}\]|https?://example", review):
+        stop("The notes for App Review still have something to fill in inside the text to paste (guideline 2.1).")
+    if len(review) > 4000:
+        stop(f"The notes for App Review are {len(review)} characters; App Store Connect takes 4,000.")
+    if unknown_labels:
+        stop("The notes for App Review name labels the app doesn't show: " + ", ".join(unknown_labels) + ".")
+    if not any(kind == "STOP" and "notes for App Review" in text for kind, text in results):
+        ok("The notes for App Review are ready to paste, and every label in them is in the app.")
 
 # 9. Things the files can't show -------------------------------------------------------------------------------------------
 disclosure = read(APP / "Screens" / "ConsentSheet.swift")

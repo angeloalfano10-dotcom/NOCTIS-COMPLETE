@@ -10,8 +10,11 @@ import WidgetKit
 /// pictures of the lake and of last night they stand on, and asks the system to redraw them.
 @MainActor
 enum WidgetPublisher {
+    /// Goes up with every erase, so words worked out before it are not written after it.
+    private static var erased = 0
+
     static func publish(model: AppModel, sleep: SleepSession, now: Date = Date(), pictures: Bool) async {
-        let events = model.events
+        let events = model.events, start = erased
         let inputs = WidgetPlanner.Inputs(
             linked: model.linked,
             reach: model.reach,
@@ -23,7 +26,7 @@ enum WidgetPublisher {
             latestNight: sleep.book.latest,
             weather: model.current,
             firstEvent: { t in
-                guard let events, let first = Words.firstEvent(on: Words.tomorrowKey(from: t), in: events) else { return nil }
+                guard let events, let first = Words.firstEvent(on: Words.comingMorningKey(from: t), in: events) else { return nil }
                 return first.allDay ? first.title : "\(first.title) \(clock(first.time))"
             },
             time: { $0.formatted(date: .omitted, time: .shortened) },
@@ -35,15 +38,16 @@ enum WidgetPublisher {
         var night: WidgetNight?, shown: ReadNight?
         if let last = sleep.book.latest, last.hasObservedData {
             let desk = SleepDesk.shared, read = await desk.read(last), known = read.estimate.isReadable
-            let others = desk.insights.nights.suffix(8).filter { $0.id != last.id && $0.estimate.isReadable }.map { $0.estimate.asleep * 60 }
+            let others = desk.insights.nights.suffix(8).filter { $0.id != last.id && $0.estimate.isReadable && $0.estimate.isWhole }.map { $0.estimate.asleep * 60 }
             night = WidgetNight(start: last.start, end: last.end, rest: known ? read.estimate.asleep * 60 : last.inBed,
-                                weekAverage: known && others.count >= 3 ? others.reduce(0, +) / Double(others.count) : nil,
+                                weekAverage: known && read.estimate.isWhole && others.count >= 3 ? others.reduce(0, +) / Double(others.count) : nil,
                                 levels: known ? WidgetNight.ridge(read.estimate.stages) : [],
                                 headline: known ? desk.insights.reading(of: read).headline : nil,
                                 deep: known ? read.estimate.minutes(.deep) * 60 : nil)
             shown = read
         }
 
+        guard start == erased else { return }
         let board = WidgetBoard(
             savedAt: now, linked: model.linked, alarmAt: alarmAt,
             bedtime: alarmAt.map { $0.addingTimeInterval(-TonightPanel.sleepGoal) },
@@ -55,6 +59,14 @@ enum WidgetPublisher {
 
         reload()
         if pictures, await WidgetPictures.shared.draw(night: shown, latitude: place?.lat, longitude: place?.lon, now: now) { reload() }
+    }
+
+    /// Takes the nights off the widgets at once: the pictures drawn from them, and everything the app wrote for the widgets to say.
+    static func erase() {
+        erased += 1
+        UserDefaults(suiteName: NextAlarmSnapshot.appGroup)?.removeObject(forKey: WidgetBoard.storageKey)
+        WidgetPictures.shared.erase()
+        reload()
     }
 
     private static func reload() {
@@ -99,8 +111,12 @@ private final class BackgroundAsk {
 @MainActor
 final class WidgetPictures {
     static let shared = WidgetPictures()
-    private static let hoursKey = "noctis.widgets.hours", nightKey = "noctis.widgets.night", version = 1
+    private static let hoursKey = "noctis.widgets.hours", nightKey = "noctis.widgets.night", version = 2
     private var busy = false
+    /// Goes up with every erase, so a picture that was being drawn then is not kept.
+    private var erased = 0
+    /// Whether the pictures being drawn have a night in them.
+    private var drawsNight = false
 
     private struct Shot {
         /// The page in half points. The subject stands in its middle, and the widget shows its left or its right part.
@@ -135,19 +151,44 @@ final class WidgetPictures {
             .appendingPathComponent(WidgetScene.folder, isDirectory: true)
     }
 
-    /// Draws only what is out of date. True when something new was written.
+    /// Deletes every picture. The night's mountains stand behind the lake as well, so those go too; the lake is drawn again when the
+    /// app next publishes.
+    func erase() {
+        erased += 1
+        UserDefaults.standard.removeObject(forKey: Self.nightKey)
+        UserDefaults.standard.removeObject(forKey: Self.hoursKey)
+        if let folder = Self.folder { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    /// Deletes the pictures of a night that is no longer there. True when there was one.
+    private func dropNight() -> Bool {
+        guard let folder = Self.folder else { return false }
+        if drawsNight { erased += 1 }
+        UserDefaults.standard.removeObject(forKey: Self.nightKey)
+        var dropped = false
+        for size in WidgetScene.Size.allCases {
+            dropped = (try? FileManager.default.removeItem(at: folder.appendingPathComponent(WidgetScene.night(size)))) != nil || dropped
+        }
+        return dropped
+    }
+
+    /// Draws only what is out of date. True when something changed.
     func draw(night: ReadNight?, latitude: Double?, longitude: Double?, now: Date) async -> Bool {
-        guard !busy, let folder = Self.folder, let renderer = WorldRenderer.shared else { return false }
+        var wrote = night == nil && dropNight()
+        guard !busy, let folder = Self.folder, let renderer = WorldRenderer.shared else { return wrote }
+        let start = erased
         // The Alps are read from disk after launch; pictures wait for them.
         var tries = 0
         while World.shared.ranges.alps == nil, tries < 40 {
             tries += 1
             try? await Task.sleep(for: .milliseconds(250))
         }
-        guard World.shared.ranges.alps != nil, !busy else { return false }
+        guard World.shared.ranges.alps != nil, !busy, start == erased else { return wrote }
         busy = true
+        drawsNight = night != nil
         defer {
             busy = false
+            drawsNight = false
             renderer.picturesDone()
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -162,7 +203,6 @@ final class WidgetPictures {
         // The night's own range stands behind NOCTIS as well.
         var range: RangeMesh?
         if let night { range = await World.shared.ranges.mesh(night) }
-        var wrote = false
 
         if night != nil, defaults.string(forKey: Self.nightKey) != nightFor {
             let world = Self.world(.sleep, latitude, longitude, midnight)
@@ -171,7 +211,7 @@ final class WidgetPictures {
             world.tail.jump(world.dawnNow)
             var all = true
             for size in WidgetScene.Size.allCases {
-                all = await take(world, Self.night(size), size, to: folder.appendingPathComponent(WidgetScene.night(size)), renderer) && all
+                all = await take(world, Self.night(size), size, to: folder.appendingPathComponent(WidgetScene.night(size)), renderer, since: start) && all
             }
             if all { defaults.set(nightFor, forKey: Self.nightKey); wrote = true }
         }
@@ -191,7 +231,7 @@ final class WidgetPictures {
                 world.house.jump(hour < 6 ? 0.25 : 1)
                 world.face.step(1 / 60, still: true)
                 for size in WidgetScene.Size.allCases {
-                    all = await take(world, Self.lake(size), size, to: folder.appendingPathComponent(WidgetScene.hour(size, hour)), renderer) && all
+                    all = await take(world, Self.lake(size), size, to: folder.appendingPathComponent(WidgetScene.hour(size, hour)), renderer, since: start) && all
                 }
                 guard all else { break }
             }
@@ -211,8 +251,8 @@ final class WidgetPictures {
         return world
     }
 
-    private func take(_ world: World, _ shot: Shot, _ size: WidgetScene.Size, to url: URL, _ renderer: WorldRenderer) async -> Bool {
-        guard UIApplication.shared.applicationState == .active else { return false }
+    private func take(_ world: World, _ shot: Shot, _ size: WidgetScene.Size, to url: URL, _ renderer: WorldRenderer, since start: Int) async -> Bool {
+        guard UIApplication.shared.applicationState == .active, start == erased else { return false }
         let points = size.points, height = points.height * 2
         world.pageHeight = height
         world.k.jump(shot.k)
@@ -229,6 +269,11 @@ final class WidgetPictures {
                   let data = UIImage(cgImage: cut).jpegData(compressionQuality: 0.88) else { return false }
             return (try? data.write(to: url, options: .atomic)) != nil
         }.value
+        // Erased while this one was drawn: it goes as well.
+        guard start == erased else {
+            try? FileManager.default.removeItem(at: url)
+            return false
+        }
         // Room for the screen between two pictures.
         try? await Task.sleep(for: .milliseconds(50))
         return saved

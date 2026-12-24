@@ -37,6 +37,45 @@ extension BridgeAPI {
     }
 }
 
+extension BridgeError {
+    /// What an answer with an error means. NOCTIS's service also answers when the clock itself stayed quiet or was busy: the
+    /// request may have arrived or not, and asking again later helps, so that counts as no answer and never as a no.
+    static func answered(_ text: String) -> BridgeError {
+        if text == "unlinked" { return .forgotten }
+        let words = plain(text)
+        let quiet = ["hasn’t confirmed", "is syncing", "temporary server error", "already requested"]
+        return quiet.contains { words.contains($0) } ? .noAnswer : .refused(text)
+    }
+
+    /// Why NOCTIS didn't take a list of alarms.
+    enum AlarmRefusal: Equatable {
+        /// The alarms on NOCTIS changed since this phone last read them.
+        case changed
+        /// The clock uses one sentence for a list that is out of date and for an alarm it can't keep. The revision tells which.
+        case changedOrInvalid
+        /// It will never take this list from this phone.
+        case invalid
+        /// Not now: its screen is in use, an alarm is ringing, or its clock isn't set yet.
+        case later
+    }
+
+    /// Nil when this isn't a refusal at all.
+    var alarmRefusal: AlarmRefusal? {
+        guard case .refused(let text) = self else { return nil }
+        let words = Self.plain(text)
+        func says(_ list: [String]) -> Bool { list.contains { words.contains($0) } }
+        if says(["could not validate or store"]) { return .changedOrInvalid }
+        if says(["revision", "stale", "conflict", "changed on noctis", "time zone changed", "refresh alarms before"]) { return .changed }
+        if says(["check the alarm", "up to eight alarms", "invalid alarm", "one-time alarm date", "owner", "pair this device",
+                 "unknown request"]) { return .invalid }
+        return .later
+    }
+
+    private static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "'", with: "’").lowercased()
+    }
+}
+
 /// Optional bedside control capability for alarm exceptions (`skip` / `undo skip`), implemented by `SealedBridge` and sample previews.
 public protocol DeviceControlling: Sendable {
     func control(_ args: JSON) async throws -> RemoteState
@@ -104,8 +143,7 @@ public struct SealedBridge: BridgeAPI {
 
         guard let reply else { throw BridgeError.noAnswer }
         guard reply["ok"].boolValue else {
-            let error = reply["error"].stringValue
-            throw error == "unlinked" ? BridgeError.forgotten : BridgeError.refused(error)
+            throw BridgeError.answered(reply["error"].stringValue)
         }
         return reply
     }

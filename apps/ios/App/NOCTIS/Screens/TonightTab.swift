@@ -12,13 +12,17 @@ struct TonightTab: View {
     @Environment(\.preview) private var preview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("alarm.default.window") private var window = 30
-    @AppStorage("alarm.default.sunrise") private var sunrise = 10
     @AppStorage("alarm.default.tone") private var tone = 0
 
     @State private var grab = TimeGrab()
     /// The time just chosen, until NOCTIS has it.
     @State private var pending: Int?
-    @State private var saving: Task<Void, Never>?
+    /// The alarm with that time, until it is on its way, and then while it is.
+    @State private var unsent: DeviceAlarm?
+    @State private var travelling: DeviceAlarm?
+    /// The moment a new time waits in case the finger comes back. Only this wait is ever cancelled, never a save.
+    @State private var waiting: Task<Void, Never>?
+    @State private var sending: Task<Bool, Never>?
     @State private var problem: String?
     /// The night is about to begin: the words are gone and a star is on its way up.
     @State private var leaving = false
@@ -45,10 +49,12 @@ struct TonightTab: View {
             .onChange(of: shown, initial: true) { _, to in show(to) }
         }
         .overlay { if leaving { PoleStar() } }
+        #if DEBUG
         .sheet(isPresented: $showLab) { TestLabView() }
+        #endif
         .onChange(of: grab.minutes == nil) { _, free in
             // A finger back on the time: what was about to be sent waits for the new one.
-            if !free { saving?.cancel(); problem = nil }
+            if !free { waiting?.cancel(); problem = nil }
         }
     }
 
@@ -144,36 +150,54 @@ struct TonightTab: View {
 
     /// A time was let go of: send it, unless the finger comes back within a moment.
     private func choose(_ minutes: Int, next: DeviceAlarm?, now: Date) {
-        var alarm = next ?? DeviceAlarm(window: preview.isOn ? 30 : window, tone: tone, sunrise: sunrise)
-        if next == nil { alarm.days = [] }
+        // A time chosen just before this one, and not confirmed yet, belongs to the same alarm.
+        let latest = [unsent, travelling].compactMap { $0 }.first { next == nil || $0.id == next?.id }
+        var alarm = latest ?? next ?? DeviceAlarm(days: [], window: preview.isOn ? 30 : window, zone: model.remote?.boardZone, tone: tone)
         alarm.hour = minutes / 60
         alarm.minute = minutes % 60
-        if alarm.days.isEmpty, alarm.date != nil, alarm.next(after: now) == nil,
-           let day = Calendar.current.nextDate(after: now, matching: DateComponents(hour: alarm.hour, minute: alarm.minute), matchingPolicy: .nextTime) {
-            alarm.setOneOffDate(day)
-        }
-        guard next == nil || alarm != next else {
+        alarm = alarm.movedOn(after: now)
+        problem = nil
+        waiting?.cancel()
+        guard next == nil || alarm != next || travelling != nil else {
+            unsent = nil
             pending = nil
             World.shared.comeBack()
             return
         }
+        unsent = alarm
         pending = minutes
         World.shared.show(time: Double(minutes))
         World.shared.visit(minutes)
-        saving?.cancel()
-        let wanted = alarm
-        saving = Task {
+        waiting = Task {
             try? await Task.sleep(for: .milliseconds(550))
             guard !Task.isCancelled else { return }
-            let outcome = await AlarmCoordinator.commit(.save(wanted), on: model)
-            switch outcome {
-            case .saved: try? await Task.sleep(for: .seconds(1.9))
-            case .conflict(_, _, let message), .failed(let message, _): problem = message
-            }
-            guard !Task.isCancelled, grab.minutes == nil else { return }
+            if await sendNewest() { try? await Task.sleep(for: .seconds(1.9)) }
+            guard !Task.isCancelled, grab.minutes == nil, unsent == nil, sending == nil else { return }
             pending = nil
             World.shared.comeBack()
         }
+    }
+
+    /// Sends the time chosen last. One already on its way arrives first, so NOCTIS always ends with the newest. False when NOCTIS
+    /// didn't take it; the reason is then on the page.
+    private func sendNewest() async -> Bool {
+        var taken = true
+        while let sending { taken = await sending.value }
+        guard let wanted = unsent else { return taken }
+        unsent = nil
+        travelling = wanted
+        let work = Task { () -> Bool in
+            defer { travelling = nil; sending = nil }
+            switch await AlarmCoordinator.commit(.save(wanted), on: model) {
+            case .saved:
+                return true
+            case .conflict(_, _, let message), .failed(let message, _):
+                problem = message
+                return false
+            }
+        }
+        sending = work
+        return await work.value
     }
 
     // MARK: Under NOCTIS
@@ -211,7 +235,7 @@ struct TonightTab: View {
     @ViewBuilder private func card(_ state: TonightPresentation, next: (alarm: DeviceAlarm, at: Date)?, now: Date) -> some View {
         let hour = Calendar.current.component(.hour, from: now)
         if let skipped = model.alarms?.first(where: { $0.omit != nil && $0.on }), let omit = skipped.omit, canSave {
-            NightCard(title: "\(AlarmSheet.time(skipped)) skipped", detail: DeviceAlarm.friendlyDateKey(omit, now: now)) {
+            NightCard(title: "\(AlarmSheet.time(skipped)) skipped", detail: DeviceAlarm.friendlyDateKey(omit, now: now, calendar: skipped.resolvedCalendar())) {
                 SmallPill(title: "Undo") {
                     Task { if await model.undoSkipAlarm() { Haptics.success() } else { Haptics.warning() } }
                 }
@@ -219,7 +243,7 @@ struct TonightTab: View {
             }
         } else if (4..<13).contains(hour), let last = desk.insights.last, now.timeIntervalSince(last.night.end) < 14 * 3600 {
             Button { actions.tab(.sleep) } label: {
-                NightCard(title: last.estimate.isReadable ? "You slept \(sleepDuration(last.estimate.asleep * 60))" : "Last night is ready",
+                NightCard(title: last.estimate.isReadable ? "You slept about \(sleepDuration(last.estimate.asleep * 60))" : "Last night is ready",
                           detail: desk.insights.reading(of: last).headline) { Chevron() }
             }
             .buttonStyle(PressStyle(scale: 0.98))
@@ -233,8 +257,8 @@ struct TonightTab: View {
         let minutes = next.alarm.hour * 60 + next.alarm.minute
         let easier = desk.insights.easierWake(before: minutes).flatMap { abs($0 - minutes) >= 5 ? $0 : nil }
         if let easier, canSave, grab.minutes == nil, pending == nil {
-            NightCard(title: event(now) ?? "An easier wake-up",
-                      detail: "At \(AlarmFace.clock(minutes: easier)) you’d be between two sleep cycles") {
+            NightCard(title: event(now) ?? "Another time to try",
+                      detail: "\(AlarmFace.clock(minutes: easier)) may fall between two sleep cycles") {
                 SmallPill(title: "Set", prominent: true) {
                     Haptics.selection()
                     choose(easier, next: next.alarm, now: now)
@@ -243,12 +267,12 @@ struct TonightTab: View {
             }
             .transition(.scale(scale: 0.96).combined(with: .opacity))
         } else if let event = event(now) {
-            NightCard(title: event, detail: "First thing tomorrow") { EmptyView() }
+            NightCard(title: event, detail: Words.isPastMidnight(now) ? "First thing this morning" : "First thing tomorrow") { EmptyView() }
         }
     }
 
     private func event(_ now: Date) -> String? {
-        guard let events = model.events, let first = Words.firstEvent(on: Words.tomorrowKey(from: now), in: events) else { return nil }
+        guard let events = model.events, let first = Words.firstEvent(on: Words.comingMorningKey(from: now), in: events) else { return nil }
         let parts = first.time.split(separator: ":").compactMap { Int($0) }
         guard !first.allDay, parts.count == 2 else { return first.title }
         return "\(first.title) at \(AlarmFace.clock(minutes: parts[0] * 60 + parts[1]))"
@@ -260,7 +284,7 @@ struct TonightTab: View {
             StageButton(title: "Start sleep", busy: starting && !leaving) { beginSleep() }
         case .returnToSleepMode:
             StageButton(title: state.primaryAction.title) {
-                if !sleep.isTracking { sleep.receiveBoardNight(model.remote) }
+                if !sleep.isTracking { sleep.receiveBoardNight(model.remote, asked: true) }
             }
         case .setAlarm:
             if (model.alarms?.count ?? 0) >= DeviceAlarm.limit {
@@ -312,8 +336,18 @@ struct TonightTab: View {
     private func beginSleep() {
         guard !starting, !sleep.isTracking else { return }
         starting = true
-        saving?.cancel()
+        waiting?.cancel()
         Task {
+            // A time chosen a moment ago goes to NOCTIS first. The night never starts with the old one while the page shows the new.
+            let taken = await sendNewest()
+            if pending != nil {
+                pending = nil
+                World.shared.comeBack()
+            }
+            guard taken else {
+                starting = false
+                return
+            }
             if !reduceMotion && !World.shared.still {
                 leaving = true
                 World.shared.house.target = 0

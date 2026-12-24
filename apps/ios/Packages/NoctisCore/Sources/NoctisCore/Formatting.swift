@@ -1,5 +1,16 @@
 import Foundation
 
+extension Calendar {
+    /// The Gregorian calendar in the same time zone. Dates that travel, "20261214" on NOCTIS or "2026-12-14" on an event, are
+    /// always written in it, also on a phone that shows the Buddhist or Japanese year.
+    public var gregorian: Calendar {
+        guard identifier != .gregorian else { return self }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
 /// Words and times the screens share.
 public enum Words {
     private static func hourMinute(_ date: Date, _ calendar: Calendar) -> (hour: Int, minute: Int) {
@@ -42,8 +53,22 @@ public enum Words {
     /// "2026-12-13", the day after `date` in this calendar: how calendar events say which day they are on.
     public static func tomorrowKey(from date: Date = Date(), calendar: Calendar = .current) -> String {
         let next = calendar.date(byAdding: .day, value: 1, to: date) ?? date
-        let c = calendar.dateComponents([.year, .month, .day], from: next)
+        return dayKey(next, calendar: calendar)
+    }
+
+    private static func dayKey(_ date: Date, calendar: Calendar) -> String {
+        let c = calendar.gregorian.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// Still up after midnight: the coming morning is today's.
+    public static func isPastMidnight(_ date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        hourMinute(date, calendar).hour < 4
+    }
+
+    /// The day of the coming morning: tomorrow, or today for someone still up after midnight.
+    public static func comingMorningKey(from date: Date = Date(), calendar: Calendar = .current) -> String {
+        isPastMidnight(date, calendar: calendar) ? dayKey(date, calendar: calendar) : tomorrowKey(from: date, calendar: calendar)
     }
 
     /// The first thing tomorrow: a timed event before an all-day one.
@@ -53,8 +78,8 @@ public enum Words {
 
     /// "Today", "Tomorrow", or "Mon 14 Dec", for an event's date (as "YYYY-MM-DD").
     public static func dayLabel(_ key: String, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let today = tomorrowKey(from: calendar.date(byAdding: .day, value: -1, to: now) ?? now, calendar: calendar)
-        if key == today { return "Today" }
+        let calendar = calendar.gregorian
+        if key == dayKey(now, calendar: calendar) { return "Today" }
         if key == tomorrowKey(from: now, calendar: calendar) { return "Tomorrow" }
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return key }

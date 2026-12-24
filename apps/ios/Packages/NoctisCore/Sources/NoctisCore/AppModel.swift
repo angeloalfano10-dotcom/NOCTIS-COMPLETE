@@ -5,7 +5,13 @@ public enum Reach: Equatable, Sendable { case unlinked, checking, online, offlin
 public enum Gate: Equatable, Sendable { case welcome, setup, main }
 public enum PairingState: Equatable, Sendable { case idle, working, failed(String) }
 public enum WeatherState: Equatable, Sendable { case loading, ready, noPlace, unavailable }
-public enum DeleteOutcome: Equatable, Sendable { case done, needsRecentSignIn, failed(String) }
+public enum DeleteOutcome: Equatable, Sendable {
+    case done
+    /// The account and this phone are clear, but NOCTIS's online service couldn't be asked to forget what it holds.
+    case doneButNotForgotten
+    case needsRecentSignIn
+    case failed(String)
+}
 public enum AlarmSaveOutcome: Equatable, Sendable {
     case saved([DeviceAlarm])
     case conflict(latest: [DeviceAlarm], revision: Int?, message: String)
@@ -25,6 +31,9 @@ public enum Say {
     public static let sharingOff = "Sharing is off and NOCTIS is unlinked. Your call."
     public static let sharingOffKept = "Sharing turned off. NOCTIS couldn’t be reached, so it still has what you told it"
     public static let agreeFirst = "Agree to sharing first, then enter the code."
+    public static let alarmsMoved = "The alarms on NOCTIS changed since this phone last saw them. Check them, then try again."
+    public static let queuedAlarmsDropped = "The alarms on NOCTIS changed in the meantime, so your waiting change wasn’t sent. Check your alarms."
+    public static let notTaken = "NOCTIS didn’t take your settings or people from this phone. They stay here, and alarms still work."
     public static let alarmsSet = "Alarm set. NOCTIS has you covered"
     /// The one place the app says NOCTIS went quiet, and where to look.
     public static let noAnswer = "NOCTIS isn’t answering. Is it plugged in and on Wi-Fi? Saved alarms still ring either way."
@@ -115,6 +124,11 @@ public final class AppModel {
     @ObservationIgnored private var contactRunning = false
     @ObservationIgnored private var contactAgain: ContactMode?
     @ObservationIgnored private var pendingToast: String?
+    /// The settings and people NOCTIS said no to, by revision. They stay on the phone and aren't sent again until they change.
+    private var refusedAi: Int?
+    private var refusedContacts: Int?
+    /// Why the waiting alarms are still waiting, once it has been said.
+    @ObservationIgnored private var saidWaiting: String?
 
     private enum ContactMode: Int, Comparable {
         case flush, full
@@ -168,7 +182,10 @@ public final class AppModel {
     }
 
     /// Changes made on this phone that NOCTIS hasn't confirmed yet.
-    public var hasPendingChanges: Bool { linked && (local.aiPending || local.contactsPending || local.pendingAlarms != nil) }
+    public var hasPendingChanges: Bool { linked && (aiToSend || contactsToSend || local.pendingAlarms != nil) }
+
+    private var aiToSend: Bool { local.aiPending && local.aiRevision != refusedAi }
+    private var contactsToSend: Bool { local.contactsPending && local.contactsRevision != refusedContacts }
 
     // MARK: Starting
 
@@ -292,14 +309,17 @@ public final class AppModel {
             catch let e as AccountError { return .failed(e.message) }
             catch { return .failed(AccountError.failed("").message) }
         }
+        var forgot = true
         if let l = link {                                           // 2. NOCTIS forgets this phone and what it was told
             refreshTask?.cancel()
             let bridge = bridges.bridge(for: l)
-            if await eraseAtNoctis(bridge) != .wiped { _ = try? await bridge.unlink() }
+            let erased = await eraseAtNoctis(bridge)
+            forgot = erased != .notReached
+            if erased != .wiped { _ = try? await bridge.unlink() }
             clearLink()
         }
         wipePhone()                                                 // 3. this phone
-        return .done
+        return forgot ? .done : .doneButNotForgotten
     }
 
     private func wipePhone() {
@@ -317,10 +337,12 @@ public final class AppModel {
         appleEvents = nil
         agendaSent = nil
         morning = nil
+        current = nil
         weatherState = .loading
         reach = .unlinked
         reachNote = nil
         externalSleepSummary = nil
+        externalSleepAccess = externalSleep.access == .unavailable ? .unavailable : .notAsked
         pairing = .idle
         toast = nil
         lastRefresh = nil
@@ -351,7 +373,6 @@ public final class AppModel {
             let bridge = bridges.bridge(for: l)
             let erased = await eraseAtNoctis(bridge)
             forgot = erased != .notReached
-            mutate { $0.pendingErase = !forgot }
             if erased != .wiped { _ = try? await bridge.unlink() }
             clearLink()
         }
@@ -432,6 +453,8 @@ public final class AppModel {
                 // Settings the owner already chose on this phone go to NOCTIS. A phone that never had any takes NOCTIS's.
                 self.mutate { d in
                     d.alarmReceipt = nil
+                    d.pendingAlarms = nil
+                    d.pendingAlarmsBaseRevision = nil
                     if d.aiRevision > 0 { d.aiRevision += 1 }
                     if d.contactsRevision > 0 { d.contactsRevision += 1 }
                 }
@@ -477,8 +500,13 @@ public final class AppModel {
         agendaSent = nil
         reach = .unlinked
         reachNote = nil
+        refusedAi = nil
+        refusedContacts = nil
+        saidWaiting = nil
         mutate { d in
             d.alarmReceipt = nil
+            d.pendingAlarms = nil                  // alarms meant for the old NOCTIS never go to the next one
+            d.pendingAlarmsBaseRevision = nil
             d.aiRevision = d.aiSentRevision        // nothing is waiting for a NOCTIS that isn't linked
             d.contactsRevision = d.contactsSentRevision
             d.appleCalendarWasSent = false         // a NOCTIS linked next gets the calendar afresh
@@ -673,25 +701,45 @@ public final class AppModel {
     }
 
     /// Sends settings and people that changed while NOCTIS couldn't be reached. An edit made while one is on its way
-    /// stays pending (its revision is newer) and goes next.
+    /// stays pending (its revision is newer) and goes next. What NOCTIS says no to is put aside and said once, so it never
+    /// holds up the alarms behind it.
     private func sendPending(_ bridge: any BridgeAPI, channel: String) async throws {
         var rounds = 0
         while rounds < 5, link?.channel == channel {
             rounds += 1
-            if local.aiPending {
+            if aiToSend {
                 let revision = local.aiRevision, settings = local.ai
-                let state = try await bridge.settings(settings)
+                let state: RemoteState
+                do { state = try await bridge.settings(settings) } catch BridgeError.refused {
+                    guard link?.channel == channel else { return }
+                    refusedAi = revision
+                    pendingToast = nil
+                    say(Say.notTaken)
+                    continue
+                }
                 guard link?.channel == channel else { return }
                 mutate { $0.aiSentRevision = revision }
                 adopt(state)
-            } else if local.contactsPending {
+            } else if contactsToSend {
                 let revision = local.contactsRevision, list = local.contacts
-                let state = try await bridge.contacts(list)
+                let state: RemoteState
+                do { state = try await bridge.contacts(list) } catch BridgeError.refused {
+                    guard link?.channel == channel else { return }
+                    refusedContacts = revision
+                    pendingToast = nil
+                    say(Say.notTaken)
+                    continue
+                }
                 guard link?.channel == channel else { return }
                 mutate { $0.contactsSentRevision = revision }
                 adopt(state)
             } else if let queuedAlarms = local.pendingAlarms {
                 let baseRevision = local.pendingAlarmsBaseRevision
+                // An answer that got lost: NOCTIS has had these alarms all along.
+                if remote?.boardOffline != true, let alarms, confirms(queuedAlarms, alarms) {
+                    dropQueuedAlarms()
+                    return
+                }
                 let state: RemoteState
                 do {
                     if let device = bridge as? SealedBridge, let baseRevision {
@@ -700,17 +748,25 @@ public final class AppModel {
                         state = try await bridge.alarms(queuedAlarms)
                     }
                 } catch let e as BridgeError {
-                    if case .refused = e {
-                        mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
-                        if Self.isRevisionConflict(e) {
-                            throw BridgeError.refused("Queued alarm changes conflicted with edits on NOCTIS and were cleared. Review your alarms.")
-                        }
+                    guard link?.channel == channel else { return }
+                    switch e.alarmRefusal {
+                    case nil:
+                        throw e
+                    case .later:
+                        // They keep waiting. Saying why once is enough.
+                        if saidWaiting != e.message { saidWaiting = e.message; say(e.message) }
+                        return
+                    case .changed, .changedOrInvalid:
+                        dropQueuedAlarms()
+                        throw BridgeError.refused(Say.queuedAlarmsDropped)
+                    case .invalid:
+                        dropQueuedAlarms()
+                        throw e
                     }
-                    throw e
                 }
                 guard link?.channel == channel else { return }
                 if !state.boardOffline {
-                    mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
+                    dropQueuedAlarms()
                     adopt(state)
                 } else {
                     return
@@ -718,6 +774,19 @@ public final class AppModel {
             } else {
                 return
             }
+        }
+    }
+
+    private func dropQueuedAlarms() {
+        saidWaiting = nil
+        mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
+    }
+
+    /// Whether NOCTIS's list is the one that was asked for.
+    private func confirms(_ wanted: [DeviceAlarm], _ answer: [DeviceAlarm]) -> Bool {
+        let moment = now()
+        return answer.count == wanted.count && wanted.allSatisfy { alarm in
+            answer.contains { alarm.isConfirmed(by: $0, now: moment) }
         }
     }
 
@@ -901,7 +970,13 @@ public final class AppModel {
     public private(set) var alarmsConfirmedAt: Date?
     public private(set) var isSavingAlarms = false
 
+    /// Waits for a save that is on its way, so the next one starts from what NOCTIS confirmed.
+    public func alarmSaveEnds() async {
+        while isSavingAlarms, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(40)) }
+    }
+
     /// Sends the whole list of alarms to NOCTIS and returns the confirmed outcome (including revision conflicts after refresh).
+    /// Once it has begun it runs to its end, whatever happens to the screen that asked.
     public func saveAlarmsWithOutcome(_ list: [DeviceAlarm]) async -> AlarmSaveOutcome {
         guard let l = link else {
             say(BridgeError.notLinked.message)
@@ -919,12 +994,12 @@ public final class AppModel {
         let baseRevision = remote?.revision
         do {
             let bridge = bridges.bridge(for: l)
-            let state: RemoteState
-            if let device = bridge as? SealedBridge, let revision = baseRevision {
-                state = try await device.replace(list, revision: revision)
-            } else {
-                state = try await bridge.alarms(list)
-            }
+            let state = try await Task { () async throws -> RemoteState in
+                if let device = bridge as? SealedBridge, let baseRevision {
+                    return try await device.replace(list, revision: baseRevision)
+                }
+                return try await bridge.alarms(list)
+            }.value
             guard link?.channel == l.channel else {
                 return .failed(message: BridgeError.notLinked.message, staleConnection: true)
             }
@@ -934,21 +1009,11 @@ public final class AppModel {
                 return .failed(message: message, staleConnection: true)
             }
             adopt(state)
-            guard acknowledged.count == list.count, list.allSatisfy({ requested in
-                acknowledged.contains { answer in
-                    answer.id == requested.id && answer.hour == requested.hour && answer.minute == requested.minute &&
-                    answer.days == requested.days && answer.on == requested.on && answer.window == requested.window &&
-                    answer.date == requested.date && answer.omit == requested.omit &&
-                    (requested.tone == nil || answer.tone == requested.tone) &&
-                    (!requested.explicitMelody || requested.melodyTone == nil || answer.melodyTone == requested.melodyTone) &&
-                    (requested.sunrise == nil || answer.sunrise == requested.sunrise) &&
-                    (requested.volume == nil || answer.volume == requested.volume)
-                }
-            }) else {
+            guard confirms(list, acknowledged) else {
                 return .conflict(latest: acknowledged, revision: state.revision,
                                  message: "The clock returned different alarms. Review its changes before retrying.")
             }
-            mutate { $0.pendingAlarms = nil; $0.pendingAlarmsBaseRevision = nil }
+            dropQueuedAlarms()
             say(Say.alarmsSet)
             return .saved(acknowledged)
         } catch let e as BridgeError {
@@ -956,26 +1021,25 @@ public final class AppModel {
                 forget()
                 return .failed(message: e.message, staleConnection: true)
             }
-            if Self.isRevisionConflict(e) {
+            if e.alarmRefusal == .changed || e.alarmRefusal == .changedOrInvalid {
                 await refreshAndWait(force: true)
-                return .conflict(latest: alarms ?? [], revision: remote?.revision, message: e.message)
+                if e.alarmRefusal == .changed || remote?.revision != baseRevision {
+                    return .conflict(latest: alarms ?? [], revision: remote?.revision, message: Say.alarmsMoved)
+                }
             }
             let temporary = e.isTemporary || reach == .offline
             if temporary { mutate { $0.pendingAlarms = list; $0.pendingAlarmsBaseRevision = baseRevision } }
             say(e.message)
             return .failed(message: e.message, staleConnection: temporary)
+        } catch is CancellationError {
+            // Stopped, not lost: nothing is kept to send later.
+            return .failed(message: "The change was stopped before NOCTIS confirmed it. Check your alarms.", staleConnection: false)
         } catch {
             mutate { $0.pendingAlarms = list; $0.pendingAlarmsBaseRevision = baseRevision }
             let msg = "Couldn’t save alarms right now. Saved to retry when NOCTIS reconnects."
             say(msg)
             return .failed(message: msg, staleConnection: true)
         }
-    }
-
-    private static func isRevisionConflict(_ error: BridgeError) -> Bool {
-        guard case .refused(let text) = error else { return false }
-        let lower = text.lowercased()
-        return lower.contains("revision") || lower.contains("stale") || lower.contains("conflict") || lower.contains("refresh")
     }
 
     /// Sends the whole list of alarms to NOCTIS, which keeps and rings them. They are never kept only on the phone: an alarm
@@ -1015,6 +1079,18 @@ public final class AppModel {
         }
     }
 
+    /// Asks for Health access without needing a night to compare. Apple never says whether reading was allowed, so once the
+    /// question has been answered the state is never "not asked" again.
+    public func requestExternalSleepAccess() async {
+        guard externalSleep.access != .unavailable else {
+            externalSleepAccess = .unavailable
+            return
+        }
+        let answered = await externalSleep.requestAccess()
+        let access = externalSleep.access
+        externalSleepAccess = access == .notAsked ? (answered ? .requestedNoData : .denied) : access
+    }
+
     /// Requests optional read-only Health access for sleep comparison and keeps external Health data separate.
     public func loadExternalSleep(for night: SleepNight) async {
         var allowed = externalSleep.access == .allowed
@@ -1025,6 +1101,7 @@ public final class AppModel {
             return
         }
         externalSleepSummary = await externalSleep.readSleepSummary(from: night.start, to: night.end)
+        externalSleepAccess = externalSleep.access          // finding a night is what shows that reading is allowed
     }
 
     /// Public sleep-tracking RPC (`start` / `finish`) for parity with Android.

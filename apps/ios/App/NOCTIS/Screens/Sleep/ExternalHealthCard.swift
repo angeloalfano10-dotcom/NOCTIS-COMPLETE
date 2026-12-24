@@ -12,11 +12,11 @@ struct ExternalHealthCard: View {
 
     private var subtitle: String {
         switch model.externalSleepAccess {
-        case .allowed: return "Read only, kept separate from NOCTIS"
-        case .requestedNoData: return "Requested — no sleep data found yet"
-        case .denied: return "Couldn’t complete the Health request"
+        case .allowed: return "Read only, kept apart from NOCTIS’s estimate"
+        case .requestedNoData: return referenceNight == nil ? "Read only" : "No sleep data found yet"
+        case .denied: return "Not connected. Apple Health didn’t finish."
         case .notAsked: return "Optional, off by default"
-        case .unavailable: return "Unavailable on this device"
+        case .unavailable: return "Not available on this device"
         }
     }
 
@@ -31,7 +31,7 @@ struct ExternalHealthCard: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Apple Health (external)")
+            Text("Apple Health")
                 .noctis(.label)
                 .fixedSize(horizontal: false, vertical: true)
             Text(subtitle)
@@ -49,27 +49,36 @@ struct ExternalHealthCard: View {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
         case .notAsked:
-            if let night = referenceNight {
-                SmallPill(title: "Connect", prominent: true, busy: busy) {
-                    busy = true
-                    Task {
-                        await model.loadExternalSleep(for: night)
-                        busy = false
-                    }
-                }
-            }
+            // Before the first tracked night too: the permission can be given then, and the figures follow with the night.
+            SmallPill(title: "Connect", prominent: true, busy: busy) { ask() }
         case .allowed, .requestedNoData:
-            if let night = referenceNight {
-                SmallPill(title: "Refresh", busy: busy) {
-                    busy = true
-                    Task {
-                        await model.loadExternalSleep(for: night)
-                        busy = false
-                    }
-                }
+            if referenceNight != nil {
+                SmallPill(title: "Refresh", busy: busy) { ask() }
             }
         }
     }
+
+    private func ask() {
+        guard !busy else { return }
+        busy = true
+        Task {
+            if let night = referenceNight {
+                await model.loadExternalSleep(for: night)
+            } else {
+                await model.requestExternalSleepAccess()
+            }
+            busy = false
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text)
+            .noctis(.small, .secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Asked, and no night to compare yet. Apple never tells an app whether reading was allowed, so the words don't claim it was.
+    private static let waiting = "Sleep from Apple Health appears here after your first tracked night, if you allowed it."
 
     var body: some View {
         Tile {
@@ -96,7 +105,7 @@ struct ExternalHealthCard: View {
                     if let summary = model.externalSleepSummary, let night = referenceNight,
                        summary.start == night.start, summary.end == night.end {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Source: \(summary.sourceLabel)")
+                            Text("Source: Apple Health")
                                 .noctis(.footnote, .secondary)
                             if summary.asleepDuration > 0 {
                                 Text("Asleep in Health: \(sleepDuration(summary.asleepDuration))")
@@ -106,31 +115,24 @@ struct ExternalHealthCard: View {
                                 Text("In bed in Health: \(sleepDuration(summary.inBedDuration))")
                                     .noctis(.small, .primary, tabular: true)
                             }
-                            Text("Only this session. Overlapping records of the same type count once.")
+                            Text("Only this night. Records that overlap count once.")
                                 .noctis(.footnote, .secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                    } else if referenceNight == nil {
+                        line(Self.waiting)
                     } else {
-                        Text("Refresh to check this session. Health may return no records if there is no matching data or read access is off.")
-                            .noctis(.small, .secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        line("Tap Refresh to check this night. Nothing shows if Apple Health has no sleep for it, or if reading is turned off.")
                     }
                 case .requestedNoData:
-                    Text("Apple Health returned no sleep records for this session. This can mean no data exists yet or read access is turned off in Health.")
-                        .noctis(.small, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    line(referenceNight == nil ? Self.waiting
+                         : "Apple Health has no sleep for this night, or reading is turned off in the Health app.")
                 case .denied:
-                    Text("Check Health access in Settings. Room reports and alarms work without it.")
-                        .noctis(.small, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    line("Check Health access in Settings. Your nights and alarms work without it.")
                 case .notAsked:
-                    Text("Optionally read sleep analysis records from Apple Health to compare side by side. NOCTIS never merges them into room-sound numbers or writes to Health.")
-                        .noctis(.small, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    line("See the sleep Apple Health has for a night next to what NOCTIS estimates. The app only reads it, keeps it on this phone and never mixes the two.")
                 case .unavailable:
-                    Text("Apple Health is not available here. NOCTIS room reports and alarms do not depend on Health.")
-                        .noctis(.small, .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    line("This device has no Apple Health. Your nights and alarms work without it.")
                 }
             }
         }

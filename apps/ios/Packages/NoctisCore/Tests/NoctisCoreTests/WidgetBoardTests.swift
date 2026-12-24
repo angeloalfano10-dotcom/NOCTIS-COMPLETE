@@ -98,10 +98,75 @@ final class WidgetBoardTests: XCTestCase {
         let stages: [SleepStage?] = Array(repeating: .awake, count: 40) + Array(repeating: .deep, count: 40) + Array(repeating: nil, count: 16)
         let ridge = WidgetNight.ridge(stages)
         XCTAssertEqual(ridge.count, 48)
-        XCTAssertEqual(ridge[5], 0, accuracy: 1e-9)
+        XCTAssertEqual(ridge[5], WidgetNight.awakeHeight, accuracy: 1e-9)
         XCTAssertEqual(ridge[30], 1, accuracy: 1e-9)
-        XCTAssertEqual(ridge[47], 0, accuracy: 1e-9)
+        XCTAssertEqual(ridge[47], 0, accuracy: 1e-9, "what was not recorded is not being awake")
         XCTAssertTrue(WidgetNight.ridge([]).isEmpty)
+    }
+
+    // MARK: The alarm a widget shows
+
+    private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    private func board(alarms: [DeviceAlarm]) -> WidgetBoard {
+        WidgetBoard(savedAt: evening, linked: true, alarmAt: DeviceAlarm.nextRing(alarms, after: evening, calendar: calendar)?.at,
+                    moments: WidgetPlanner.moments(from: evening, inputs: inputs(alarms: alarms), calendar: calendar))
+    }
+
+    func testARepeatingAlarmIsStillThereAfterItRang() {
+        let alarm = DeviceAlarm(id: "a1", hour: 6, minute: 50, days: [1, 2, 3, 4, 5, 6, 7], on: true)
+        let board = board(alarms: [alarm])
+        XCTAssertEqual(board.moments[0].alarmAt, at(17, 6, 50))
+        XCTAssertEqual(WidgetBoard.decode(board.encoded())?.moments[0].alarmAt, at(17, 6, 50))
+        let snapshot = NextAlarmSnapshot(linked: true, nextRingAt: at(17, 6, 50), confirmedAt: evening)
+        func next(_ date: Date) -> WidgetAlarm { .next(after: date, snapshot: snapshot, board: board) }
+        XCTAssertEqual(next(at(17, 6, 49)), .at(at(17, 6, 50), trusted: true))
+        XCTAssertEqual(next(at(17, 6, 51)), .at(at(18, 6, 50), trusted: true), "between two moments")
+        XCTAssertEqual(next(at(17, 20)), .at(at(18, 6, 50), trusted: true))
+        XCTAssertEqual(next(at(17, 23)), .unknown, "a day after NOCTIS last said something")
+    }
+
+    func testAnAlarmThatRingsOnceIsGoneAfterIt() {
+        let board = board(alarms: [DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [], on: true)])
+        let snapshot = NextAlarmSnapshot(linked: true, nextRingAt: at(17, 6, 45), confirmedAt: evening)
+        XCTAssertEqual(WidgetAlarm.next(after: at(17, 7), snapshot: snapshot, board: board), .off)
+    }
+
+    func testAWidgetNeverCallsWhatItDoesNotKnowNoAlarm() {
+        let ring = at(17, 6, 45), after = at(17, 7)
+        func next(_ snapshot: NextAlarmSnapshot, _ date: Date, _ board: WidgetBoard? = nil) -> WidgetAlarm {
+            .next(after: date, snapshot: snapshot, board: board)
+        }
+        XCTAssertEqual(next(.init(linked: true, nextRingAt: ring, confirmedAt: evening), after), .unknown, "no board to ask")
+        XCTAssertEqual(next(.init(linked: true, nextRingAt: ring, confirmedAt: evening, offlineAtLastCheck: true), evening),
+                       .at(ring, trusted: false))
+        XCTAssertEqual(next(.init(linked: true, confirmedAt: evening), evening), .off)
+        XCTAssertEqual(next(.init(linked: true, confirmedAt: evening, offlineAtLastCheck: true), evening), .unknown)
+        XCTAssertEqual(next(.init(linked: true), evening), .unknown)
+        // A board an older version of the app wrote has no alarm times in its moments.
+        var old = board(alarms: [DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [1, 2, 3, 4, 5, 6, 7], on: true)])
+        for i in old.moments.indices { old.moments[i].alarmAt = nil }
+        XCTAssertEqual(next(.init(linked: true, nextRingAt: ring, confirmedAt: evening), after, old), .unknown)
+    }
+
+    func testTheWordsStayTheAppsOwnLongAfterTheLastCheck() {
+        let snapshot = NextAlarmSnapshot(linked: true, nextRingAt: at(17, 6, 45), confirmedAt: evening)
+        XCTAssertTrue(WidgetAlarm.holds(snapshot, at: evening.addingTimeInterval(8 * 3600)))
+        XCTAssertFalse(WidgetAlarm.holds(snapshot, at: evening.addingTimeInterval(25 * 3600)))
+    }
+
+    func testOldWeatherIsNotTheWeatherNow() {
+        let board = WidgetBoard(savedAt: evening, linked: true, weather: WidgetWeather(place: "Limassol", condition: .clear, temperature: 14))
+        XCTAssertNotNil(board.freshWeather(at: evening.addingTimeInterval(2 * 3600)))
+        XCTAssertNil(board.freshWeather(at: evening.addingTimeInterval(4 * 3600)))
+    }
+
+    func testAfterMidnightTheFirstPlanIsTodays() {
+        let moments = WidgetPlanner.moments(from: at(16, 23), horizon: 2 * 3600, inputs: inputs(), calendar: calendar)
+        XCTAssertEqual(moments.first?.rows.first?.label, "Tomorrow")
+        XCTAssertEqual(moments.last?.rows.first?.label, "Today")
     }
 
     func testLinksRoundTrip() {

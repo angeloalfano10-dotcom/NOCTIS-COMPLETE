@@ -184,7 +184,7 @@ private struct WakeStep: View {
     @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
     /// One alarm however often it is sent: a second try replaces the first instead of adding another.
-    @State private var alarm = DeviceAlarm(hour: 7, minute: 0, days: [1, 2, 3, 4, 5], window: 30, tone: 0, sunrise: 10)
+    @State private var alarm = DeviceAlarm(hour: 7, minute: 0, days: [1, 2, 3, 4, 5], window: 30, tone: 0)
     @State private var saving = false
     /// It has been sent at least once: should it turn up on NOCTIS after all, that counts.
     @State private var sent = false
@@ -249,7 +249,7 @@ private struct WakeStep: View {
         VStack(spacing: 8) {
             Text("Pull the time to when you wake.")
                 .font(.title3.weight(.semibold)).foregroundStyle(.white)
-            Text("Weekdays, with Chimes. On nights it tracks, NOCTIS may ring up to \(alarm.window) minutes early, when you’re already stirring.")
+            Text("Weekdays, with Chimes. On nights it tracks, NOCTIS may ring up to \(alarm.window) minutes early, if the room sounds like you’re stirring.")
                 .noctis(.body, .nightSecondary)
         }
         .multilineTextAlignment(.center)

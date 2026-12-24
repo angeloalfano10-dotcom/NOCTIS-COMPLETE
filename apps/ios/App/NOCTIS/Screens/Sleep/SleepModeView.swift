@@ -224,7 +224,7 @@ private struct MorningView: View {
                 .padding(.top, Design.y(420))
             ClockWords(label: greeting, caption: "", at: 338)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(greeting + (read.map { " " + sleepDuration($0.estimate.asleep * 60) } ?? ""))
+                .accessibilityLabel(greeting + (read.map { " " + sleepDuration($0.estimate.isReadable ? $0.estimate.asleep * 60 : $0.night.inBed) } ?? ""))
             ViewThatFits(in: .vertical) {
                 VStack(spacing: 0) {
                     Spacer(minLength: Design.y(626))
@@ -314,6 +314,8 @@ private struct MorningView: View {
         let hello = hour < 5 ? "Up already" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
         let name = model.name.isEmpty ? hello : "\(hello), \(model.name)"
         guard readable else { return name }
-        return name + (read?.estimate.isReadable == false ? ". You were in bed for" : ". You slept")
+        let ending = read?.estimate.isReadable == false ? ". You were in bed for" : ". You slept about"
+        // One line over the clock: without the name when it is a long one.
+        return (name + ending).count <= 42 ? name + ending : hello + ending
     }
 }

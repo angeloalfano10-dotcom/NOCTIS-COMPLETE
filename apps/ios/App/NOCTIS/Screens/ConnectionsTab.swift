@@ -139,7 +139,7 @@ struct ConnectionsTab: View {
             .buttonStyle(RowPressStyle())
             .accessibilityElement(children: .combine)
             .accessibilityHint("Choose where the forecast is for")
-            Footnote("Forecasts come from Open-Meteo. Only the place’s coordinates are sent. NOCTIS finds its own weather.")
+            Footnote("Forecasts come from Open-Meteo. It gets the town you search for and the coordinates of your place. Until you choose, the app starts with the city in your phone’s time zone. NOCTIS finds its own weather.")
         }
     }
 }

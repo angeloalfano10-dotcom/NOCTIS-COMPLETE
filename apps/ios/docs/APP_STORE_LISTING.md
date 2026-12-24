@@ -37,7 +37,7 @@ WITH THE APP YOU CAN
 • Keep NOCTIS up to date. New software installs over Wi-Fi, and you don't need to keep the app open.
 
 YOUR PRIVACY
-The app has no ads, no analytics and no tracking. It never uses your phone's microphone, camera or location. During a tracked night NOCTIS keeps room sound levels, never recordings. NOCTIS asks before it shares anything, and you can turn sharing off, or delete your account and what the app holds, inside the app.
+The app has no ads, no analytics and no tracking. It never uses your phone's microphone, camera or location. During a tracked night NOCTIS keeps room sound levels, never recordings. The app asks before it sends your details to NOCTIS, and you can turn sharing off, or delete your account and what the app holds, inside the app.
 
 GOOD TO KNOW
 Sleep figures are estimates from the sound in the room. NOCTIS is not a medical device and does not diagnose or treat anything. Calendar and email need a Google account. Talking to NOCTIS uses an online voice service, and the app tells you exactly what is shared before you agree.
@@ -54,36 +54,43 @@ NOCTIS is made by offhours, a student company from Limassol, Cyprus. Questions? 
 
 Collected, linked to the person, not used for tracking, purpose App Functionality: Name, Email address, User ID, Contacts (names and
 emails the owner types in), Other user content, Other data types (room sound levels and counts, never audio). Coarse location (the
-forecast place, chosen by hand) is collected but not linked. Not listed: Health (the optional Apple Health sleep read stays on the
+forecast place: chosen by hand, or the city in the phone's time zone until then) is collected but not linked. Not listed: Health (the optional Apple Health sleep read stays on the
 phone) and Audio (the app never uses the phone's microphone).
 
 ## Notes for App Review
 
+Paste the text in the box as it is: there is nothing in it to fill in. Every quoted label is the app's own word, so change
+them together. App Store Connect takes 4,000 characters here.
+
 ```
-NOCTIS is the companion app for the NOCTIS bedside alarm clock made by offhours, a student company in Limassol, Cyprus. The app sets the clock up (what it calls you, its voice and personality, the people it may email, the weather place), sets its alarms, shows a sleep estimate and connects Google Calendar and Gmail to it. The clock is separate hardware. You do not need it to review the app.
+NOCTIS is the companion app for the NOCTIS bedside alarm clock made by offhours, a student company in Limassol, Cyprus. It sets the clock up, sets its alarms, shows a sleep estimate and connects Google Calendar and Gmail to the clock. The clock is separate hardware. You do not need it to review the app.
 
-DEMO MODE. We cannot give a reviewer a working device, so the app has a built-in preview with invented data (guideline 2.1(a)). We ask Apple to approve it as the demo mode in place of a demo account.
+DEMO MODE. We cannot give a reviewer a working device, so the app has a built-in preview with invented data. We ask you to approve it as the demo mode in place of a demo account (guideline 2.1(a)).
 1. Open the app. On the first screen tap "Explore without a device". No account is needed.
-2. The app opens on invented people and plans (Sam, Maya, Dad). A banner at the top says "Preview, sample data". Nothing is sent or saved. Tap Leave on the banner, or Settings > Account & Privacy > Leave preview, to go back.
-3. The three tabs are Tonight, Sleep and NOCTIS. Settings, in the NOCTIS tab, has Account & Privacy with Sharing with NOCTIS, the privacy notice, licences, and Delete account and data.
+2. The app opens on invented people and plans. Each tab shows a label that says "Preview, sample data". Nothing is sent or saved. To go back, tap "Leave" on that label.
+3. The three tabs are Tonight, Sleep and NOCTIS. "Settings" is the last row of the NOCTIS tab. "Account & Privacy" there has "Privacy notice", "Sharing with NOCTIS" and "Licences".
 
-Linking a real clock uses a six-digit code the clock reads out. The first time, the app asks the user to agree to sharing (guideline 5.1.2(i)). To see that sheet in the preview: Settings > Account & Privacy > Turn off sharing, then on the NOCTIS tab type any six digits.
+AGREEING TO SHARE (guideline 5.1.2(i)). A real clock is linked with six digits it reads out. Before the first link the app shows what is shared and who receives it, including the online voice and chat service xiaozhi.me, and asks. To see that in the preview: Settings > Account & Privacy > "Turn off sharing" > "Turn off and unlink". Go back, tap "Done", open the NOCTIS tab and type any six digits.
 
-Sign-in is optional: Google, Sign in with Apple, or email and password. Account deletion: Settings > Account & Privacy > Delete account and data. It deletes the account, what the app keeps, and what NOCTIS's own service holds for the user.
+APPLE HEALTH. Optional and read-only (sleep analysis only). The app never writes to Health and never uploads Health records. NOCTIS tab > "Settings" > "Calendar, email and weather" > Apple Health > "Connect". In the preview this shows invented figures. To see Apple's own permission sheet, leave the preview, tap "Link my NOCTIS", then "Not now", and follow the same path.
 
-Google Calendar and Gmail are connected through NOCTIS's own service, which holds the connection for the user (the app itself keeps no Google token). The user can disconnect in the app and at Google. While Google's review of that connection is pending, Google may show "Google hasn't verified this app"; the app explains how to continue.
+SIGN-IN AND ACCOUNT DELETION. Sign-in is optional and is not part of the preview. To test it, leave the preview, tap "Link my NOCTIS", then "Not now", and open the NOCTIS tab > "Settings" > "Account & Privacy" > "Sign in". You can use Apple, Google or email. After signing in, the same page shows "Delete account and data". It deletes the account and what the app keeps on the phone. If a clock is linked, it also asks NOCTIS's own service to delete what it holds. Without an account the same page shows "Clear data on this phone".
 
-Sleep tracking runs on the clock. It never records audio: every 30 seconds it keeps a room sound level and a count of short sounds, and sends those numbers, sealed, through NOCTIS's own service to the owner's phone. The phone's microphone is never used. Sleep figures are labelled as estimates and NOCTIS is not a medical device. Apple Health is optional and read-only (sleep analysis only); the app never writes to Health and never uploads Health records.
+GOOGLE CALENDAR AND GMAIL. They need a linked clock. NOCTIS's own service holds the connection, not the app, and the user can disconnect in the app or at Google. Google's review of it is still open, so Google's page may say it hasn't verified the app. The app says so before that page opens.
 
-Widgets: Home Screen and Lock Screen widgets show the next alarm, last night's sleep estimate and the weather. They read only what the app saved on the phone.
+SLEEP TRACKING runs on the clock. It never records audio. Every 30 seconds the clock keeps a room sound level and a count of short sounds, and sends those numbers, sealed, through NOCTIS's own service to the owner's phone. The phone's microphone is never used. Sleep figures are estimates, and NOCTIS is not a medical device.
 
-Notifications: one optional bedtime reminder, asked for only when the user taps "Remind me" on the Sleep tab.
+WIDGETS show the next alarm, last night's sleep estimate and the weather. They read only what the app saved on the phone.
 
-Encryption: only Apple's TLS and CryptoKit.
+NOTIFICATIONS. One optional bedtime reminder, asked for only when the user taps "Remind me" on the Sleep tab. While it is on, Settings has a "Bedtime reminder" switch.
 
-Demo video of the clock: [PASTE LINK HERE]
+ENCRYPTION. Only Apple's TLS and CryptoKit.
+
 Contact: hello@offhours.tech
 ```
+
+**To fill in by hand, not part of the text above.** A video of the clock working (30 to 60 seconds). When there is one, attach it under
+App Review Information, or add one last line to the notes that says "Video of the clock:" and the link. Link: not made yet.
 
 ## Still open before submitting
 

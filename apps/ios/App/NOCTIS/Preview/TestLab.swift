@@ -2,9 +2,7 @@ import SwiftUI
 import UserNotifications
 import NoctisCore
 
-/// Testing mode, for the team on TestFlight: every part of the app on a real phone, without waiting for Christmas, rain
-/// or a night's sleep. Opened by a secret knock on the home page (tap the greeting three times, then NOCTIS three times),
-/// only in Xcode builds, never in one that goes to Apple. Nothing here is sent to NOCTIS.
+/// The clock the sky and the pages go by. It is the phone's own, except in testing mode, which can move it.
 @MainActor @Observable
 final class TestLab {
     static let shared = TestLab()
@@ -48,6 +46,10 @@ struct TestKnock {
     }
 }
 
+#if DEBUG
+/// Testing mode, for the team: every part of the app on a real phone, without waiting for Christmas, rain or a night's sleep.
+/// Opened by a secret knock on the home page (tap the greeting three times, then NOCTIS three times). It is only in Xcode
+/// builds: this page isn't in a build that goes to Apple. Nothing here is sent to NOCTIS.
 struct TestLabView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.preview) private var preview
@@ -191,7 +193,7 @@ struct TestLabView: View {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
         let content = UNMutableNotificationContent()
         content.title = "Bed in 30 minutes"
-        content.body = "In bed by 10:55 PM is when you sleep longest. Time to put the phone down soon."
+        content.body = "You planned to be in bed by 10:55 PM. Time to put the phone down soon."
         content.sound = .default
         let request = UNNotificationRequest(identifier: "noctis.test.bedtime", content: content,
                                             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))
@@ -211,3 +213,4 @@ struct TestLabView: View {
         }
     }
 }
+#endif

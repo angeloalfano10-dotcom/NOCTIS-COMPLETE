@@ -20,7 +20,7 @@ These are not code. Until they are done the App Store will turn the app away, or
 | 4 | **Check the services the app names**: xiaozhi.me, and Google through NOCTIS's own service on Cloudflare | The agreement sheet and the privacy notice name them. If NOCTIS uses others, the words must change (`Disclosure` in `App/NOCTIS/Screens/ConsentSheet.swift`, and `PrivacyParts.swift`) | Ask whoever runs NOCTIS's cloud |
 | 5 | **Check what the device does with sound**, and make the website and the app agree | The website says audio is processed on the device and conversations aren't stored. NOCTIS's assistant runs on an online voice service. If sound leaves the device, saying otherwise is a false claim (guideline 2.3.1, and the law) | Fix the website sentence, and say it in the privacy notice |
 | 6 | **Weather**: buy Open-Meteo's commercial plan, or use another forecast source, before the app or device is sold | Open-Meteo's free service is for non-commercial use. This is their licence, not Apple's rule (guideline 5.2.2: you must be allowed to use the services you use) | open-meteo.com, "Pricing" |
-| 7 | **Google verification** of the Calendar and Gmail connection | Until Google approves it, people see "Google hasn't verified this app". The app warns them first and still works. Apple's reviewer may stop there. Reading Gmail is a restricted Google scope, which Google reviews more strictly (a yearly security assessment) when it is offhours's own Google project; find out whose Google project the connection uses | Google Cloud console, OAuth consent screen, "Publish app", then verification |
+| 7 | **Google verification** of the Calendar and Gmail connection | Until Google approves it, people see "Google hasn't verified this app". The app says so before Google's page opens and doesn't ask anyone to go past the warning; everything else works without it. Apple's reviewer may stop there. Reading Gmail is a restricted Google scope, which Google reviews more strictly (a yearly security assessment) when it is offhours's own Google project; find out whose Google project the connection uses | Google Cloud console, OAuth consent screen, "Publish app", then verification |
 | 8 | A **short video of the device** doing what it does (30 to 60 seconds) | Guideline 2.1(a): when an app needs hardware, give the reviewer a way to see it work | Link it in the review notes |
 | 9 | **Support page**: https://offhours.tech with a contact way (hello@offhours.tech is in the app) | Guideline 1.5 | |
 | 10 | Check the name **NOCTIS** isn't someone else's trademark in the stores you sell in | Guideline 5.2 | A trademark search for your country and the EU |
@@ -37,23 +37,23 @@ bridge's status page checked the day before submitting.
 
 | Guideline | What Apple wants | What the app does | Where to see it |
 | --- | --- | --- | --- |
-| **2.1** App completeness | No crashes or placeholders. If hardware is needed, a way to review without it. Backend live | No placeholders (store check). **Look around with sample data** shows every screen on invented data, without the device | Setup step 1 or the NOCTIS tab > Look around with sample data |
-| **2.3.1, 2.5.19** Hidden features | Nothing undocumented | The preview is named in the review notes below. The debug demo is compiled out of release builds (store check). The secret demo (7 quick taps on "Own your off hours." or on the version line in Profile) opens that same preview, and works only in Xcode and TestFlight builds, never in the App Store build (`TestBuild.allowsSecretDemo`) | |
+| **2.1** App completeness | No crashes or placeholders. If hardware is needed, a way to review without it. Backend live | No placeholders (store check). **Explore without a device** on the first screen shows every screen on invented data | The first screen, or "Look around with sample data" where the app asks for the code |
+| **2.3.1, 2.5.19** Hidden features | Nothing undocumented | The preview is named in the review notes below. The debug demo is compiled out of release builds (store check). The secret demo (7 quick taps on "Own your off hours." or on the version line in Account & Privacy) opens that same preview, and works only in Xcode builds, never in one that goes to Apple (`TestBuild.allowsSecretDemo`). Testing mode (`TestLabView`) is compiled out in the same way | |
 | **2.3.3, 2.3.9** Screenshots | Show the app in use; fictional people | Screenshots come from the same sample data: Sam, Maya, Dad, example.com | Section 5 |
 | **4.2** Minimum functionality | More than a website | Native app: sets up and customises a device, connects Calendar and Gmail, edits who it may write to, forecast | |
 | **4.8** Login services | Offer an equivalent to Google | Sign in with Apple is built with Apple's own button (`ASAuthorizationAppleIDButton`); switch on with the paid programme. The Google button follows Google's branding guidelines (dark theme, standard "G") | `Config/Features.xcconfig`, `App/NOCTIS/Design/SignInButtons.swift` |
-| **5.1.1(i)** Privacy notice | Link in the app and in App Store Connect; says what, how, who, how long, how to withdraw | Linked in the app (Profile > Privacy notice, Welcome > Privacy). The text is `docs/PRIVACY_POLICY.md` | Row 3 above |
-| **5.1.1(ii)** Consent | Easy way to withdraw | Profile > Privacy > Turn off sharing (also NOCTIS tab > Privacy > Sharing). NOCTIS's service deletes what it holds; the phone is unlinked | |
-| **5.1.1(iv)** Permissions | Minimize permissions, ask in context, say why | No phone microphone access. Calendar full access is asked only when the owner taps Connect on Apple Calendar, and optional read-only Health sleep access (`HKCategoryType(.sleepAnalysis)`) only when the owner taps Connect on External sleep data; refusing either leaves the rest of the app working | Connections > Apple Calendar; Sleep > External sleep data; project.yml |
+| **5.1.1(i)** Privacy notice | Link in the app and in App Store Connect; says what, how, who, how long, how to withdraw | Linked in the app (Settings > Account & Privacy > Privacy notice, first screen > Privacy). The text is `docs/PRIVACY_POLICY.md` | Row 3 above |
+| **5.1.1(ii)** Consent | Easy way to withdraw | Settings > Account & Privacy > Turn off sharing. NOCTIS's service deletes what it holds; the phone is unlinked | |
+| **5.1.1(iv)** Permissions | Minimize permissions, ask in context, say why | No phone microphone access. Calendar full access is asked only when the owner taps Connect on Apple Calendar, and optional read-only Health sleep access (`HKCategoryType(.sleepAnalysis)`) only when the owner taps Connect on Apple Health; refusing either leaves the rest of the app working | NOCTIS tab > Settings > Calendar, email and weather; project.yml |
 | **2.5.4** Background modes | No background audio | NOCTIS continues independently | Lock the phone during a night |
-| **5.1.1(v)** Account deletion | Delete inside the app, data on the server too. Don't make it only a web form | Settings > Account & Privacy > Delete account and data (guests: Clear data on this phone). Order: NOCTIS's service deletes the owner record, people, sent-notes list, Google tokens (revoked at Google), calendar feed and the link (`forget`); then the account is deleted (after a fresh sign-in if Firebase asks), then the phone cleared | |
-| **5.1.2(i)** Sharing and AI | Say where personal data goes, including to third-party AI, and get explicit permission first | The first time you link NOCTIS, a sheet shows, fully open, what is shared, who receives it (NOCTIS's own service, xiaozhi.me, Google through NOCTIS's own service), how long it is kept and your choices, and that answers are written by an AI service run by another company. Nothing is ticked in advance; "Agree and continue" and "Not now" are the same size. Nothing is sent before "Agree and continue" | Setup step 1 > Link; Profile > Sharing with NOCTIS |
+| **5.1.1(v)** Account deletion | Delete inside the app, data on the server too. Don't make it only a web form | Settings > Account & Privacy > Delete account and data (guests: Clear data on this phone). Order: the account first, after a fresh sign-in if one is needed, so a refused sign-in never leaves an emptied phone with the account still there (Sign in with Apple is also revoked at Apple); then NOCTIS's service deletes the owner record, people, sent-notes list, Google tokens (revoked at Google), calendar feed and the link (`forget`); then the phone is cleared: settings, nights, widgets, the bedtime reminder. If the service can't be reached, the app says so and gives hello@offhours.tech | |
+| **5.1.2(i)** Sharing and AI | Say where personal data goes, including to third-party AI, and get explicit permission first | The first time you link NOCTIS, a sheet shows, fully open, what is shared, who receives it (NOCTIS's own service, xiaozhi.me, Google through NOCTIS's own service), how long it is kept and your choices, and that answers are written by an AI service run by another company. Nothing is ticked in advance; "Agree and continue" and "Not now" are the same size. Nothing is sent before "Agree and continue" | Linking for the first time; Settings > Account & Privacy > Sharing with NOCTIS |
 | **5.1.1(v)** Tokens | Don't keep social-network tokens off the device | Google tokens are held by NOCTIS's own service on Cloudflare, for the device, not by the app, and deleted (and revoked at Google) on Turn off sharing or Delete account. The review notes say so; it is the one place a reviewer could object | Notes below |
 | **5.1.2** Tracking | No tracking without permission | None: no analytics, ads or identifiers. `NSPrivacyTracking` is false | `PrivacyInfo.xcprivacy` |
-| **1.4.1** Health | Medical claims need evidence | The app shows sleep stages as estimates from room sound, and Apple Health sleep beside them if connected. It says NOCTIS isn't a medical device and calls sleep and snoring estimates. Category is Lifestyle | NOCTIS tab > Privacy; Profile footer |
-| **1.5** Contact | A way to reach the developer | hello@offhours.tech in Profile > Contact us; support URL | |
+| **1.4.1** Health | Medical claims need evidence | The app shows sleep stages as estimates from room sound, and Apple Health sleep beside them if connected. It says NOCTIS isn't a medical device and calls sleep and snoring estimates. Category is Lifestyle | The foot of Settings > Account & Privacy |
+| **1.5** Contact | A way to reach the developer | hello@offhours.tech in Settings > About & Support and in Account & Privacy > Contact us; support URL | |
 | **2.5.14** Recording | Sleep tracking is opt-in | The device counts bursts and relative sound levels. The phone receives numbers only. | Verify the tracking status and end flow |
-| **5.2** Intellectual property | Rights to what you use | Manrope is licensed under the SIL Open Font License; Firebase and Google Sign-In under Apache 2.0, and one small helper inside Google Utilities under the MIT licence. All the texts ship in Profile > Licences | |
+| **5.2** Intellectual property | Rights to what you use | Manrope is licensed under the SIL Open Font License; Firebase and Google Sign-In under Apache 2.0, and one small helper inside Google Utilities under the MIT licence. All the texts ship in Settings > Account & Privacy > Licences | |
 | **3.1.1** Payments | Use in-app purchase | Nothing is sold in the app | |
 | Export compliance | Declare encryption | Only Apple's own TLS and CryptoKit. `ITSAppUsesNonExemptEncryption` is false. A US year-end self-classification may still apply: ask an adviser | |
 
@@ -95,19 +95,7 @@ They match `App/NOCTIS/Resources/PrivacyInfo.xcprivacy`. Answer "No" to tracking
 
 ## 5. Listing text and pictures
 
-**Description (draft).**
-> NOCTIS is a small bedside companion from offhours. It tells you what is first tomorrow, wakes you gently and talks to you
-> in a voice you choose.
->
-> This app sets it up: choose how it talks to you, set its alarms, connect Google Calendar and Gmail, and decide who it may
-> write to for you. At bedtime, start sleep tracking: NOCTIS listens for room sound levels (never recording audio) and the app turns them into an estimate of your sleep stages (not medical data).
-> NOCTIS can ring early, inside the wake window you choose, when the room sounds like you are stirring.
->
-> Requires a NOCTIS device. No NOCTIS yet? Tap "Look around with sample data" to see how the app works.
->
-> NOCTIS is not a medical device: sleep phases are estimates from the sound of the room. The app has no ads, no analytics and
-> no tracking. It never uses your phone’s microphone, camera
-> or location.
+**Description.** The one text to paste is in `APP_STORE_LISTING.md`, "Description". It is kept in one place so the button names can't disagree.
 
 Don't add claims about sleep quality, health or "better sleep". Say what it does.
 
@@ -149,5 +137,5 @@ workflow, "full" on, `tests` set to `NOCTISUITests/StoreScreenshotTests`) takes 
   become required, with notice): only tick what the audit and a hands-on pass support.
 - Rules that don't apply, so nobody wonders: no in-app purchase (3.1.1), no ads or tracking (5.1.2, ATT), no user-generated content
   (1.2), no kids category (1.3, 5.1.4), HealthKit only read, optional and never uploaded (5.1.3), no push notifications (one optional local bedtime reminder), no background modes (2.5.4), no location
-  (the place for the forecast is chosen by hand), no Contacts access (the people list is typed in, 5.1.2(iv)–(v)).
+  (the place for the forecast is chosen by hand, or is the city in the phone's time zone until then), no Contacts access (the people list is typed in, 5.1.2(iv)–(v)).
 - The star-rating prompt uses Apple's own API (`requestReview`), once, after the first readable night (guideline 5.6.1).

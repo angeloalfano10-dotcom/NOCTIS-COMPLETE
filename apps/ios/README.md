@@ -26,9 +26,9 @@ Nothing here is switched on by me that costs money or sends anything outside thi
 
 ## Look around without a NOCTIS
 
-The app has a **Look around with sample data** button on the "Link your NOCTIS" screen. It opens the whole app on invented data (Sam,
-Maya, Dad) with a banner saying so; nothing is sent or saved. App Review uses the same button, because a reviewer has no
-NOCTIS in hand. Profile > Leave preview, or the banner's Leave, goes back.
+The first screen has an **Explore without a device** button (and "Look around with sample data" where the app asks for the code). It
+opens the whole app on invented data (Sam, Maya, Dad) with a label on each tab saying so; nothing is sent or saved. App Review uses
+the same button, because a reviewer has no NOCTIS in hand. The label's Leave, or Settings > Account & Privacy > Leave preview, goes back.
 
 ## Firebase
 
@@ -50,7 +50,12 @@ You do this once. The Firebase project is `offhours-noctis`; it has an Android a
    (GitHub's website saves it even though the project tells Git to ignore that file on a computer. The file holds no password;
    Google says its keys are not secret. Keep the repository private anyway, and in Google Cloud > APIs & Services > Credentials
    restrict the iOS key to the bundle id.)
-8. Check: Actions > **Store check** > **Run workflow**. The "Firebase" line should say ok.
+8. **For Sign in with Apple**, in the same list click **Apple**, switch **Enable** on, and open **OAuth code flow configuration**. Fill in
+   the **Apple Team ID** (developer.apple.com > Membership details), a **Key ID** and its **private key** (developer.apple.com >
+   Certificates, Identifiers & Profiles > Keys > +, tick **Sign in with Apple**, download the `.p8` once). Without these three, signing
+   in works but deleting an account made with Apple doesn't: the app has to end the sign-in at Apple first (guideline 5.1.1(v)),
+   and Firebase can only do that with the key. Never put the key in this repository.
+9. Check: Actions > **Store check** > **Run workflow**. The "Firebase" line should say ok.
 
 ## Getting it onto your iPhone from Windows
 
@@ -94,7 +99,7 @@ and a D-U-N-S number. If you are under age, a parent can enrol, or the school's 
 ### Sign in with Apple
 
 `Config/Features.xcconfig` currently sets `SIGN_IN_WITH_APPLE = YES` (using `Config/NOCTIS-AppleSignIn.entitlements`).
-Make sure the App ID `tech.offhours.noctis` has **Sign in with Apple** enabled in Apple Developer and **Apple** is enabled in Firebase > Authentication > Sign-in method before TestFlight or App Store submission. (Release IPA CI must preserve `SIGN_IN_WITH_APPLE=YES` so Guideline 4.8 is satisfied.)
+Make sure the App ID `tech.offhours.noctis` has **Sign in with Apple** enabled in Apple Developer and **Apple** is enabled in Firebase > Authentication > Sign-in method, with the Team ID, Key ID and private key filled in ([Firebase](#firebase), step 8), before TestFlight or App Store submission. (Release IPA CI must preserve `SIGN_IN_WITH_APPLE=YES` so Guideline 4.8 is satisfied.)
 
 ### TestFlight from Windows (after joining)
 
@@ -106,7 +111,8 @@ Make sure the App ID `tech.offhours.noctis` has **Sign in with Apple** enabled i
    `[Convert]::ToBase64String([IO.File]::ReadAllBytes("AuthKey_XXXX.p8")) | Set-Clipboard`, then paste), and `APPLE_TEAM_ID`
    (developer.apple.com > Membership details).
 4. Also set the secret `GOOGLE_SERVICE_INFO_PLIST_BASE64` the same way, or upload the file as in the Firebase steps.
-5. **Actions > TestFlight > Run workflow.** It runs the store check first and stops if something would be turned away.
+5. **Actions > TestFlight > Run workflow.** It runs the store check first and stops if something would be turned away. It also stops,
+   and sends nothing, if Apple won't sign the app with its permissions (App Group, Sign in with Apple, Apple Health).
 
 ## The Mac in the cloud, and what it costs
 
@@ -149,7 +155,7 @@ project.yml            the Xcode project, made by XcodeGen (nothing generated is
   10.1.0), both pinned exactly. Everything else is Apple's frameworks. Firebase 13 needs Xcode 26.2 or later; the cloud Mac has 26.6.
 - **San Francisco**, the system font, sets all the text, so it grows with the phone's text size and Bold Text. **Manrope** (SIL
   Open Font License) is used only for the offhours wordmark. Its licence, and Apache 2.0 for Firebase and Google, ship in the app:
-  Profile > Licences.
+  Settings > Account & Privacy > Licences.
 - **The app model** (`AppModel`) runs on the main actor; screens only read and call it. Slow work (talking to NOCTIS, the
   forecast) happens in tasks the model owns, so leaving a screen can never cancel it and strand the app on "Checking".
 - **The protocol** follows the PC bridge as it is: the ntfy.sh relay, P-256 key agreement, HKDF, AES-GCM. It matches the bridge's
@@ -170,8 +176,9 @@ for ntfy.sh.
 
 ## Where I followed the code, and where I didn't
 
-- **Account deletion order:** NOCTIS is asked to forget and is unlinked first, then the Firebase account is deleted (asking for a
-  fresh sign-in if Firebase wants one), then the phone is cleared. The brief's order, not the Android code's.
+- **Account deletion order:** the Firebase account is deleted first (asking for a fresh sign-in if one is needed, and ending Sign in with
+  Apple at Apple), then NOCTIS is asked to forget and is unlinked, then the phone is cleared. That way a refused sign-in never leaves an
+  emptied phone with the account still there. If NOCTIS's service can't be reached, the app says so and gives hello@offhours.tech.
 - **Sharing is agreed to first.** Apple's rules (5.1.2) require it where personal data goes to another company's services,
   including AI. The Android app doesn't ask.
 - **Turning off sharing** asks NOCTIS to forget your name, the notes about you and your people, and disconnects Google, then
@@ -233,6 +240,6 @@ Weather defaults to free Open-Meteo endpoints with no API key needed. You can op
 - Android: `../android/app/src/main/java/tech/offhours/noctis/data/Weather.kt:48` (`api.open-meteo.com/v1/forecast`)
 
 User-facing attribution strings to update if switching providers:
-- iOS: `App/NOCTIS/Screens/ConnectionsTab.swift:136`, `App/NOCTIS/Screens/ProfileSheet.swift:382`
+- iOS: `App/NOCTIS/Screens/ConnectionsTab.swift` (under Weather), `App/NOCTIS/Screens/ProfileSheet.swift` (Licences) and `App/NOCTIS/Screens/PrivacyParts.swift` (Who receives it)
 - Android: `../android/app/src/main/java/tech/offhours/noctis/ui/Connections.kt:184`, `../android/app/src/main/java/tech/offhours/noctis/ui/Sheets.kt:465`
-- Notice: `docs/PRIVACY_POLICY.md` (rows 79, 116) and `website/public/privacy.html`
+- Notice: `docs/PRIVACY_POLICY.md` (the Open-Meteo rows) and `website/public/privacy.html`

@@ -174,14 +174,16 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
 
     // MARK: When
 
+    /// Alarm dates are written and read in the Gregorian calendar, in the zone of the clock, whatever calendar the phone shows.
     public func resolvedCalendar(_ calendar: Calendar = .current) -> Calendar {
-        var cal = calendar
+        var cal = calendar.gregorian
         if let zone, let tz = TimeZone(identifier: zone) { cal.timeZone = tz }
         return cal
     }
 
     public static func dateKey(for date: Date, calendar: Calendar) -> String {
-        String(
+        let calendar = calendar.gregorian
+        return String(
             format: "%04d%02d%02d",
             calendar.component(.year, from: date),
             calendar.component(.month, from: date),
@@ -206,6 +208,49 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         let cal = resolvedCalendar(calendar)
         days = []
         date = Self.dateKey(for: target, calendar: cal)
+    }
+
+    /// The same alarm, able to ring: one whose single date has passed moves to the next time the clock shows its hour. NOCTIS
+    /// refuses a date that is over. Every other alarm comes back as it is.
+    public func movedOn(after now: Date, calendar: Calendar = .current) -> DeviceAlarm {
+        guard let at = oneOffDate(calendar: calendar), at <= now else { return self }
+        var copy = self
+        copy.date = nil
+        guard let key = copy.nextOccurrenceDateKey(after: now, calendar: calendar) else { return self }
+        copy.date = key
+        copy.omit = nil
+        return copy
+    }
+
+    /// Whether NOCTIS can skip this alarm once. It skips one ring at a time, only the very next one, and only of an alarm that
+    /// repeats.
+    public func canSkip(among alarms: [DeviceAlarm], after now: Date, calendar: Calendar = .current) -> Bool {
+        guard on, !days.isEmpty else { return false }
+        var mine = self
+        mine.omit = nil
+        guard let at = mine.next(after: now, calendar: calendar) else { return false }
+        let others = alarms.filter { $0.id != id && $0.on }
+        guard !others.contains(where: { $0.isSkipped(after: now, calendar: calendar) }) else { return false }
+        guard let first = Self.nextRing(others, after: now, calendar: calendar) else { return true }
+        return at < first.at
+    }
+
+    /// True while the next ring of this alarm is the one being skipped.
+    public func isSkipped(after now: Date, calendar: Calendar = .current) -> Bool {
+        guard on, let omit else { return false }
+        return omit == nextOccurrenceDateKey(after: now, calendar: calendar)
+    }
+
+    /// Whether NOCTIS answered with this alarm. It fills in the date of an alarm that rings once, has no light to wake with, and
+    /// forgets a skip whose day is over, so none of those make it a different alarm.
+    func isConfirmed(by answer: DeviceAlarm, now: Date) -> Bool {
+        answer.id == id && answer.hour == hour && answer.minute == minute &&
+            answer.days == days && answer.on == on && answer.window == window &&
+            (date == nil || answer.date == date) &&
+            (answer.omit == omit || (answer.omit == nil && !isSkipped(after: now))) &&
+            (tone == nil || answer.tone == tone) &&
+            (!explicitMelody || melodyTone == nil || answer.melodyTone == melodyTone) &&
+            (volume == nil || answer.volume == volume)
     }
 
     /// The `YYYYMMDD` key for the next scheduled occurrence (ignoring `omit`), so the editor can toggle Skip Once.
@@ -278,7 +323,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
     }
 
     public var windowText: String {
-        window == 0 ? "Exactly at the time" : "Up to \(window) min early, at a light moment"
+        window == 0 ? "Exactly at the time" : "Up to \(window) min early, based on room sound"
     }
 }
 

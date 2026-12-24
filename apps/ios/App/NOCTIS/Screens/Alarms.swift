@@ -116,9 +116,9 @@ struct AlarmsSection: View {
         let waiting = saving
         Button { actions.editAlarm(alarm) } label: { Label("Edit", systemImage: "slider.horizontal.3") }
             .disabled(waiting)
-        if alarm.on, let key = alarm.nextOccurrenceDateKey(after: now) {
-            let skipped = alarm.omit == key
-            let day = DeviceAlarm.friendlyDateKey(key, now: now)
+        let skipped = alarm.isSkipped(after: now)
+        if let key = alarm.nextOccurrenceDateKey(after: now), skipped || alarm.canSkip(among: list, after: now) {
+            let day = DeviceAlarm.friendlyDateKey(key, now: now, calendar: alarm.resolvedCalendar())
             Button {
                 change(alarm) { list in
                     if let i = list.firstIndex(where: { $0.id == alarm.id }) { list[i].omit = skipped ? nil : key }
@@ -160,6 +160,7 @@ struct AlarmsSection: View {
                 var next = list
                 guard let i = next.firstIndex(where: { $0.id == alarm.id }) else { return }
                 next[i].on = on
+                if on { next[i] = next[i].movedOn(after: adjustNow(Date())) }     // an alarm that already rang once rings again
                 draft = next
                 saveTask?.cancel()
                 saveTask = Task {
@@ -205,6 +206,7 @@ struct AlarmsSection: View {
 enum AlarmCoordinator {
     @MainActor
     static func commit(_ result: AlarmSheet.Result, on model: AppModel) async -> AlarmSaveOutcome {
+        await model.alarmSaveEnds()
         var next = model.alarms ?? []
         switch result {
         case .save(let edited):
@@ -289,8 +291,8 @@ private struct AlarmRow: View {
     }
 
     private var skipped: String? {
-        guard alarm.on, let omit = alarm.omit, omit == alarm.nextOccurrenceDateKey(after: now) else { return nil }
-        return "Skipped \(DeviceAlarm.friendlyDateKey(omit, now: now))"
+        guard alarm.isSkipped(after: now), let omit = alarm.omit else { return nil }
+        return "Skipped \(DeviceAlarm.friendlyDateKey(omit, now: now, calendar: alarm.resolvedCalendar()))"
     }
 
     var body: some View {

@@ -186,7 +186,10 @@ final class Ranges {
     }
 
     /// One night on, for VoiceOver.
-    func nudge(_ by: Int) { glideSpeed = 3.1 * Double(by) }
+    func nudge(_ by: Int) {
+        glide = clamp(Double(front + by), 0, Double(max(0, nights.count - 1)))
+        glideSpeed = 0
+    }
 
     private func z(_ index: Double) -> Double { World.far - (Double(max(0, nights.count - 1)) - index) * World.apart }
     var shelfZ: Double { z(glide) }

@@ -13,6 +13,9 @@ struct ClockSettings: View {
     @State private var people = false
     @State private var place = false
     @State private var wifiHelp = false
+    @State private var reminder = BedtimeReminder.shared
+    /// The bedtime of the reminder that was on when the page opened, so its row stays to be turned on again.
+    @State private var bedtime: Int?
 
     var body: some View {
         NavigationStack {
@@ -34,6 +37,7 @@ struct ClockSettings: View {
         .tint(Ink.accent)
         .presentationDragIndicator(.visible)
         .toasts()
+        .onAppear { if showsReminder { bedtime = reminder.minute } }
     }
 
     // MARK: The clock
@@ -90,9 +94,34 @@ struct ClockSettings: View {
 
     private var appRows: some View {
         VStack(spacing: 0) {
+            if let bedtime {
+                reminderRow(bedtime)
+                RowDivider()
+            }
             row("hand.raised", "Account & Privacy", accountLine) { ProfileSheet() }
             RowDivider()
             row("questionmark.circle", "About & Support", "Contact us, versions, diagnostics") { SupportPage() }
+        }
+    }
+
+    /// Whether a reminder is on. In the preview only a pretended one counts: the owner's real one is not part of it.
+    private var showsReminder: Bool {
+        reminder.on && !(preview.isOn && UserDefaults.standard.object(forKey: "noctis.bedtimeReminder.minute") != nil)
+    }
+
+    private var reminderLine: String {
+        if reminder.on, let minute = reminder.minute { return "Every evening at \(AlarmFace.clock(minutes: minute - BedtimeReminder.lead))" }
+        return reminder.allowed ? "Off" : "Off. Notifications for NOCTIS are off in the phone’s Settings."
+    }
+
+    /// The one notification the app sends, and the switch for it.
+    private func reminderRow(_ bedtime: Int) -> some View {
+        SettingsRow(symbol: "bell", title: "Bedtime reminder", detail: reminderLine) {
+            Toggle("Bedtime reminder", isOn: Binding(get: { reminder.on }, set: { on in
+                Haptics.selection()
+                Task { await reminder.set(on, bedtime: bedtime, pretend: preview.isOn) }
+            }))
+            .labelsHidden()
         }
     }
 

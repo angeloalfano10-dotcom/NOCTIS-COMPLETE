@@ -138,13 +138,16 @@ public struct TonightPanel: Equatable, Sendable {
     public static let sleepGoal: TimeInterval = 8 * 3600
 
     /// - Parameters:
-    ///   - firstEvent: tomorrow's first plan, already in words ("Microeconomics 8:30 AM").
+    ///   - firstEvent: the first plan of the coming morning, already in words ("Microeconomics 8:30 AM").
     ///   - time: how the phone writes a time of day.
     public static func build(presentation: TonightPresentation, now: Date, alarmAt: Date?, firstEvent: String?,
-                             weather: CurrentWeather?, linked: Bool, time: (Date) -> String) -> TonightPanel {
+                             weather: CurrentWeather?, linked: Bool, calendar: Calendar = .current,
+                             time: (Date) -> String) -> TonightPanel {
         let action = buttonTitle(presentation.primaryAction)
         var rows: [Row] = []
-        if let firstEvent { rows.append(Row(label: "Tomorrow", value: firstEvent)) }
+        if let firstEvent {
+            rows.append(Row(label: Words.isPastMidnight(now, calendar: calendar) ? "Today" : "Tomorrow", value: firstEvent))
+        }
         let bedBy = alarmAt.map { $0.addingTimeInterval(-sleepGoal) }
 
         switch presentation.kind {
@@ -173,7 +176,7 @@ public struct TonightPanel: Equatable, Sendable {
                     return TonightPanel(strong: "Time to wind down.", soft: nil, rows: rows, button: action)
                 }
             }
-            let hour = Calendar.current.component(.hour, from: now)
+            let hour = calendar.component(.hour, from: now)
             if hour >= 6 && hour < 17 {
                 return TonightPanel(strong: daytimeLine(weather), soft: "NOCTIS is resting.", rows: rows, button: action)
             }

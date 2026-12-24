@@ -32,13 +32,13 @@ extension SleepStage {
         }
     }
 
-    /// What it does for you, for someone who has never heard of it.
+    /// What it is, for someone who has never heard of it.
     var about: String {
         switch self {
         case .awake: return "Includes falling asleep. Short wake-ups are normal"
-        case .rem: return "When you dream most. Helps memory and mood"
+        case .rem: return "The stage most linked with dreaming"
         case .light: return "The biggest part of every normal night"
-        case .deep: return "When your body recovers. Mostly early in the night"
+        case .deep: return "Often comes early in the night"
         }
     }
 }

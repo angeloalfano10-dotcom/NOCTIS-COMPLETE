@@ -11,6 +11,8 @@ struct SleepTab: View {
     @State private var desk = SleepDesk.shared
     /// The slot of the night under a finger.
     @State private var mark: Int?
+    /// Where VoiceOver was along the night, so it goes on from there after the moment has let go.
+    @State private var spot = 0
     @State private var confirmDelete = false
     @State private var showing: Task<Void, Never>?
 
@@ -31,6 +33,13 @@ struct SleepTab: View {
         }
         .onChange(of: Shown(night: desk.night?.id, active: active, ready: desk.ready), initial: true) { _, now in
             if now.active { arrive() }
+        }
+        .onChange(of: desk.night?.id) { _, _ in
+            // The moment under a finger belonged to the night before this one.
+            showing?.cancel()
+            mark = nil
+            spot = 0
+            World.shared.touch.target = 0
         }
         .confirmationDialog("Delete this night?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -53,7 +62,12 @@ struct SleepTab: View {
     }
 
     private func showLength(_ night: ReadNight) {
-        World.shared.show(length: (night.estimate.isReadable ? night.estimate.asleep : night.night.inBed / 60).rounded())
+        World.shared.show(length: length(night))
+    }
+
+    /// The big number, in minutes: the estimated sleep, or the time in bed when that is all there is.
+    private func length(_ night: ReadNight) -> Double {
+        (night.estimate.isReadable ? night.estimate.asleep : night.night.inBed / 60).rounded()
     }
 
     // MARK: One night
@@ -80,6 +94,7 @@ struct SleepTab: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if !reading.rows.isEmpty { Glance(rows: reading.rows) }
+                leftReport
                 if night.id == insights.last?.id { tips(insights, reader) }
                 if night.estimate.isReadable { details(night, insights) }
                 week(insights)
@@ -100,27 +115,29 @@ struct SleepTab: View {
     private func over(_ night: ReadNight) -> String {
         if let mark { return words(night, mark) }
         let title = night.night.title(now: adjustNow(Date()))
-        return night.estimate.isReadable ? "\(title) you slept" : "\(title) you were in bed for"
+        return night.estimate.isReadable ? "\(title) you slept about" : "\(title) you were in bed for"
     }
 
     private func under(_ night: ReadNight) -> String {
         if let mark { return room(night, mark) }
         func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
-        return "\(time(night.night.start)) to \(time(night.night.end))"
+        let times = "\(time(night.night.start)) to \(time(night.night.end))"
+        guard night.estimate.isReadable else { return times }
+        return times + (night.estimate.isWhole ? "\nEstimated from room sound" : "\nEstimated from part of the night")
     }
 
     private func words(_ night: ReadNight, _ slot: Int) -> String {
-        guard night.estimate.isReadable, let stage = night.estimate.stages[slot] else { return "No reading here" }
+        guard night.estimate.isReadable, night.estimate.stages.indices.contains(slot), let stage = night.estimate.stages[slot] else { return "No reading here" }
         switch stage {
         case .awake: return Double(slot) < (night.estimate.latency ?? 0) * 2 ? "Falling asleep" : "Awake"
-        case .rem: return "REM sleep, when you dream most"
+        case .rem: return "REM sleep"
         case .light: return "Light sleep"
-        case .deep: return "Deep sleep, when your body recovers"
+        case .deep: return "Deep sleep"
         }
     }
 
     private func room(_ night: ReadNight, _ slot: Int) -> String {
-        guard let s = night.slots[slot] else { return "NOCTIS missed this part" }
+        guard night.slots.indices.contains(slot), let s = night.slots[slot] else { return "NOCTIS missed this part" }
         let loud = s.level + Double(s.bursts) * 3
         return loud > 16 ? "The room was loud" : loud > 9 ? "Some noise in the room" : "The room was quiet"
     }
@@ -140,11 +157,11 @@ struct SleepTab: View {
             .padding(.horizontal, 24 * Design.scale)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Move through the night")
-            .accessibilityValue(mark.map { "\(night.time(of: $0).formatted(date: .omitted, time: .shortened)), \(words(night, $0))" } ?? over(night))
+            .accessibilityValue(mark.map { "\(night.time(of: $0).formatted(date: .omitted, time: .shortened)), \(words(night, $0))" } ?? "\(over(night)) \(sleepDuration(length(night) * 60))")
             .accessibilityAdjustableAction { way in
                 let step = 30, last = max(1, night.slots.count - 1)
-                let next = clamp(Double((mark ?? 0) + (way == .increment ? step : -step)) / Double(last), 0, 1)
-                move(night, to: CGFloat(next))
+                let next = clamp(Double((mark ?? spot) + (way == .increment ? step : -step)) / Double(last), 0, 1)
+                glimpse(night, at: CGFloat(next), for: 6)
             }
     }
 
@@ -160,9 +177,10 @@ struct SleepTab: View {
         world.mark.target = v
         world.touch.target = 1
         mark = slot
+        spot = slot
         let c = Calendar.current.dateComponents([.hour, .minute], from: night.time(of: slot))
         world.show(time: Double((c.hour ?? 0) * 60 + (c.minute ?? 0)))
-        guard let before, before != slot else { return }
+        guard let before, before != slot, night.slots.indices.contains(before) else { return }
         // A new kind of sleep is a knock; between them the room itself is felt.
         if night.estimate.stages[before] != night.estimate.stages[slot] { Haptics.land() }
         else if before / 6 != slot / 6 { Haptics.room(night.slots[slot].map { ($0.level + Double($0.bursts) * 3) / 34 } ?? 0) }
@@ -176,10 +194,10 @@ struct SleepTab: View {
     }
 
     /// Shows one moment for a while, then lets go by itself.
-    private func glimpse(_ night: ReadNight, at x: CGFloat) {
+    private func glimpse(_ night: ReadNight, at x: CGFloat, for seconds: Double = 2.6) {
         move(night, to: x)
         showing = Task {
-            try? await Task.sleep(for: .seconds(2.6))
+            try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { letGo(night) }
         }
     }
@@ -220,15 +238,29 @@ struct SleepTab: View {
         }
     }
 
-    private func week(_ insights: SleepInsights) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Your week").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
-            WeekBars(nights: insights.nights.suffix(7).map { $0 }, chosen: desk.night?.id) { id in
-                Haptics.selection()
-                desk.chosen = id
+    /// The last seven days, with a gap where no night was tracked. Nothing when there was none all week.
+    @ViewBuilder private func week(_ insights: SleepInsights) -> some View {
+        let today = adjustNow(Date()), days = insights.week(endingOn: today)
+        if days.contains(where: { $0.night != nil }) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Your week").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                WeekBars(days: days, chosen: desk.night?.id) { id in
+                    Haptics.selection()
+                    desk.chosen = id
+                }
+                if let words = insights.weekWords(endingOn: today) {
+                    Text(words).font(.subheadline).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if let words = insights.weekWords {
-                Text(words).font(.subheadline).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A night closed without its report is still on NOCTIS until the next one begins: here is the way back to it.
+    @ViewBuilder private var leftReport: some View {
+        if sleep.canGetLeftReport(model.remote) {
+            PillButton(title: "Get last night’s report") {
+                Haptics.selection()
+                sleep.receiveBoardNight(model.remote, asked: true)
             }
         }
     }
@@ -259,6 +291,7 @@ struct SleepTab: View {
             SampleBanner(inline: true)
             Text(desk.ready ? "Your first mountains" : "Reading your nights").font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
             if desk.ready {
+                leftReport
                 Text("Every night you track becomes a mountain range here. The deeper you sleep, the higher it stands, with a plain summary and one or two things to try.")
                     .font(.title3).foregroundStyle(.white.opacity(0.86))
                 EmptyStart()

@@ -75,6 +75,18 @@ final class SkyTests: XCTestCase {
         XCTAssertGreaterThan(clear.shadowStrength, grey.shadowStrength)
     }
 
+    func testYesterdaysForecastStillMakesThisMorningDay() {
+        let yesterday = CurrentWeather(place: "Limassol", condition: .clear, temperature: 15, sunrise: utc("2026-12-16T04:47:00Z"),
+                                       sunset: utc("2026-12-16T14:37:00Z"), nextSunrise: utc("2026-12-17T04:48:00Z"))
+        func day(_ at: String) -> Bool { Sky.look(at: utc(at), weather: yesterday, lat: limassol.lat, lon: limassol.lon).isDay }
+        XCTAssertTrue(day("2026-12-16T10:00:00Z"))
+        XCTAssertFalse(day("2026-12-17T02:00:00Z"))
+        XCTAssertTrue(day("2026-12-17T06:00:00Z"), "the morning after")
+        XCTAssertTrue(day("2026-12-17T12:00:00Z"))
+        XCTAssertFalse(day("2026-12-17T20:00:00Z"))
+        XCTAssertTrue(day("2026-12-19T10:00:00Z"))
+    }
+
     // MARK: Day turns into night slowly
 
     /// Steps through a whole day a minute at a time: nothing the page draws may jump from one minute to the next.

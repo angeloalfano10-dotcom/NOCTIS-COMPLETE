@@ -76,6 +76,10 @@ struct DeviceTab: View {
             if let note = model.reachNote, !flow.celebrating { Notice(text: note, kind: .info) }
             LinkPanel(flow: flow, focus: $codeFocus, showsHeading: false) { justLinked = true }
             LinkButton(flow: flow)
+            // Without a clock this is the only way to the account, to deleting it, and to the phone's own connections.
+            if !flow.celebrating {
+                Tile(padding: 0) { settingsRow }.padding(.top, 12)
+            }
         }
         .onChange(of: flow.celebrating) { _, now in
             guard now else { return }
@@ -133,11 +137,15 @@ struct DeviceTab: View {
                 }
                 .buttonStyle(RowPressStyle())
                 RowDivider()
-                Button(action: actions.profile) {
-                    SettingsRow(symbol: "gearshape", title: "Settings", detail: "Account, privacy and help") { Chevron() }
-                }
-                .buttonStyle(RowPressStyle())
+                settingsRow
             }
         }
+    }
+
+    private var settingsRow: some View {
+        Button(action: actions.profile) {
+            SettingsRow(symbol: "gearshape", title: "Settings", detail: "Account, privacy and help") { Chevron() }
+        }
+        .buttonStyle(RowPressStyle())
     }
 }

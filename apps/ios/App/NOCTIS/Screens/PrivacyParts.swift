@@ -1,7 +1,7 @@
 import SwiftUI
 import NoctisCore
 
-/// The privacy notice in four parts, written once so the consent sheet, Profile > Privacy and the NOCTIS tab say the same
+/// The privacy notice in four parts, written once so the consent sheet and Settings > Account & Privacy say the same
 /// thing as docs/PRIVACY_POLICY.md. Change the notice and this together.
 enum PrivacyPart: String, CaseIterable, Identifiable {
     case shared, receivers, kept, choices
@@ -58,6 +58,10 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
                      detail: "If you connect Calendar or Gmail, Google asks you first. The connection is held by NOCTIS’s own service, never by another company, and you can disconnect any time."),
                 Line(glyph: .calendar, title: "Apple Calendar",
                      detail: "If you connect it, iOS asks you first. This iPhone reads it and sends the next two days’ titles and times to NOCTIS’s own service. Apple isn’t sent anything."),
+                Line(glyph: .person, title: "Google Firebase",
+                     detail: "If you make an account, it keeps your name, email address and how you signed in."),
+                Line(glyph: .sun, title: "Open-Meteo",
+                     detail: "Gets the place for your forecast and this phone’s network address. No account is involved."),
             ]
         case .kept:
             return [
@@ -75,7 +79,7 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
                 Line(glyph: .calendar, title: "Disconnect a calendar",
                      detail: "In Calendar, email and weather. Google access is removed at Google too; Apple Calendar events are dropped from NOCTIS."),
                 Line(glyph: .trash, title: "Delete everything",
-                     detail: "Settings > Account & Privacy > Delete account and data. Your account, this phone’s copy and the service’s copy are deleted."),
+                     detail: "Settings > Account & Privacy > Delete account and data. Your account, this phone’s copy and the service’s copy are deleted. If the service can’t be reached, the app tells you, and we delete its copy when you write to us."),
                 Line(glyph: .mail, title: "Ask us",
                      detail: "To see, correct, move or delete what we hold: hello@offhours.tech. We answer within one month."),
             ]
@@ -140,7 +144,7 @@ struct DropdownRow<Content: View>: View {
     }
 }
 
-/// The four parts as dropdowns in one card, for Profile > Privacy and the NOCTIS tab.
+/// The four parts as dropdowns in one card, for Settings > Account & Privacy.
 struct PrivacyDropdowns: View {
     @State private var open: Set<PrivacyPart> = []
 

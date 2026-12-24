@@ -70,7 +70,7 @@ struct AllNights: View {
     private var caption: String {
         guard let night else { return "" }
         guard night.estimate.isReadable else { return "in bed" }
-        return "of sleep, \(sleepDuration(night.estimate.minutes(.deep) * 60)) of it deep"
+        return "of sleep, \(sleepDuration(night.estimate.minutes(.deep) * 60)) of it deep, estimated"
     }
 
     private func open() {

@@ -1,8 +1,8 @@
 // A night as ground. Read left to right from bed to waking: deep sleep is the high snow, REM catches the dawn, waking is a pass
-// between peaks, a loud moment is a crag. Nothing here draws; it runs in a worker, and the iPhone app does the same sums.
-import { REM, LIGHT, DEEP } from './stages.js';
+// between peaks, a loud moment is a crag, and time NOCTIS missed is low bare ground. Nothing here draws; it runs in a worker, and the iPhone app does the same sums.
+import { REM, DEEP } from './stages.js';
 export const LENGTH = 14.75, DEPTH = 10;
-const RISE = [.3, .58, .5, 1], TOP = 6;
+const RISE = [.3, .58, .5, 1], GAP = .08, TOP = 6;
 const smooth = (a, w) => a.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - w); j <= Math.min(a.length - 1, i + w); j++) { const k = w + 1 - Math.abs(i - j); s += a[j] * k; n += k } return s / n });
 const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296 };
 
@@ -38,9 +38,9 @@ function settle(H, w, h, steep, passes) {
 
 /** @returns {{position:Float32Array,normal:Float32Array,data:Float32Array,index:Uint32Array,loud:number[],cols:number,rows:number}} data: snow, dawn, hollow */
 export function terrain({ stages, slots, seed = 1 }, { cols = 400, rows = 220, octaves = 6 } = {}) {
-  const n = stages.length, st = Array.from({ length: cols }, (_, i) => stages[Math.min(n - 1, Math.floor(i / cols * n))] ?? LIGHT), ease = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v) };
+  const n = stages.length, st = Array.from({ length: cols }, (_, i) => stages[Math.min(n - 1, Math.floor(i / cols * n))]), ease = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v) };
   const loud = smooth(Array.from({ length: cols }, (_, i) => { let m = 0; const a = Math.floor(i / cols * n), b = Math.max(a + 1, Math.floor((i + 1) / cols * n)); for (let j = a; j < b; j++) { const s = slots[j]; if (s) m = Math.max(m, Math.min(1, s.bursts / 7 + Math.max(0, s.level - 7) / 22)) } return Math.max(0, m - .42) / .58 }), Math.max(1, cols / 80 | 0)).map(v => Math.min(1, v * 1.7));
-  const rise = smooth(st.map(s => RISE[s]), cols / 13 | 0), snow = smooth(st.map(s => s === DEEP ? 1 : 0), cols / 26 | 0), dawn = smooth(st.map(s => s === REM ? 1 : 0), cols / 34 | 0);
+  const rise = smooth(st.map(s => RISE[s] ?? GAP), cols / 13 | 0), snow = smooth(st.map(s => s === DEEP ? 1 : 0), cols / 26 | 0), dawn = smooth(st.map(s => s === REM ? 1 : 0), cols / 34 | 0);
   const k = seed * 17.31, H = new Float32Array(cols * rows), dx = LENGTH / (cols - 1), dz = DEPTH / (rows - 1);
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const u = i / (cols - 1), x = u * LENGTH, z = j * dz, wx = x + .7 * (noise(x * .55 + k, z * .55) - .5) * 2, wz = z + .7 * (noise(x * .55, z * .55 + k) - .5) * 2;

@@ -161,10 +161,23 @@ final class World {
     /// The minutes since midnight that the sky rests at.
     private(set) var now = 1274.0
 
+    /// The places where the sky is the sky of now. Elsewhere it keeps the hour it came with, such as the first sun over a night.
+    private var showsNow: Bool { [.tonight, .noctis, .night, .link, .done].contains(place) }
+
     /// Tells the world what time it is. The sky follows unless something else has it.
-    func set(now minutes: Double, moveSky: Bool = true) {
+    func set(now minutes: Double) {
+        if minutes < now - 720 {
+            // Past midnight: the same sky a day less, so it goes on forwards and not back through the whole day.
+            day.value -= 1440
+            day.target -= 1440
+            tail.value -= 1440
+            tail.target -= 1440
+        }
         now = minutes
-        if moveSky, !visiting { day.target = minutes }
+        if showsNow, !visiting {
+            // The seconds between two looks at the clock are too little to see: no need to swing there.
+            if day.resting, abs(day.value - minutes) < 1.5 { day.jump(minutes) } else { day.target = minutes }
+        }
         if place == .tonight || place == .noctis {
             let wanted: FaceLife.Feeling = troubled ? .sad : evening ? .sleepy : .open
             if face.feeling != wanted { face.feeling = wanted }
@@ -309,12 +322,18 @@ final class World {
 
     /// How long yet to draw at full speed.
     private(set) var lively = 3.0
-    var busy: Bool { lively > 0 || held || !k.resting || !hor.resting || !clockY.resting || !clock.resting || !day.resting }
+    var busy: Bool {
+        lively > 0 || held || !k.resting || !hor.resting || !clockY.resting || !clock.resting || !day.resting
+            || !house.resting || !faint.resting || !touch.resting
+    }
+    /// Nothing needs more than a few frames a second: the clock beside a sleeper, or a phone that saves its battery.
+    var drowsy: Bool { !busy && (place == .night || ProcessInfo.processInfo.isLowPowerModeEnabled) }
 
     func stir(_ seconds: Double = 1.5) { lively = max(lively, seconds) }
 
     func step(_ dt: Double) {
-        time += dt
+        // Standing still, the water and the stars stop as well.
+        if !still { time += dt }
         lively = max(0, lively - dt)
         let s = still
         if scrollLoose, scroll != 0 {
@@ -329,11 +348,11 @@ final class World {
         if place != .night { tail.target = day.target }
         tail.step(dt, still: s)
 
-        let tilt = MotionSource.shared.vector
-        swayX.target = s ? 0 : tilt.x * 0.11
-        swayY.target = s ? 0 : tilt.y * 0.024
+        let tilt = s ? (x: 0, y: 0) : MotionSource.shared.vector
+        swayX.target = tilt.x * 0.11
+        swayY.target = tilt.y * 0.024
         swayX.step(dt, still: s); swayY.step(dt, still: s)
-        for i in drops.indices { drops[i].z += Float(dt) }
+        for i in drops.indices where drops[i].z < 99 { drops[i].z = drops[i].z > 12 ? 99 : drops[i].z + Float(dt) }
 
         face.step(dt, still: s)
         let before = hop.value

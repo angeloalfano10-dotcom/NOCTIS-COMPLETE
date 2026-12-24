@@ -117,6 +117,7 @@ struct TipRow: View {
     @Environment(\.noctisActions) private var actions
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.preview) private var preview
     @State private var reminder = BedtimeReminder.shared
     @State private var ticks = 0
 
@@ -152,14 +153,22 @@ struct TipRow: View {
     @ViewBuilder private var action: some View {
         switch tip.action {
         case .remind(let bedtime):
-            SmallPill(title: reminder.on ? "Reminder on" : "Remind me", prominent: !reminder.on) {
+            // The tip moves with the nights: a reminder for another bedtime can be brought along.
+            let same = reminder.minute == bedtime
+            if let minute = reminder.minute, !same {
+                Text("Your reminder is for \(AlarmFace.clock(minutes: minute)).").font(.subheadline).foregroundStyle(Ink.secondary)
+            }
+            SmallPill(title: same ? "Reminder on" : reminder.on ? "Update reminder" : "Remind me", prominent: !same) {
                 Task {
-                    await reminder.set(!reminder.on, bedtime: bedtime)
+                    await reminder.set(!same, bedtime: bedtime, pretend: preview.isOn)
                     ticks += 1
                     if reminder.on || reminder.allowed { Haptics.success() } else { Haptics.warning() }
                 }
             }
             .padding(.top, 6)
+            .task(id: preview.isOn) { if !preview.isOn { await reminder.refresh() } }
+            // What the preview pretended ends with it.
+            .onDisappear { if preview.isOn { Task { await reminder.refresh() } } }
             if !reminder.allowed {
                 Button("Allow notifications in Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -229,7 +238,7 @@ struct HowSure: View {
                 withAnimation(reduceMotion ? Pace.state : Pace.settle) { open.toggle() }
             } label: {
                 HStack {
-                    Text(estimate == nil ? "How it works" : "How sure is this?").font(.headline)
+                    Text(estimate == nil ? "How it works" : "About this estimate").font(.headline)
                     Spacer()
                     if let estimate { Text(estimate.confidence.title).font(.subheadline).foregroundStyle(Ink.secondary) }
                     Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Ink.secondary)
@@ -258,9 +267,9 @@ struct HowSure: View {
     }
 }
 
-/// The last seven nights as columns of colour. Tap one to open it.
+/// The last seven days as columns of colour, with a gap for a day without a night. Tap one to open it.
 struct WeekBars: View {
-    let nights: [ReadNight]
+    let days: [SleepDay]
     let chosen: UUID?
     let choose: (UUID) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -268,30 +277,47 @@ struct WeekBars: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            ForEach(Array(nights.enumerated()), id: \.element.id) { i, night in
-                Button { choose(night.id) } label: { column(night, i) }
-                    .buttonStyle(PressStyle(scale: 0.94, haptic: false))
-                    .accessibilityLabel("\(night.night.end.formatted(.dateTime.weekday(.wide))), \(sleepDuration(night.estimate.asleep * 60)) asleep")
-                    .accessibilityAddTraits(night.id == chosen ? .isSelected : [])
+            ForEach(Array(days.enumerated()), id: \.element.id) { i, day in
+                if let night = day.night {
+                    Button { choose(night.id) } label: { column(day, i) }
+                        .buttonStyle(PressStyle(scale: 0.94, haptic: false))
+                        .accessibilityLabel("\(day.day.formatted(.dateTime.weekday(.wide))), \(spoken(night))")
+                        .accessibilityAddTraits(night.id == chosen ? .isSelected : [])
+                } else {
+                    column(day, i)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(day.day.formatted(.dateTime.weekday(.wide))), no night tracked")
+                }
             }
         }
         .frame(maxWidth: .infinity)
         .onScrollVisibilityCompat { if $0 { grown = true } }
     }
 
-    private func column(_ night: ReadNight, _ i: Int) -> some View {
-        let on = night.id == chosen
+    private func spoken(_ night: ReadNight) -> String {
+        night.estimate.isReadable ? "about \(sleepDuration(night.estimate.asleep * 60)) asleep"
+            : "\(sleepDuration(night.night.inBed)) in bed, not enough to read"
+    }
+
+    private func column(_ day: SleepDay, _ i: Int) -> some View {
+        let on = day.night != nil && day.night?.id == chosen
         return VStack(spacing: 8) {
             VStack(spacing: 1.5) {
-                ForEach(SleepInk.order, id: \.self) { stage in
-                    Rectangle().fill(SleepInk.color(stage))
-                        .frame(height: grown ? night.estimate.minutes(stage) * 142 / 510 : 0)
+                if let night = day.night, night.estimate.isReadable {
+                    ForEach(SleepInk.order, id: \.self) { stage in
+                        Rectangle().fill(SleepInk.color(stage))
+                            .frame(height: grown ? night.estimate.minutes(stage) * 142 / 510 : 0)
+                    }
+                } else if let night = day.night {
+                    // Only the time in bed is known.
+                    Rectangle().fill(.white.opacity(0.28))
+                        .frame(height: grown ? CGFloat(min(142.0, night.night.inBed / 60 * 142 / 510)) : 0)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             .opacity(on ? 1 : 0.55)
             .animation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.2).delay(Double(i) * 0.06), value: grown)
-            Text(night.night.end.formatted(.dateTime.weekday(.narrow)))
+            Text(day.day.formatted(.dateTime.weekday(.narrow)))
                 .font(.footnote.weight(on ? .bold : .regular))
                 .foregroundStyle(on ? .white : Ink.secondary)
         }

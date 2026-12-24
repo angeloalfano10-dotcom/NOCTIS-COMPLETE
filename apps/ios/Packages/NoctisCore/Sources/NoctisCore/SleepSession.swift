@@ -312,13 +312,16 @@ public final class SleepSession {
     }
 
     /// Discover a night started on the device. Never end an active night by opening the phone.
-    public func receiveBoardNight(_ remote: RemoteState?) {
+    /// - Parameter asked: someone tapped to go back to the night or to get its report. A night they left without a report stays
+    ///   left until then.
+    public func receiveBoardNight(_ remote: RemoteState?, asked: Bool = false) {
         guard listener == nil, !syncing, state != .morning, let remote, let begin = remote.night,
               let model = noctis as? AppModel, let link = model.link else { return }
-        let receipt = "night.received." + String(link.channel.suffix(12))
         if state == .idle {
-            guard UserDefaults.standard.double(forKey: receipt) != begin.timeIntervalSince1970,
-                  !book.nights.contains(where: { $0.start == begin }) else { return }
+            guard !isKept(begin, link.channel) else { return }
+            let left = Self.leftKey(link.channel)
+            if asked { UserDefaults.standard.removeObject(forKey: left) }
+            guard UserDefaults.standard.double(forKey: left) != begin.timeIntervalSince1970 else { return }
             nightID = UUID()
             started = begin
             state = .tracking
@@ -327,8 +330,27 @@ public final class SleepSession {
         if !remote.tracking && started == begin { wakeUp() }
     }
 
+    /// Whether NOCTIS still holds a finished night that was left without its report, so the app can offer to get it after all.
+    public func canGetLeftReport(_ remote: RemoteState?) -> Bool {
+        guard listener == nil, state == .idle, !syncing, let remote, !remote.tracking, let begin = remote.night,
+              let link = (noctis as? AppModel)?.link, !isKept(begin, link.channel) else { return false }
+        return UserDefaults.standard.double(forKey: Self.leftKey(link.channel)) == begin.timeIntervalSince1970
+    }
+
+    private static func leftKey(_ channel: String) -> String { "night.left." + String(channel.suffix(12)) }
+
+    /// Whether the report of the night that began then has already come home.
+    private func isKept(_ begin: Date, _ channel: String) -> Bool {
+        UserDefaults.standard.double(forKey: "night.received." + String(channel.suffix(12))) == begin.timeIntervalSince1970
+            || book.nights.contains { $0.start == begin }
+    }
+
+    /// Closes the night without its report. It doesn't open again by itself: only when someone asks for it.
     public func leaveReport() {
         guard !syncing else { return }
+        if let started, let link = (noctis as? AppModel)?.link {
+            UserDefaults.standard.set(started.timeIntervalSince1970, forKey: Self.leftKey(link.channel))
+        }
         started = nil
         state = .idle
         syncError = nil

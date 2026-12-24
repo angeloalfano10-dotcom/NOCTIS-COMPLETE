@@ -123,13 +123,12 @@ jobs:
 
       # An archive built without signing carries no permissions, and the export can only pass on what the archive has. Without the
       # App Group the widgets can't read anything the app writes; without the others Sign in with Apple and Health don't work.
+      # A build without them is never sent: the next step stops the run if Apple won't sign them.
       - name: Put the app's permissions into the archive
         run: |
           report="$RUNNER_TEMP/report"; mkdir -p "$report"
           exec > >(tee "$report/rights.txt") 2>&1
           set -eux
-          # The archive as it was built: what is sent if Apple won't sign the one with permissions.
-          cp -R build/NOCTIS.xcarchive build/Plain.xcarchive
           app=build/NOCTIS.xcarchive/Products/Applications/NOCTIS.app
           # Read to the end, into a file: closing the pipe early makes xcodebuild fail.
           xcodebuild -project NOCTIS.xcodeproj -scheme NOCTIS -configuration Release -destination 'generic/platform=iOS' -showBuildSettings > "$RUNNER_TEMP/settings.txt" 2>/dev/null || true
@@ -187,13 +186,21 @@ jobs:
               done
             } | out | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/EMAIL/g' > "$report/signing.txt" || true   # a report never stops the build
             cat "$report/signing.txt"
-            echo "ok=no" >> "$GITHUB_OUTPUT"; exit 0
+            echo "::error::Apple wouldn't sign the app with its permissions (App Group, Sign in with Apple, Health), so nothing was sent to TestFlight. Without them the widgets are empty and Sign in with Apple and Apple Health don't work. The reasons are above. Turn the three on for tech.offhours.noctis, and the App Group for tech.offhours.noctis.widgets, at developer.apple.com > Identifiers, then run this again."
+            exit 1
           fi
           mkdir -p build/look && unzip -q build/local/*.ipa -d build/look
           for part in build/look/Payload/NOCTIS.app build/look/Payload/NOCTIS.app/PlugIns/NoctisWidgets.appex; do
             echo "== $(basename "$part")"; codesign -d --entitlements - --xml "$part" 2>/dev/null | plutil -convert xml1 -o - - | grep -E "key|string" || true
           done | out | tee "$report/signing.txt"
-          [ "$(grep -c 'group.tech.offhours.noctis' "$report/signing.txt")" -ge 2 ] || { echo "::warning::The App Group is missing, so the widgets would be empty."; echo "ok=no" >> "$GITHUB_OUTPUT"; exit 0; }
+          missing=""
+          [ "$(grep -c 'group.tech.offhours.noctis' "$report/signing.txt" || true)" -ge 2 ] || missing="$missing the App Group (in the app and in the widgets),"
+          grep -q 'com.apple.developer.applesignin' "$report/signing.txt" || missing="$missing Sign in with Apple,"
+          grep -q 'com.apple.developer.healthkit' "$report/signing.txt" || missing="$missing Apple Health,"
+          if [ -n "$missing" ]; then
+            echo "::error::The signed app is missing permissions:${missing%,}. Nothing was sent to TestFlight. Turn them on at developer.apple.com > Identifiers, then run this again."
+            exit 1
+          fi
           echo "ok=yes" >> "$GITHUB_OUTPUT"
 
       - name: Say it is ready
@@ -228,13 +235,9 @@ jobs:
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
-          archive=build/NOCTIS.xcarchive
-          if [ "${{ steps.signed.outputs.ok }}" != yes ]; then
-            echo "::warning::Sent without the app's permissions: widgets can't read from the app until Apple signs them."
-            archive=build/Plain.xcarchive
-          fi
+          [ "${{ steps.signed.outputs.ok }}" = yes ] || { echo "::error::Not signed with the app's permissions, so nothing is sent."; exit 1; }
           xcodebuild -exportArchive \
-            -archivePath "$archive" \
+            -archivePath build/NOCTIS.xcarchive \
             -exportOptionsPlist build/ExportOptions.plist \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \

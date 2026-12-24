@@ -6,7 +6,7 @@
 > adviser), how long xiaozhi.me keeps conversations (whoever runs NOCTIS's cloud), and the Firebase data region.
 > This is written for people, not as legal advice: have a parent, teacher or adviser read it.
 
-**Last updated:** 22 December 2026
+**Last updated:** 24 December 2026
 
 ## Who is responsible
 
@@ -27,12 +27,14 @@ Write to us at **hello@offhours.tech**.
 - Your settings: what NOCTIS calls you, its personality, voice and answer length, and anything you tell it about yourself.
 - The people NOCTIS may write to for you (names and email addresses), and the place you chose for tomorrow's forecast.
 - Whether you agreed to sharing, and when. How far you got in setup.
+- Up to 90 tracked nights, the time of your bedtime reminder if you turn it on, and what a new alarm starts with.
 
-This is one file in the app's private storage. It is kept out of backups and is locked until the phone has been unlocked
-once after a restart. The key that links the phone to your NOCTIS is in the iOS Keychain, on this phone only, and does not
-sync to iCloud.
+These are kept in the app's private storage. The widgets also keep a copy of your next alarm, first plan, place, weather and
+last night's estimate; that copy is only for the widgets on this phone. Your settings and your nights are kept out of backups
+and are locked until the phone has been unlocked once after a restart. The key that links the phone
+to your NOCTIS is in the iOS Keychain, on this phone only, and does not sync to iCloud.
 
-Uninstalling the app removes the file. The key is removed the next time the app is installed fresh.
+Uninstalling the app removes all of this. The key is removed the next time the app is installed fresh.
 
 ## Sleep tracking, and the microphone
 
@@ -40,7 +42,7 @@ There is **no wake word**: NOCTIS never listens for voice until you hold its fac
 
 The device stops after 16 hours or when it receives the end request. It keeps the latest readings in volatile memory until another night starts or it restarts. When you end a night, NOCTIS's online service opens the numbers and seals them again for the owner's phone; it does not store them. The relay holds sealed messages for up to 12 hours. The service keeps one-way hashes of request IDs so a request can't be replayed.
 
-The app estimates sleep and sleep stages on the phone from room sound levels (an estimate, not a medical measurement), keeps up to 90 nights on the phone (excluded from backups), and never counts missing readings as quiet time. Optionally, if you connect Apple Health on the Sleep tab, NOCTIS reads `HKCategoryType(.sleepAnalysis)` read-only on this phone to display external sleep records separately; it never writes to Health or uploads Health records. Delete individual nights in Sleep or all nights under **Settings > Account & Privacy > Erase sleep history**.
+The app estimates sleep and sleep stages on the phone from room sound levels (an estimate, not a medical measurement), keeps up to 90 nights on the phone (excluded from backups), and never counts missing readings as quiet time. Optionally, if you connect Apple Health in Calendar, email and weather, the app reads `HKCategoryType(.sleepAnalysis)` read-only on this phone to display external sleep records separately; it never writes to Health or uploads Health records. Delete individual nights in Sleep or all nights under **Settings > Account & Privacy > Erase sleep history**.
 
 ## Your account (optional)
 
@@ -76,7 +78,7 @@ and the network address they come from. It holds sealed messages in memory for u
 | NOCTIS's online service, run by offhours on Cloudflare (Cloudflare, Inc., hosting) | Everything in the list above | It is NOCTIS: it holds your settings, talks to the device and carries out what you ask. It also holds your Google connection, if you make one |
 | xiaozhi.me, an online voice and chat service run by another company | What you say to NOCTIS in a conversation; and, so it can answer as you asked: the name NOCTIS calls you, how it speaks and how long its answers are, what you told it about yourself, the first names of your people (not their email addresses), your calendar events when you ask about them, and who a note went to and its subject | The online voice and chat service NOCTIS talks through. It turns speech into text and back, and its answers are written by an AI service run by another company |
 | Google | Your sign-in, if you use Google; your calendar and the notes NOCTIS sends, if you connect them | Sign-in and the connection you chose. NOCTIS's own service talks to Google directly, with no other company in between. Google asks you before it shares anything |
-| Open-Meteo (open-meteo.com) | The coordinates of the place you chose for the forecast, and the network address of your phone | The forecast for tomorrow morning. No account is involved |
+| Open-Meteo (open-meteo.com) | The town you search for, or the city in your phone's time zone until you choose one; the coordinates of that place; and the network address of your phone | The forecast for tomorrow morning. No account is involved |
 | Apple | Your sign-in, if you use Sign in with Apple | Sign-in |
 
 None of them is given anything to advertise to you, and none of it is sold.
@@ -99,7 +101,7 @@ you before it sends. It does not read your inbox.
 NOCTIS's use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy,
 including the Limited Use requirements. Google data is used only to do what you asked, and is never sold or used for ads.
 
-You can disconnect at any time in the app (**Connections**), and the access is removed at Google too. You can also remove it
+You can disconnect at any time in the app (**Calendar, email and weather**), and the access is removed at Google too. You can also remove it
 in your Google account under Security > Third-party access.
 
 ## How long we keep it
@@ -119,8 +121,9 @@ in your Google account under Security > Third-party access.
 
 - **Take back your agreement:** Settings > Account & Privacy > Turn off sharing. NOCTIS's service deletes what you told it and your Google
   connection, and the phone is unlinked.
-- **Disconnect Google:** Connections > Disconnect.
-- **Delete everything:** Settings > Account & Privacy > Delete account and data.
+- **Disconnect Google:** Calendar, email and weather > Disconnect.
+- **Delete everything:** Settings > Account & Privacy > Delete account and data. If NOCTIS's service can't be reached at that moment, the app
+  tells you, and we delete its copy when you write to us.
 - **Ask us:** to see what we hold about you, correct it, delete it, or give it to you in a form you can move, at
   hello@offhours.tech. We answer within one month.
 - **Complain:** to the Office of the Commissioner for Personal Data Protection in Cyprus, or to the data protection authority
