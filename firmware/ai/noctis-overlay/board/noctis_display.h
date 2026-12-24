@@ -15,6 +15,7 @@
 class NoctisDisplay : public Display {
 public:
     explicit NoctisDisplay(esp_lcd_panel_handle_t panel);
+    static void WatchBuffers(esp_lcd_panel_handle_t panel);   // call before the panel is initialised
 
     void SetupUI() override;
     void SetStatus(const char* status) override {}

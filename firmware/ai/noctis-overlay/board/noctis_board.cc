@@ -31,6 +31,8 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <driver/i2c_master.h>
+#include <soc/rtc_cntl_reg.h>
+#include <soc/usb_serial_jtag_reg.h>
 #include <nvs.h>
 #include <esp_system.h>
 #include <sys/time.h>
@@ -268,6 +270,7 @@ static std::atomic<bool> s_noise{false};
 // NOCTIS merge: diagnostic indication from decoded speaker PCM, never microphone data.
 static std::atomic<int> check_wake_output{-1};
 
+#include "noctis_clock.h"
 #include "noctis_update.h"
 #include "alarm_storage.inc"
 #include "night_sync.inc"
@@ -488,6 +491,7 @@ private:
         panel_config.vendor_config = &vendor_config;
         esp_lcd_panel_handle_t panel = nullptr;
         ESP_ERROR_CHECK(esp_lcd_new_panel_st7701(panel_io, &panel_config, &panel));
+        NoctisDisplay::WatchBuffers(panel);   // NOCTIS merge: before the panel starts sending
         esp_lcd_panel_init(panel);
         s_panel = panel;
         display_ = new NoctisDisplay(panel);
@@ -665,7 +669,6 @@ private:
                     cJSON_AddStringToObject(j, "time", hm);
                     cJSON_AddStringToObject(j, "when", when);
                     cJSON_AddBoolToObject(j, "on", a->enabled);
-                    cJSON_AddNumberToObject(j, "sunrise_minutes", a->sunrise_min);
                     if (a->label[0]) cJSON_AddStringToObject(j, "label", a->label);
                     cJSON_AddItemToArray(arr, j);
                 }
@@ -701,7 +704,7 @@ private:
                 if (noctis_alarm_is_past(&a, time(nullptr)))
                     return std::string("That date and time have already passed; nothing was added. Use a later time or date.");
                 lvgl_port_lock(0);
-                // asked twice for the same alarm: one alarm (switched on, with the new label and sunrise), not two rings
+                // asked twice for the same alarm: one alarm (switched on, with the new label), not two rings
                 int slot = noctis_alarm_save(noctis_alarm_find(&a), &a);
                 char when[32] = "";
                 if (slot >= 0) noctis_alarm_describe(noctis_alarm_at(slot), when, sizeof when);
@@ -719,9 +722,10 @@ private:
                 int id = p["id"].value<int>();
                 lvgl_port_lock(0);
                 bool had = noctis_alarm_at(id) != nullptr;
-                noctis_alarm_remove(id);
+                bool gone = had && noctis_alarm_remove(id);
                 lvgl_port_unlock();
-                return had ? std::string("removed") : std::string("no alarm with that id");
+                return gone ? std::string("removed") : had ? std::string("I couldn't delete that alarm; it is still set. Try again.")
+                                                           : std::string("no alarm with that id");
             });
         mcp.AddTool("self.alarm.switch",
             "Turn a NOCTIS alarm on or off without deleting it (id from self.alarm.list).",
@@ -995,8 +999,10 @@ void hal_sound_stop(void) {
     if (audio.PlaybackReady()) audio.ResetDecoder();
 }
 
-// Set up on first use, and re-probe hub v10 until PCA9536 answers so a late/transient I2C NACK never locks out the
-// motor. Hub v9 fallback calls gpio_reset_pin(IO19) so the pin detaches from the ESP32-S3 USB PHY and actually drives.
+// Set up on first use: probe hub v10 PCA9536 once before falling back to hub v9 GPIO19 (never re-probe on every UI tick,
+// because i2c_master_probe on the shared bus can collide with GT911 touch reads). Hub v9 detaches GPIO19 from both the
+// USB Serial/JTAG pad and RTC USB pad, drives it in INPUT_OUTPUT mode at max drive strength for readback diagnostics, and
+// applies a gentle 60 ms ERM spin-up floor for tiny 12-45 ms UI haptic calls.
 void hal_vibrate(uint16_t ms) {
     if (!s_motor_timer) {
         esp_timer_create_args_t args = {};
@@ -1009,22 +1015,44 @@ void hal_vibrate(uint16_t ms) {
         motor_set(false);
         return;
     }
-    if (!motor_init_v10() && !s_motor_gpio_ready) {
-        gpio_reset_pin(HUB_MOTOR_GPIO);
-        gpio_set_level(HUB_MOTOR_GPIO, 0);
-        gpio_config_t io = {};
-        io.pin_bit_mask = 1ULL << HUB_MOTOR_GPIO;
-        io.mode = GPIO_MODE_OUTPUT;
-        if (gpio_config(&io) == ESP_OK) {
-            s_motor_gpio_ready = true;
-            ESP_LOGI(TAG, "hub v9 motor fallback ready (GPIO%d)", (int)HUB_MOTOR_GPIO);
+    if (!s_motor_exp && !s_motor_gpio_ready) {
+        if (!motor_init_v10()) {
+            CLEAR_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_USB_PAD_ENABLE);
+            CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG, RTC_CNTL_USB_PAD_ENABLE);
+            gpio_reset_pin(HUB_MOTOR_GPIO);
+            gpio_set_level(HUB_MOTOR_GPIO, 0);
+            gpio_config_t io = {};
+            io.pin_bit_mask = 1ULL << HUB_MOTOR_GPIO;
+            io.mode = GPIO_MODE_INPUT_OUTPUT;
+            io.pull_up_en = GPIO_PULLUP_DISABLE;
+            io.pull_down_en = GPIO_PULLDOWN_DISABLE;
+            io.intr_type = GPIO_INTR_DISABLE;
+            if (gpio_config(&io) == ESP_OK) {
+                gpio_set_drive_capability(HUB_MOTOR_GPIO, GPIO_DRIVE_CAP_3);
+                s_motor_gpio_ready = true;
+                ESP_LOGI(TAG, "hub v9 motor ready (GPIO%d, INPUT_OUTPUT, drv=3)", (int)HUB_MOTOR_GPIO);
+            }
         }
     }
+    if (ms < 60) ms = 60;   // ERM coin motor needs ~60 ms to overcome inertia
     motor_set(true);
+    if (s_motor_gpio_ready && !s_motor_exp) {
+        int lv = gpio_get_level(HUB_MOTOR_GPIO);
+        if (lv != 1) {
+            ESP_LOGW(TAG, "hub v9 GPIO%d driven HIGH but reads %d (clamped/shorted/loaded by USB D-?)",
+                     (int)HUB_MOTOR_GPIO, lv);
+        }
+    }
     if (s_motor_timer) {
         esp_timer_stop(s_motor_timer);
         esp_timer_start_once(s_motor_timer, static_cast<uint64_t>(ms) * 1000);
     }
+}
+
+extern "C" bool board_motor_is_v10(void) { return s_motor_exp != nullptr; }
+extern "C" int board_motor_readback(void) {
+    if (s_motor_exp || !s_motor_gpio_ready) return -1;
+    return gpio_get_level(HUB_MOTOR_GPIO);
 }
 
 bool hal_settings_load(const char* key, void* buf, size_t len) {
@@ -1558,7 +1586,7 @@ static std::string feed_auth_header(const std::string& topic) {
     return std::string(hdr);
 }
 
-static int feed_get(const std::string& url, std::string& body) {
+static int feed_get(const std::string& url, std::string& body, int64_t* utc = nullptr) {
     std::lock_guard<std::mutex> lock(s_feed_http_mu);
     auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
     if (!http) return -1;
@@ -1575,50 +1603,10 @@ static int feed_get(const std::string& url, std::string& body) {
     if (!http->Open("GET", url)) return -1;
     auto status = http->GetStatusCode();
     int code = status ? *status : -1;
+    if (utc) *utc = noctis_clock::http_date(http->GetResponseHeader("date").c_str());
     body = http->ReadAll();
     http->Close();
     return code;
-}
-
-static const char* posix_tz_for_iana(const char* iana) {
-    if (!iana || !*iana) return nullptr;
-    struct Entry { const char* iana; const char* posix; };
-    static const Entry kZones[] = {
-        {"UTC", "UTC0"}, {"Etc/UTC", "UTC0"}, {"GMT", "GMT0"},
-        {"Europe/London", "GMT0BST,M3.5.0/1,M10.5.0"},
-        {"Europe/Dublin", "IST-1GMT0,M10.5.0,M3.5.0/1"},
-        {"Europe/Lisbon", "WET0WEST,M3.5.0/1,M10.5.0"},
-        {"Europe/Paris", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Madrid", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Rome", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Amsterdam", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Brussels", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Vienna", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Zurich", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Stockholm", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3"},
-        {"Europe/Athens", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
-        {"Europe/Nicosia", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
-        {"Asia/Nicosia", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
-        {"Europe/Bucharest", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
-        {"Europe/Helsinki", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
-        {"Europe/Sofia", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
-        {"Europe/Istanbul", "<+03>-3"},
-        {"America/New_York", "EST5EDT,M3.2.0,M11.1.0"},
-        {"America/Chicago", "CST6CDT,M3.2.0,M11.1.0"},
-        {"America/Denver", "MST7MDT,M3.2.0,M11.1.0"},
-        {"America/Los_Angeles", "PST8PDT,M3.2.0,M11.1.0"},
-        {"America/Toronto", "EST5EDT,M3.2.0,M11.1.0"},
-        {"America/Vancouver", "PST8PDT,M3.2.0,M11.1.0"},
-        {"Asia/Dubai", "<+04>-4"},
-        {"Asia/Tokyo", "JST-9"},
-        {"Australia/Sydney", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
-    };
-    for (const auto& z : kZones) {
-        if (strcmp(iana, z.iana) == 0) return z.posix;
-    }
-    return nullptr;
 }
 
 static const char* wmo_text(int c) {
@@ -1653,32 +1641,6 @@ static void feeds_task(void*) {
             if (feed_get(NOCTIS_GEOIP_URL, body) == 200) {
                 cJSON* j = cJSON_Parse(body.c_str());
                 const char* c = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "city")) : nullptr;
-                cJSON* tz_obj = j ? cJSON_GetObjectItem(j, "timezone") : nullptr;
-                const char* tz_name = cJSON_IsString(tz_obj) ? tz_obj->valuestring
-                                      : (cJSON_IsObject(tz_obj) ? cJSON_GetStringValue(cJSON_GetObjectItem(tz_obj, "id")) : nullptr);
-                cJSON* off_item = cJSON_IsObject(tz_obj) ? cJSON_GetObjectItem(tz_obj, "offset")
-                                  : (j ? cJSON_GetObjectItem(j, "offset") : nullptr);
-                char tz_buf[48] = "";
-                const char* posix_rule = posix_tz_for_iana(tz_name);
-                if (posix_rule) {
-                    snprintf(tz_buf, sizeof tz_buf, "%s", posix_rule);
-                } else if (cJSON_IsNumber(off_item)) {
-                    int off = static_cast<int>(off_item->valuedouble);
-                    if (off >= -43200 && off <= 50400) {
-                        int a = off < 0 ? -off : off;
-                        // Fallback fixed offset only when no DST rule is known; east-positive -> POSIX west-positive.
-                        snprintf(tz_buf, sizeof tz_buf, "LOC%c%d:%02d", off >= 0 ? '-' : '+', a / 3600, (a % 3600) / 60);
-                    }
-                }
-                if (tz_buf[0]) {
-                    std::lock_guard<std::mutex> tz_lock(s_tz_mu);
-                    const char* cur_tz = getenv("TZ");
-                    if (!cur_tz || strcmp(cur_tz, tz_buf) != 0) {
-                        setenv("TZ", tz_buf, 1);
-                        tzset();
-                        ESP_LOGI(TAG, "location tz: %s (%s)", tz_name ? tz_name : "unknown", tz_buf);
-                    }
-                }
                 if (c) {
                     snprintf(city, sizeof city, "%s", c);
                     cJSON* lat_j = cJSON_GetObjectItem(j, "latitude");
@@ -1706,8 +1668,25 @@ static void feeds_task(void*) {
                          "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
                          NOCTIS_WEATHER_BASE_URL, lat, lon);
             }
-            if (feed_get(url, body) == 200) {
+            int64_t utc = 0;
+            if (feed_get(url, body, &utc) == 200) {
+                const int64_t replied = esp_timer_get_time();
                 cJSON* j = cJSON_Parse(body.c_str());
+                // The clock itself holds local time (TZ stays UTC0): put right a drift and follow summer and winter time.
+                static noctis_clock::Zone zone;
+                const cJSON* off = j ? cJSON_GetObjectItem(j, "utc_offset_seconds") : nullptr;
+                if (cJSON_IsNumber(off)) {
+                    struct timeval now_tv;
+                    gettimeofday(&now_tv, nullptr);
+                    const int64_t add = noctis_clock::correction(zone, cJSON_GetStringValue(cJSON_GetObjectItem(j, "timezone")),
+                                                                 static_cast<int>(off->valuedouble),
+                                                                 utc ? utc + (esp_timer_get_time() - replied) / 1000000 : 0, now_tv.tv_sec);
+                    if (add) {
+                        now_tv.tv_sec += add;
+                        NoctisSyncClock(now_tv);
+                        ESP_LOGI(TAG, "clock corrected by %lld s", static_cast<long long>(add));
+                    }
+                }
                 cJSON* cur = j ? cJSON_GetObjectItem(j, "current") : nullptr;
                 cJSON* day = j ? cJSON_GetObjectItem(j, "daily") : nullptr;
                 if (cur && day) {
@@ -2042,6 +2021,6 @@ extern "C" void noctis_feeds_start(void) {
     // stacks in PSRAM: internal RAM is short while the assistant is connected
     boots_start();
     xTaskCreatePinnedToCoreWithCaps(room_task, "noctis_room", 3072, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);
-    xTaskCreatePinnedToCoreWithCaps(feeds_task, "noctis_feeds", 6144, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);
+    xTaskCreatePinnedToCoreWithCaps(feeds_task, "noctis_feeds", 8192, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);
     xTaskCreatePinnedToCoreWithCaps(events_task, "noctis_events", 12288, nullptr, 2, &s_events_task, 0, MALLOC_CAP_SPIRAM);
 }

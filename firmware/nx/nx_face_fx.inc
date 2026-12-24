@@ -21,8 +21,7 @@ static lv_obj_t *fx_layer;            /* above eyes: shades, tear, sigh, hearts,
 static lv_obj_t *fx_sun_im;
 static lv_obj_t *fx_shades_im;
 static lv_obj_t *fx_cloud_im[2], *fx_cloud_dk_im[2], *fx_bolt_im;
-static lv_obj_t *fx_rain_obj[FX_RAIN_N], *fx_spl_obj[FX_SPL_N];
-static lv_obj_t *fx_snow_obj[FX_SNOW_N], *fx_wind_obj[FX_WIND_N];
+static lv_obj_t *fx_parts;             /* every drop, ripple, flake and gust, drawn by one object */
 static lv_obj_t *fx_tear_obj, *fx_sigh_obj;
 static lv_obj_t *fx_heart_eye[2], *fx_heart_mini[3];
 static lv_obj_t *fx_star_eye[2], *fx_star_mini[2];
@@ -34,6 +33,54 @@ static struct { float x, y, spd; bool near; } fx_rain[FX_RAIN_N];
 static struct { bool on; int x, y; uint32_t t0; } fx_spl[FX_SPL_N];
 static struct { float x, y, spd, phase; int sz; } fx_snow[FX_SNOW_N];
 static struct { float x, y, spd; int w; } fx_wind[FX_WIND_N];
+
+/* Rain, ripples, snow and wind are drawn straight from their numbers. As 18 LVGL objects, moving each one twice a frame
+ * filled LVGL's list of 32 changed areas, and then the whole screen was drawn again every frame. */
+#define FX_PART_N 18                    /* FX_RAIN_N + FX_SPL_N */
+static struct { bool on; int16_t x, y, w, h; lv_opa_t opa; } fx_part[FX_PART_N];
+static int fx_part_wx;                 /* what they are: WX_FX_RAIN, WX_FX_SNOW or WX_FX_WIND */
+
+static void fx_part_area(int i, lv_area_t *a) {
+  a->x1 = fx_part[i].x; a->y1 = fx_part[i].y; a->x2 = a->x1 + fx_part[i].w - 1; a->y2 = a->y1 + fx_part[i].h - 1;
+}
+static void fx_put(int i, bool on, int x, int y, int w, int h, lv_opa_t opa) {
+  lv_area_t was, is; bool had = fx_part[i].on;
+  if (!had && !on) return;
+  if (had && on && fx_part[i].x == x && fx_part[i].y == y && fx_part[i].w == w && fx_part[i].h == h && fx_part[i].opa == opa) return;
+  fx_part_area(i, &was);
+  fx_part[i].on = on;
+  if (on) { fx_part[i].x = (int16_t)x; fx_part[i].y = (int16_t)y; fx_part[i].w = (int16_t)w; fx_part[i].h = (int16_t)h; fx_part[i].opa = opa; }
+  fx_part_area(i, &is);
+  if (!had) was = is;
+  /* the step is small, so one area over where it was and where it is; a drop starting again at the top needs two */
+  if (LV_ABS(was.y1 - is.y1) + LV_ABS(was.x1 - is.x1) < 60) {
+    is.x1 = LV_MIN(is.x1, was.x1); is.y1 = LV_MIN(is.y1, was.y1); is.x2 = LV_MAX(is.x2, was.x2); is.y2 = LV_MAX(is.y2, was.y2);
+  } else lv_obj_invalidate_area(fx_parts, &was);
+  lv_obj_invalidate_area(fx_parts, &is);
+}
+static void fx_parts_clear(void) { for (int i = 0; i < FX_PART_N; i++) fx_put(i, false, 0, 0, 0, 0, 0); }
+
+static void fx_parts_draw(lv_event_t *e) {
+  lv_layer_t *layer = lv_event_get_layer(e);
+  for (int i = 0; i < FX_PART_N; i++) {
+    if (!fx_part[i].on) continue;
+    lv_area_t a, seen; fx_part_area(i, &a);
+    const lv_area_t *c = &layer->_clip_area;
+    seen.x1 = LV_MAX(a.x1, c->x1); seen.y1 = LV_MAX(a.y1, c->y1); seen.x2 = LV_MIN(a.x2, c->x2); seen.y2 = LV_MIN(a.y2, c->y2);
+    if (seen.x1 > seen.x2 || seen.y1 > seen.y2) continue;
+    if (fx_part_wx == WX_FX_RAIN && i < FX_RAIN_N) {
+      lv_draw_image_dsc_t d; lv_draw_image_dsc_init(&d);
+      d.src = &nx_fx_dsc_drop; d.opa = fx_part[i].opa; d.recolor_opa = LV_OPA_COVER;
+      d.recolor = lv_color_hex(fx_rain[i].near ? 0x94D6FF : 0x476D96);
+      lv_draw_image(layer, &d, &a);
+    } else {
+      lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+      d.bg_opa = fx_part[i].opa; d.radius = LV_RADIUS_CIRCLE;
+      d.bg_color = lv_color_hex(fx_part_wx == WX_FX_RAIN ? 0x7CC8FF : fx_part_wx == WX_FX_WIND ? 0x90B6D8 : i % 3 == 0 ? 0xFFFFFF : 0xA9D2FF);
+      lv_draw_rect(layer, &d, &a);
+    }
+  }
+}
 
 static int fx_detect_weather(void) {
   if (fx_wx_override >= 0) return fx_wx_override;
@@ -81,10 +128,7 @@ static void fx_hide_all(void) {
   hidden(fx_shades_im, true);
   for (int i = 0; i < 2; i++) { hidden(fx_cloud_im[i], true); hidden(fx_cloud_dk_im[i], true); }
   hidden(fx_bolt_im, true);
-  for (int i = 0; i < FX_RAIN_N; i++) hidden(fx_rain_obj[i], true);
-  for (int i = 0; i < FX_SPL_N; i++) hidden(fx_spl_obj[i], true);
-  for (int i = 0; i < FX_SNOW_N; i++) hidden(fx_snow_obj[i], true);
-  for (int i = 0; i < FX_WIND_N; i++) hidden(fx_wind_obj[i], true);
+  fx_parts_clear();
   hidden(fx_tear_obj, true); hidden(fx_sigh_obj, true);
   for (int i = 0; i < 2; i++) {
     hidden(fx_heart_eye[i], true); hidden(fx_star_eye[i], true);
@@ -142,49 +186,24 @@ static void fx_build(void) {
     fx_rain[i].y = (float)((i * 97) % (W - 40));
     fx_rain[i].spd = near ? (320.f + (i % 4) * 36.f) : (215.f + (i % 3) * 26.f);
     fx_rain[i].near = near;
-    lv_obj_t *r = fx_mk_img(fx_back, &nx_fx_dsc_drop, true,
-                            near ? lv_color_hex(0x94D6FF) : lv_color_hex(0x476D96));
-    lv_obj_set_style_image_opa(r, near ? LV_OPA_90 : LV_OPA_60, 0);
-    fx_rain_obj[i] = r;
   }
-  /* Soft elliptical bottom water ripples */
-  for (int i = 0; i < FX_SPL_N; i++) {
-    lv_obj_t *s = fx_spl_obj[i] = mk(fx_back);
-    lv_obj_set_size(s, 22, 4);
-    lv_obj_set_style_radius(s, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s, lv_color_hex(0x7CC8FF), 0);
-    lv_obj_set_style_bg_opa(s, LV_OPA_40, 0);
-    hidden(s, true);
-  }
-
-  /* Snowflakes (behind eyes) */
   for (int i = 0; i < FX_SNOW_N; i++) {
     fx_snow[i].x = (float)((i * 61 + 15) % W);
     fx_snow[i].y = (float)((i * 83) % W);
     fx_snow[i].spd = 26.f + (i % 5) * 11.f;
     fx_snow[i].phase = i * 1.1f;
     fx_snow[i].sz = (i % 3 == 0) ? 7 : ((i % 2 == 0) ? 5 : 3);
-    lv_obj_t *s = fx_snow_obj[i] = mk(fx_back);
-    lv_obj_set_size(s, fx_snow[i].sz, fx_snow[i].sz);
-    lv_obj_set_style_radius(s, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s, (i % 3 == 0) ? lv_color_hex(0xFFFFFF) : lv_color_hex(0xA9D2FF), 0);
-    lv_obj_set_style_bg_opa(s, (i % 3 == 0) ? LV_OPA_90 : LV_OPA_60, 0);
-    hidden(s, true);
   }
-
-  /* Wind gust streaks (behind eyes) */
   for (int i = 0; i < FX_WIND_N; i++) {
     fx_wind[i].x = (float)((i * 113) % (W + 160)) - 120.f;
     fx_wind[i].y = 66.f + i * 64.f;
     fx_wind[i].spd = 260.f + (i % 3) * 85.f;
     fx_wind[i].w = 54 + (i % 3) * 28;
-    lv_obj_t *w = fx_wind_obj[i] = mk(fx_back);
-    lv_obj_set_size(w, fx_wind[i].w, 2);
-    lv_obj_set_style_radius(w, 1, 0);
-    lv_obj_set_style_bg_color(w, lv_color_hex(0x90B6D8), 0);
-    lv_obj_set_style_bg_opa(w, LV_OPA_60, 0);
-    hidden(w, true);
   }
+  memset(fx_part, 0, sizeof fx_part);
+  fx_parts = mk(fx_back);
+  lv_obj_set_size(fx_parts, W, W);
+  lv_obj_add_event_cb(fx_parts, fx_parts_draw, LV_EVENT_DRAW_MAIN, NULL);
 
   /* Overcast glossy teardrop + soft sigh puff */
   fx_tear_obj = fx_mk_img(fx_layer, &nx_fx_dsc_tear, false, lv_color_black());
@@ -222,7 +241,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   if (!fx_layer) return;
   if (emo_playing) active_idle = false;
 
-  if (E.rare_req && active_idle) {
+  if (E.rare_req && active_idle && S.m == M_IDLE) {
     int r = E.rare_req;
     E.rare_req = 0;
     fx_start_rare(r, now);
@@ -243,7 +262,8 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   }
 
   /* Hide weather props during rare special events so hearts/stars/meteor never collide with clouds! */
-  int wx = (fx_rare_id == RARE_NONE) ? fx_detect_weather() : WX_FX_NONE;
+  /* Weather faces belong to the weather page (or a forced one, for tests): the resting face is just the eyes. */
+  int wx = (fx_rare_id == RARE_NONE && (S.m == M_CLOCK || fx_wx_override >= 0)) ? fx_detect_weather() : WX_FX_NONE;
   float t_s = (float)now * 0.001f;
 
   bool is_sun   = (wx == WX_FX_SUN);
@@ -333,8 +353,9 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
       pos_if(fx_cloud_dk_im[i], cx, cy);
     }
   }
+  int part_wx = is_rain ? WX_FX_RAIN : is_snow ? WX_FX_SNOW : is_wind ? WX_FX_WIND : WX_FX_NONE;
+  if (part_wx != fx_part_wx) { fx_parts_clear(); fx_part_wx = part_wx; }
   for (int i = 0; i < FX_RAIN_N; i++) {
-    hidden(fx_rain_obj[i], !is_rain);
     if (is_rain) {
       fx_rain[i].y += fx_rain[i].spd * dt;
       fx_rain[i].x -= fx_rain[i].spd * 0.28f * dt; /* matches exact 16° slant of drop sprite! */
@@ -354,24 +375,15 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
         fx_rain[i].x = (float)((int)(fx_rain[i].x + 211.f) % (W - 20) + 10);
       }
       if (fx_rain[i].x < 0.f) fx_rain[i].x += W;
-      pos_if(fx_rain_obj[i], (int)fx_rain[i].x, (int)fx_rain[i].y);
+      fx_put(i, true, (int)fx_rain[i].x, (int)fx_rain[i].y, nx_fx_dsc_drop.header.w, nx_fx_dsc_drop.header.h, fx_rain[i].near ? LV_OPA_90 : LV_OPA_60);
     }
   }
-  for (int i = 0; i < FX_SPL_N; i++) {
-    if (is_rain && fx_spl[i].on) {
-      uint32_t el = now - fx_spl[i].t0;
-      if (el >= 340u) { fx_spl[i].on = false; hidden(fx_spl_obj[i], true); }
-      else {
-        float p = (float)el / 340.f;
-        int rw = (int)(10 + p * 30), rh = (int)(3 + p * 3);
-        hidden(fx_spl_obj[i], false);
-        size_if(fx_spl_obj[i], rw, rh);
-        pos_if(fx_spl_obj[i], fx_spl[i].x - rw / 2, fx_spl[i].y - rh / 2);
-        apply_bg_opa(fx_spl_obj[i], (lv_opa_t)((1.f - p) * 145.f));
-      }
-    } else {
-      hidden(fx_spl_obj[i], true);
-    }
+  for (int i = 0; i < FX_SPL_N && is_rain; i++) {
+    uint32_t el = now - fx_spl[i].t0;
+    if (fx_spl[i].on && el >= 340u) fx_spl[i].on = false;
+    float p = fx_spl[i].on ? (float)el / 340.f : 0.f;
+    int rw = (int)(10 + p * 30), rh = (int)(3 + p * 3);
+    fx_put(FX_RAIN_N + i, fx_spl[i].on, fx_spl[i].x - rw / 2, fx_spl[i].y - rh / 2, rw, rh, (lv_opa_t)((1.f - p) * 145.f));
   }
   if (is_storm) {
     if (!fx_last_bolt || (uint32_t)(now - fx_last_bolt) > 5800u) {
@@ -391,23 +403,21 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
 
   /* ----- SNOW ----- */
   for (int i = 0; i < FX_SNOW_N; i++) {
-    hidden(fx_snow_obj[i], !is_snow);
     if (is_snow) {
       fx_snow[i].y += fx_snow[i].spd * dt;
       if (fx_snow[i].y > W) { fx_snow[i].y = -8.f; fx_snow[i].x = (float)((i * 79 + (int)now) % W); }
       int sx = (int)(fx_snow[i].x + sinf(t_s * 1.4f + fx_snow[i].phase) * 14.f);
       if (sx < 0) sx += W; if (sx >= W) sx -= W;
-      pos_if(fx_snow_obj[i], sx, (int)fx_snow[i].y);
+      fx_put(i, true, sx, (int)fx_snow[i].y, fx_snow[i].sz, fx_snow[i].sz, (i % 3 == 0) ? LV_OPA_90 : LV_OPA_60);
     }
   }
 
   /* ----- WIND ----- */
   for (int i = 0; i < FX_WIND_N; i++) {
-    hidden(fx_wind_obj[i], !is_wind);
     if (is_wind) {
       fx_wind[i].x += fx_wind[i].spd * dt;
       if (fx_wind[i].x > W + 40.f) fx_wind[i].x = -(float)(fx_wind[i].w + 60);
-      pos_if(fx_wind_obj[i], (int)fx_wind[i].x, (int)fx_wind[i].y);
+      fx_put(i, true, (int)fx_wind[i].x, (int)fx_wind[i].y, fx_wind[i].w, 2, LV_OPA_60);
     }
   }
 
@@ -419,7 +429,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   for (int i = 0; i < 2; i++) {
     hidden(fx_heart_eye[i], !r_heart);
     if (r_heart) {
-      hidden(EO[i].body, true); hidden(EO[i].arc, true);
+      hidden(EO[i].win, true); hidden(EO[i].arc, true);
       float beat = 1.f + 0.14f * fabsf(sinf(t_s * 6.5f));
       int hw = (int)(68.f * beat), hh = (int)(62.f * beat);
       size_if(fx_heart_eye[i], hw, hh);
@@ -443,7 +453,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   for (int i = 0; i < 2; i++) {
     hidden(fx_star_eye[i], !r_star);
     if (r_star) {
-      hidden(EO[i].body, true); hidden(EO[i].arc, true);
+      hidden(EO[i].win, true); hidden(EO[i].arc, true);
       float tw = 0.94f + 0.10f * sinf(t_s * 7.5f + i * 0.18f);
       int sz = (int)(70.f * tw);
       size_if(fx_star_eye[i], sz, sz);
@@ -465,7 +475,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   for (int i = 0; i < 2; i++) {
     hidden(fx_spiral_eye[i], !r_dizzy);
     if (r_dizzy) {
-      hidden(EO[i].body, true); hidden(EO[i].arc, true);
+      hidden(EO[i].win, true); hidden(EO[i].arc, true);
       float level_y = (eyes[0].y + eyes[1].y) * 0.5f;
       pos_if(fx_spiral_eye[i], (int)(eyes[i].x - 34.f), (int)(level_y - 34.f));
       int deg10 = (int)((i ? -1 : 1) * t_s * 3400.f) % 3600;

@@ -62,8 +62,8 @@ static void warm_tick(lv_timer_t *t)
 void ui_fonts_init(void)
 {
 #ifdef NOCTIS_NX                          /* the NOCTIS UI's fonts */
-    f_clock = (lv_font_t *)nx_font(NX_W_SEMIBOLD, 140);
-    f_h1 = (lv_font_t *)nx_font(NX_W_SEMIBOLD, 64);
+    f_clock = (lv_font_t *)nx_font(NX_W_LIGHT, 140);
+    f_h1 = (lv_font_t *)nx_font(NX_W_LIGHT, 64);
     f_h2 = (lv_font_t *)nx_font(NX_W_LIGHT, 32);
     f_body = (lv_font_t *)nx_font(NX_W_MEDIUM, 22);
     f_small = (lv_font_t *)nx_font(NX_W_MEDIUM, 17);
@@ -190,6 +190,7 @@ static void image_dsc_rgb565(lv_image_dsc_t *d, uint16_t *buf)
  * Only the lower part is an image (rendered once, shared); the top is a plain fill, which costs
  * far less per frame than copying image pixels. The image's first row is exactly C_NIGHT, so
  * there is no seam. */
+#ifndef NOCTIS_NX
 static lv_image_dsc_t night_dsc;
 
 static const lv_image_dsc_t *night_sky(void)
@@ -223,6 +224,7 @@ static void night_draw(lv_event_t *e)
     d.src = &night_dsc;
     lv_draw_image(lv_event_get_layer(e), &d, &a);
 }
+#endif
 
 /* Wheels fade out towards their top and bottom edges. An overlay in the page colour does it
  * cheaply, but only matches exactly on the flat part of the sky (above NIGHT_Y); an alpha mask
@@ -349,7 +351,16 @@ lv_obj_t *ui_screen(lv_color_t bg)
 lv_obj_t *ui_page(void)
 {
     lv_obj_t *scr = ui_screen(C_NIGHT);
-#ifndef NOCTIS_NX                         /* the NOCTIS UI's pages are plain black */
+#ifdef NOCTIS_NX                          /* black, with the NOCTIS glow along the bottom */
+    extern const lv_image_dsc_t *nx_page_glow(void);
+    const lv_image_dsc_t *glow = nx_page_glow();
+    if (glow) {
+        lv_obj_t *im = lv_image_create(scr);
+        lv_image_set_src(im, glow);
+        lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(im, LV_ALIGN_BOTTOM_MID, 0, 0);
+    }
+#else
     if (night_sky()) lv_obj_add_event_cb(scr, night_draw, LV_EVENT_DRAW_MAIN_END, NULL);
 #endif
     return scr;
@@ -409,7 +420,11 @@ lv_obj_t *ui_button(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *u
 lv_obj_t *ui_button_main(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *user)
 {
     lv_obj_t *b = pill(parent, txt, cb, user);
+#ifdef NOCTIS_NX
+    lv_obj_set_style_bg_color(b, C_TEXT, 0);
+#else
     lv_obj_set_style_bg_color(b, C_PEACH, 0);
+#endif
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
 #ifdef NOCTIS_NX
     lv_obj_set_style_bg_color(b, lv_color_hex(0xD8D8DC), LV_STATE_PRESSED);
@@ -600,9 +615,9 @@ lv_obj_t *ui_switch(lv_obj_t *parent, bool on)
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s, C_PERI, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(s, C_TEXT, LV_PART_KNOB);
-#ifdef NOCTIS_NX   /* like the Controls switch: on is a white track with a black knob (a white knob on it was invisible) */
-    lv_obj_set_style_bg_color(s, lv_color_hex(0x3A3A3E), 0);
-    lv_obj_set_style_bg_color(s, C_NAVY, LV_PART_KNOB | LV_STATE_CHECKED);
+#ifdef NOCTIS_NX   /* the same switch as in the alarm list and the app */
+    lv_obj_set_style_bg_color(s, lv_color_hex(0x393842), 0);
+    lv_obj_set_style_bg_color(s, lv_color_hex(0x30D158), LV_PART_INDICATOR | LV_STATE_CHECKED);
 #endif
     lv_obj_set_style_pad_all(s, -4, LV_PART_KNOB);
     lv_obj_set_style_anim_duration(s, 160, 0);

@@ -13,6 +13,8 @@ extern "C" {
 #define SLEEPOS_VERSION "1.1.0"
 
 bool board_i2c_probe(uint8_t addr);
+bool board_motor_is_v10(void);
+int board_motor_readback(void);      /* physical GPIO19 level on Hub v9, or -1 on Hub v10 / uninit */
 esp_err_t board_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len);
 esp_err_t board_i2c_write(uint8_t addr, const uint8_t *buf, size_t len);
 esp_err_t board_i2c_read(uint8_t addr, uint8_t *buf, size_t len);

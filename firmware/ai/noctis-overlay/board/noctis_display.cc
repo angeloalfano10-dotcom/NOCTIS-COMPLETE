@@ -21,6 +21,10 @@
 #include <esp_lvgl_port.h>
 #include <esp_psram.h>
 #include <esp_timer.h>
+#include <soc/gpio_reg.h>
+#include <soc/io_mux_reg.h>
+#include <soc/soc.h>
+#include <soc/usb_serial_jtag_reg.h>
 #include <freertos/idf_additions.h>
 #include <freertos/queue.h>
 #include <lvgl_private.h>                 // the display's buffer pointers, for handing back after a slide
@@ -122,9 +126,41 @@ static IRAM_ATTR inline void iram_copy_px(uint16_t* d, const uint16_t* s, size_t
     }
 }
 
+// A refill that arrives late (interrupts held off, e.g. while flash is written) shows as a jumped or torn picture.
+static volatile uint32_t s_fill_gap_n, s_fill_gap_max_us;
+static int64_t s_fill_last_us;
+/* The two bounce buffers take turns, and the driver picks one by counting refill interrupts. A pause long enough to
+ * merge two of them (flash being written) leaves the count odd, and with LCD_RGB_RESTART_IN_VSYNC nothing resets it:
+ * every later refill goes into the buffer being sent, and the picture stays torn and doubled. The first rows of a
+ * frame always belong to the first buffer, so the right one follows from the position. */
+static uint16_t* s_bb[2];
+static bool s_bb_odd;                                 // the driver's turns are swapped right now
+static volatile uint32_t s_bb_swaps;                  // times that happened since the last PERF line
+
+// Only until the display is built: the panel's first two refills name its two bounce buffers, in order, before anything
+// can have swapped them.
+static IRAM_ATTR bool first_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, int len, void*) {
+    int half = (pos_px / (len / 2)) & 1;
+    if (!s_bb[half]) s_bb[half] = static_cast<uint16_t*>(buf);
+    return false;
+}
+
+void NoctisDisplay::WatchBuffers(esp_lcd_panel_handle_t panel) {
+    esp_lcd_rgb_panel_event_callbacks_t cbs = {};
+    cbs.on_bounce_empty = first_rows;
+    ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(panel, &cbs, nullptr));
+}
+
 static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, int len, void*) {
     uint32_t c0 = esp_cpu_get_cycle_count();
     BaseType_t woken = pdFALSE;
+    int64_t now_us = esp_timer_get_time();
+    if (s_fill_last_us && now_us - s_fill_last_us > 3000) {   // a buffer lasts 867 us; vertical blanking makes one ~2.2 ms pause a frame
+        s_fill_gap_n = s_fill_gap_n + 1;
+        uint32_t gap = static_cast<uint32_t>(now_us - s_fill_last_us);
+        if (gap > s_fill_gap_max_us) s_fill_gap_max_us = gap;
+    }
+    s_fill_last_us = now_us;
     if (pos_px == 0) {
         // Atomic frame boundary: rows 0..479 of every frame come from one consistent buffer & slide offset.
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
@@ -143,6 +179,16 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
         xSemaphoreGiveFromISR(s_switched, &woken);
     }
     uint16_t* d = static_cast<uint16_t*>(buf);
+    int half = (pos_px / (len / 2)) & 1;
+    if (!s_bb[half]) s_bb[half] = d;
+    else if (s_bb[half] != d) {
+        if (!s_bb_odd) s_bb_swaps = s_bb_swaps + 1;
+        s_bb_odd = true;
+        d = s_bb[half];
+    } else {
+        s_bb_odd = false;
+    }
+    uint16_t* const filled = d;
     int sl = s_sl;
     s_fill_n = s_fill_n + 1;
     if (sl == SL_NONE) {
@@ -195,7 +241,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     }
     /* No cache_ll_preload inside the bounce-buffer ISR: it stalled the shared 64 KB data cache against Core 1
      * swdraw writes, pushing SL_NONE fills to 786-875 us (past the 717 us wire budget) and slides to 1017 us. */
-    if (s_cap_on && s_cap) iram_copy_px(s_cap + pos_px, d, static_cast<size_t>(len));
+    if (s_cap_on && s_cap) iram_copy_px(s_cap + pos_px, filled, static_cast<size_t>(len));
     uint32_t c = esp_cpu_get_cycle_count() - c0;
     if (c > s_fill_max_cyc) s_fill_max_cyc = c;
     s_fill_cyc = s_fill_cyc + c;
@@ -290,6 +336,12 @@ static void perf_refr_ready(lv_event_t*) {
     uint32_t us = static_cast<uint32_t>(esp_timer_get_time() - s_refr_t0);
     s_refr_n++; s_refr_us += us; if (us > s_refr_max) s_refr_max = us;
 }
+static void freeze_watch(lv_timer_t*) {   // the UI task normally comes round every few ms
+    static int64_t last;
+    int64_t now = esp_timer_get_time();
+    if (last && now - last > 400000) ESP_LOGW(TAG, "SCREEN FROZE for %d ms", static_cast<int>((now - last) / 1000));
+    last = now;
+}
 static void perf_log(lv_timer_t*) {
     if (s_draw_n) {
         ESP_LOGI(TAG, "PERF %u frames drawn in 5 s (%.1f fps), %u cycles avg %.1f ms max %.1f ms, render avg %.1f ms; "
@@ -320,6 +372,15 @@ static void perf_log(lv_timer_t*) {
              static_cast<unsigned>(BOUNCE_WARN_US),
              static_cast<unsigned>(s_fill_late_slide),
              static_cast<unsigned>(s_fill_cyc / (5ULL * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 10000ULL)), s_fill_core);
+    if (s_fill_gap_n) {
+        ESP_LOGW(TAG, "SCREEN GLITCH: %u late refills in 5 s, worst %u us", static_cast<unsigned>(s_fill_gap_n), static_cast<unsigned>(s_fill_gap_max_us));
+        s_fill_gap_n = 0;
+        s_fill_gap_max_us = 0;
+    }
+    if (s_bb_swaps) {
+        ESP_LOGW(TAG, "SCREEN SWAPPED: bounce buffers swapped %u times in 5 s, corrected", static_cast<unsigned>(s_bb_swaps));
+        s_bb_swaps = 0;
+    }
     if (s_fill_over > 0) {
         ESP_LOGW(TAG, "PERF REGRESSION: %u bounce fills exceeded %u us budget (max %u us)",
                  static_cast<unsigned>(s_fill_over), static_cast<unsigned>(BOUNCE_BUDGET_US),
@@ -543,6 +604,9 @@ static int64_t s_con_t0;
 extern "C" int nx_os_dbg_touch;
 static volatile int64_t s_vt_t0 = -1;
 static int s_vt_gap, s_vt_x = 240, s_vt_y = 300;
+#ifndef NOCTIS_DEV_CONSOLE
+#define NOCTIS_DEV_CONSOLE 1
+#endif
 #ifdef NOCTIS_DEV_CONSOLE
 static void con_exec(void*) {             // on the LVGL task, lock held
     char* cmd = strtok(s_con_cmd, " ");
@@ -564,6 +628,9 @@ static void con_exec(void*) {             // on the LVGL task, lock held
         s_slide_frames = 0;
         nx_os_gesture(static_cast<nx_gesture>(atoi(a1)));
         s_con_timing = true;
+    } else if (cmd && !strcmp(cmd, "mode") && a1) {   // open a NOCTIS UI screen by name: alarm, controls, wx_rain, emo (filming)
+        nx_os_force(a1);
+        strcpy(s_con_reply, "OK\n");
     } else if (cmd && !strcmp(cmd, "touchlog") && a1) {
         nx_os_dbg_touch = atoi(a1);
         strcpy(s_con_reply, "OK\n");
@@ -653,6 +720,35 @@ static void con_exec(void*) {             // on the LVGL task, lock held
         snprintf(s_con_reply, sizeof s_con_reply, "PMIC usb %d mV, system %d mV, battery socket %d mV; status %02X/%02X: "
                  "battery %s, charger %s\n", ((r[2] & 0x3F) << 8) | r[3], ((r[4] & 0x3F) << 8) | r[5], ((r[0] & 0x1F) << 8) | r[1],
                  st0, st1, (st0 & 0x08) ? "detected" : "none", CHG[st1 & 0x07]);
+    } else if (cmd && !strcmp(cmd, "i2c")) {
+        char* p = s_con_reply;
+        size_t left = sizeof s_con_reply;
+        int n = snprintf(p, left, "I2C");
+        p += n; left -= n;
+        int found = 0;
+        for (uint8_t a = 0x08; a < 0x78 && left > 6; a++) {
+            if (!board_i2c_probe(a)) continue;
+            n = snprintf(p, left, " 0x%02X", a);
+            if (n > 0 && static_cast<size_t>(n) < left) { p += n; left -= n; }
+            found++;
+        }
+        snprintf(p, left, found ? "\n" : " none\n");
+    } else if (cmd && !strcmp(cmd, "vib")) {
+        int ms = a1 ? atoi(a1) : 60;
+        if (ms < 0) ms = 0;
+        if (ms > 250) ms = 250;   // keep devcon test pulses short/quiet
+        hal_vibrate(static_cast<uint16_t>(ms));
+        bool exp = board_motor_is_v10();
+        uint32_t usj = REG_READ(USB_SERIAL_JTAG_CONF0_REG);
+        uint32_t mux = REG_READ(IO_MUX_GPIO19_REG);
+        uint32_t en = REG_READ(GPIO_ENABLE_REG);
+        uint32_t out = REG_READ(GPIO_OUT_REG);
+        int rb = board_motor_readback();
+        snprintf(s_con_reply, sizeof s_con_reply,
+                 "VIB ms=%d pca=%d usj=%lu pad=%d mux=%lu en19=%d out19=%d rb19=%d\n",
+                 ms, exp ? 1 : 0, (unsigned long)usj, (int)((usj & USB_SERIAL_JTAG_USB_PAD_ENABLE) != 0),
+                 (unsigned long)((mux >> MCU_SEL_S) & MCU_SEL_V),
+                 (int)((en >> 19) & 1), (int)((out >> 19) & 1), rb);
     } else if (cmd && !strcmp(cmd, "mem")) {
         snprintf(s_con_reply, sizeof s_con_reply, "MEM internal %u KB free (min %u KB, largest %u KB), PSRAM %u KB free\n",
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -660,7 +756,7 @@ static void con_exec(void*) {             // on the LVGL task, lock held
                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     } else {
-        strcpy(s_con_reply, "ERR commands: show N [anim] | time N | g N | tap X Y | tap2 GAP | touchlog 0|1 | cpu | snap | wake | mem | pmic | lcd\n");
+        strcpy(s_con_reply, "ERR commands: show N [anim] | time N | g N | tap X Y | tap2 GAP | touchlog 0|1 | cpu | snap | wake | mem | pmic | lcd | i2c | vib MS\n");
     }
     xSemaphoreGive(s_con_done);
 }
@@ -848,6 +944,7 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     lv_display_add_event_cb(disp_, perf_render_start, LV_EVENT_RENDER_START, nullptr);
     lv_display_add_event_cb(disp_, perf_render_ready, LV_EVENT_RENDER_READY, nullptr);
     lv_display_add_event_cb(disp_, perf_refr_ready, LV_EVENT_REFR_READY, nullptr);
+    lv_timer_create(freeze_watch, 20, nullptr);
     lv_timer_create(perf_log, 5000, nullptr);   // PERF/MEM lines in the serial log while drawing
     // slides need no buffers of their own: the new page is drawn into the hidden frame buffer
     s_sl_timer = lv_timer_create(slide_tick, 4, nullptr);

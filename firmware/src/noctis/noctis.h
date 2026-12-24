@@ -51,7 +51,7 @@ const noctis_alarm_t *noctis_alarm_at(int slot);           /* NULL if the slot i
 #define NOCTIS_ALARM_NO_SLOT (-1)
 #define NOCTIS_ALARM_UNCONFIRMED (-2)
 int noctis_alarm_save(int slot, const noctis_alarm_t *a);  /* slot -1 adds; returns the slot only after read-back */
-void noctis_alarm_remove(int slot);
+bool noctis_alarm_remove(int slot);
 /* A skip belongs to exactly one upcoming repeat. Editing that slot clears it. */
 time_t noctis_alarm_skipped(time_t now, int *slot);
 bool noctis_alarm_skip(time_t now, int slot, time_t occurrence);

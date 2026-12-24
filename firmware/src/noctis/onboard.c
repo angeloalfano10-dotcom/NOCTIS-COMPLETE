@@ -9,6 +9,15 @@
  * introduces itself); these pages then run Wi-Fi -> personality -> first alarm -> Google Calendar (a QR code,
  * when online), with NOCTIS's small eyes at the top of each, and NOCTIS says "All set" at the end
  * (nx_os_hello_bye). The personality is read by the assistant through a device tool. */
+#ifdef NOCTIS_NX
+#define SWIPE_MENU_OFFLINE "Tap my face to see the time. Swipe up for your alarms, down for settings."
+#define SWIPE_MENU_TALK    "Hold my face to talk. Swipe up for your alarms, down for settings."
+#define SWIPE_MENU_WIFI    "Swipe up for your alarms. Swipe down to connect Wi-Fi later."
+#else
+#define SWIPE_MENU_OFFLINE "Tap my face to see the time. Swipe up for the menu and your alarm."
+#define SWIPE_MENU_TALK    "Hold or double-tap my face to talk. Swipe up for the menu."
+#define SWIPE_MENU_WIFI    "You can connect to Wi-Fi later from the menu. Swipe up for the menu."
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "noctis.h"
@@ -19,11 +28,13 @@
 
 /* ---------------------------------------------------------------- personality */
 static const char *STYLE_NAME[] = { "Warm", "Calm", "Professional" };
+#ifndef NOCTIS_NX
 static const char *STYLE_DESC[] = {
     "Friendly and kind, like a friend",
     "Soft and soothing, for bedtime",
     "Clear and to the point, no small talk",
 };
+#endif
 static const char *STYLE_GUIDE[] = {
     "Warm: speak kindly and warmly, like a caring friend. A little gentle humour is welcome. "
     "Keep replies short and natural.",
@@ -105,9 +116,11 @@ void noctis_voice_applied(void)
 
 /* ---------------------------------------------------------------- state */
 static bool from_menu;                 /* a page opened from the menu: back returns there */
+#ifndef NOCTIS_NX
 static int pick;                       /* the card selected on the personality page */
 static lv_obj_t *cards[NOCTIS_STYLE_COUNT];
 static int card_n;
+#endif
 static lv_timer_t *poll;               /* Wi-Fi: watching the scan, the join or the connection */
 static face_t face;
 static bool face_alive;
@@ -122,18 +135,18 @@ static lv_obj_t *pw_ta, *pw_status, *pw_keys;
 static int kb_mode;
 
 static void show_welcome(void);
+#ifndef NOCTIS_NX
 static void show_personality(ui_anim_t anim);
+#endif
 static bool has_wifi(void);
 static void show_wifi(ui_anim_t anim);
 static void show_password(const char *ssid, bool secure);
 static void show_done(void);
 static void show_first_alarm(ui_anim_t anim);
-static void show_calendar(ui_anim_t anim);
-static bool calendar_step_wanted(void);
 static void wifi_leave_menu(void);
 
 /* the setup's steps, for the dots at the top */
-enum { ST_WIFI, ST_PERSONALITY, ST_ALARM, ST_CALENDAR, ST_DONE };
+enum { ST_WIFI, ST_PERSONALITY, ST_ALARM, ST_DONE };
 
 static void poll_stop(void)
 {
@@ -227,10 +240,8 @@ static void dots(lv_obj_t *scr, int st)
 {
     int order[5], n = 0, step = 0;
 #ifdef NOCTIS_NX
-    if (has_wifi()) order[n++] = ST_WIFI;            /* Wi-Fi, personality, first alarm, Google Calendar (online) */
-    order[n++] = ST_PERSONALITY;
+    if (has_wifi()) order[n++] = ST_WIFI;            /* Wi-Fi and the first alarm: the rest is in the app */
     order[n++] = ST_ALARM;
-    if (calendar_step_wanted()) order[n++] = ST_CALENDAR;
     mini_eyes(scr);
     int dy = 38;
 #else
@@ -280,7 +291,11 @@ static lv_obj_t *bottom_button(lv_obj_t *scr, const char *txt, lv_event_cb_t cb)
 static bool has_wifi(void) { return hal_wifi_status() >= 0; }
 
 /* ---------------------------------------------------------------- welcome */
+#ifdef NOCTIS_NX
+static void welcome_next(lv_event_t *e) { (void)e; noctis_onboarding_begin(); }
+#else
 static void welcome_next(lv_event_t *e) { (void)e; show_personality(UI_LEFT); }
+#endif
 
 static void show_welcome(void)
 {
@@ -298,7 +313,8 @@ static void show_welcome(void)
     hal_backlight(100);
 }
 
-/* ---------------------------------------------------------------- voice style */
+/* ---------------------------------------------------------------- voice style (SleepOS only: the app and NOCTIS itself change it) */
+#ifndef NOCTIS_NX
 static void card_style(int i)
 {
     bool on = i == pick;
@@ -346,24 +362,11 @@ static lv_obj_t *card(lv_obj_t *scr, int i, int x, int y, int w, int h, const ch
     return c;
 }
 
-/* the order of the first-start steps */
-static void after_wifi(void)
-{
-#ifdef NOCTIS_NX
-    show_personality(UI_LEFT);
-#else
-    show_done();
-#endif
-}
 
 static void after_personality(void)
 {
-#ifdef NOCTIS_NX
-    show_first_alarm(UI_LEFT);
-#else
     if (has_wifi()) show_wifi(UI_LEFT);
     else show_done();
-#endif
 }
 
 static void personality_next(lv_event_t *e)
@@ -378,11 +381,7 @@ static void personality_back(lv_event_t *e)
 {
     (void)e;
     if (from_menu) noctis_go_menu();
-#ifdef NOCTIS_NX
-    else if (has_wifi()) show_wifi(UI_RIGHT);
-#else
     else show_welcome();
-#endif
 }
 
 static void show_personality(ui_anim_t anim)
@@ -415,7 +414,17 @@ void noctis_personality_settings(void)
     show_personality(UI_LEFT);
 }
 
+#endif
+
 /* ---------------------------------------------------------------- Wi-Fi: the list */
+static void after_wifi(void)
+{
+#ifdef NOCTIS_NX
+    show_first_alarm(UI_LEFT);
+#else
+    show_done();
+#endif
+}
 static void wifi_skip(lv_event_t *e) { (void)e; if (from_menu) wifi_leave_menu(); else after_wifi(); }
 static void wifi_next(lv_event_t *e) { (void)e; if (from_menu) noctis_go_menu(); else after_wifi(); }
 static void wifi_leave_menu(void)
@@ -424,7 +433,13 @@ static void wifi_leave_menu(void)
     noctis_go_menu();
 }
 
-static void wifi_back(lv_event_t *e) { (void)e; if (from_menu) wifi_leave_menu(); else show_personality(UI_RIGHT); }
+static void wifi_back(lv_event_t *e) { (void)e; if (from_menu) wifi_leave_menu(); else
+#ifdef NOCTIS_NX
+    show_welcome();
+#else
+    show_personality(UI_RIGHT);
+#endif
+}
 static void wifi_change(lv_event_t *e) { (void)e; hal_wifi_setup_mode(true); }   /* the page rebuilds as the list */
 
 static void net_clicked(lv_event_t *e)
@@ -665,7 +680,7 @@ static void show_password(const char *ssid, bool secure)
     lv_obj_set_style_shadow_width(pw_keys, 0, LV_PART_ITEMS);
     lv_obj_set_style_text_font(pw_keys, f_small, LV_PART_ITEMS);
     lv_obj_set_style_text_color(pw_keys, C_TEXT, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(pw_keys, C_PEACH, LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(pw_keys, C_TEXT, LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_bg_opa(pw_keys, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_text_color(pw_keys, C_NAVY, LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_opa(pw_keys, LV_OPA_40, LV_STATE_DISABLED);
@@ -706,11 +721,10 @@ static void first_alarm_next(lv_event_t *e)
         lv_label_set_text(fa_hint, "Could not confirm the alarm. Try again.");
         return;
     }
-    if (calendar_step_wanted()) show_calendar(UI_LEFT);
-    else finish();
+    finish();
 }
 
-static void first_alarm_back(lv_event_t *e) { (void)e; show_personality(UI_RIGHT); }
+static void first_alarm_back(lv_event_t *e) { (void)e; if (has_wifi()) show_wifi(UI_RIGHT); else show_welcome(); }
 
 static void show_first_alarm(ui_anim_t anim)
 {
@@ -718,7 +732,7 @@ static void show_first_alarm(ui_anim_t anim)
     const noctis_alarm_t *a = noctis_alarm_at(0);
     dots(scr, ST_ALARM);
     title(scr, SETUP_TITLE("When should I wake you?", "Your alarm"), 52);
-    fa_hint = wrap(scr, f_small, C_DIM, "Your alarm uses sound. Change the tone in Settings.", 102, false);
+    fa_hint = wrap(scr, f_small, C_DIM, "You can change the sound later.", 102, false);
     ui_time_wheels(scr, 132, 160, a ? a->hour : 7, a ? a->minute : 0, &fa_h, &fa_m);
     int sel = !a || !a->enabled ? 2 : a->days == 0x3E ? 0 : 1;
     if (!a) sel = 0;
@@ -755,9 +769,9 @@ static void show_done(void)
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 262);
     bool online = hal_wifi_status() == 2 || hal_wifi_join_result() == 1;
     wrap(scr, f_small, C_DIM,
-         !has_wifi() ? "Tap my face to see the time. Swipe up for the menu and your alarm."
-         : online    ? "Hold or double-tap my face to talk. Swipe up for the menu."
-                     : "You can connect to Wi-Fi later from the menu. Swipe up for the menu.",
+         !has_wifi() ? SWIPE_MENU_OFFLINE
+         : online    ? SWIPE_MENU_TALK
+                     : SWIPE_MENU_WIFI,
          316, true);
     bottom_button(scr, "Start", done_close);
     ui_load(scr, UI_LEFT);
@@ -833,177 +847,6 @@ void noctis_show_qr(const char *url, const char *caption)
 }
 
 /* ---------------------------------------------------------------- Google Calendar */
-/* The setup's last step (when online) and Settings > Google Calendar. Not linked: a QR code with the connect link
- * from the NOCTIS bridge, and the page notices by itself when the phone has finished. Linked: which Google account,
- * and (in Settings) Disconnect, which asks twice. */
-static lv_obj_t *cal_scr, *cal_box, *cal_head, *cal_note, *cal_go, *cal_off;
-static char cal_url[200];
-static lv_timer_t *cal_timer;
-static uint32_t cal_t0, cal_armed_t, cal_unlink_t;   /* page opened; Disconnect tapped once; Disconnect confirmed */
-static int cal_shown;                                /* what the page shows (CAL_...) */
-
-enum { CAL_WAIT = -1, CAL_QR, CAL_LINKED, CAL_AWAY, CAL_UNLINKING };
-
-static bool calendar_step_wanted(void) { return hal_wifi_status() == 2; }
-
-static void cal_finish(lv_event_t *e) { (void)e; if (from_menu) noctis_go_menu(); else finish(); }
-static void cal_back(lv_event_t *e) { (void)e; if (from_menu) noctis_go_menu(); else show_first_alarm(UI_RIGHT); }
-
-static void cal_stop(lv_event_t *e)
-{
-    if (lv_event_get_target(e) != cal_scr) return;     /* an older calendar page going away */
-    if (cal_timer) lv_timer_delete(cal_timer);
-    cal_timer = NULL;
-    cal_scr = NULL;
-    hal_calendar_watch(false);
-}
-
-static void cal_off_label(const char *txt, lv_color_t c)
-{
-    lv_obj_t *l = lv_obj_get_child(cal_off, 0);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_color(l, c, 0);
-}
-
-static void cal_view(int v, const char *note)
-{
-    cal_shown = v;
-    bool qr = v == CAL_QR, linked = v == CAL_LINKED;
-    if (qr) lv_obj_remove_flag(cal_box, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(cal_box, LV_OBJ_FLAG_HIDDEN);
-    if (linked) lv_obj_remove_flag(cal_head, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(cal_head, LV_OBJ_FLAG_HIDDEN);
-    char b[200];
-    if (!note) {
-        const char *who = hal_calendar_account();
-        if (linked && who[0]) snprintf(b, sizeof b, "Linked to %s.\nI can see what's coming up, and change it when you ask.", who);
-        else if (linked) snprintf(b, sizeof b, "I can see what's coming up, and change it when you ask.");
-        else if (qr) snprintf(b, sizeof b, "Scan with your phone and sign in to Google.");
-        else if (v == CAL_AWAY) snprintf(b, sizeof b, "I can't reach the NOCTIS server right now. You can link your calendar later: swipe up, then More.");
-        else if (v == CAL_UNLINKING) snprintf(b, sizeof b, "Disconnecting...");
-        else snprintf(b, sizeof b, "Getting a link...");
-        note = b;
-    }
-    lv_label_set_text(cal_note, note);
-    lv_obj_set_style_text_color(cal_note, linked ? C_TEXT : C_DIM, 0);
-    lv_obj_set_y(cal_note, qr ? (from_menu ? 356 : 344) : linked ? 236 : 200);
-    if (cal_go) lv_label_set_text(lv_obj_get_child(cal_go, 0), linked ? "Continue" : "Skip");
-    if (cal_off) {
-        if (linked) lv_obj_remove_flag(cal_off, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(cal_off, LV_OBJ_FLAG_HIDDEN);
-        cal_armed_t = 0;
-        cal_off_label("Disconnect", C_TEXT);
-    }
-}
-
-static void cal_disconnect(lv_event_t *e)
-{
-    (void)e;
-    if (!cal_armed_t) {                                  /* first tap: make sure */
-        cal_armed_t = lv_tick_get() | 1;
-        cal_off_label("Tap again to disconnect", C_PEACH);
-        return;
-    }
-    hal_calendar_disconnect();
-    cal_unlink_t = lv_tick_get() | 1;
-    cal_view(CAL_UNLINKING, NULL);
-}
-
-static void cal_tick(lv_timer_t *t)
-{
-    (void)t;
-    if (!cal_scr) return;
-    if (cal_armed_t && lv_tick_elaps(cal_armed_t) > 4000) { cal_armed_t = 0; cal_off_label("Disconnect", C_TEXT); }
-    char u[sizeof cal_url];
-    int st = hal_calendar_link(u, sizeof u);
-    if (cal_unlink_t) {                                  /* waiting for the bridge to unlink it */
-        if (st == 1 && lv_tick_elaps(cal_unlink_t) < 40000) return;
-        cal_unlink_t = 0;
-        if (st == 1) {
-            cal_view(CAL_LINKED, "I couldn't reach the NOCTIS server, so it's still linked. Try again later.");
-            return;
-        }
-        cal_url[0] = 0;
-    }
-    if (st == 1) { if (cal_shown != CAL_LINKED) cal_view(CAL_LINKED, NULL); return; }
-    if (st == 0 && u[0]) {
-#ifdef QR_HAVE
-        if (strcmp(u, cal_url)) {                        /* a (new) link: draw its QR code */
-            static uint8_t temp[QR_BUF];
-            if (qrcodegen_encodeText(u, temp, qr_code, 0, 1, QR_VER_MAX, -1, true)) {
-                snprintf(cal_url, sizeof cal_url, "%s", u);
-                lv_obj_invalidate(cal_box);
-                cal_view(CAL_QR, NULL);
-            }
-        } else if (cal_shown != CAL_QR) {
-            cal_view(CAL_QR, NULL);
-        }
-#else
-        if (cal_shown != CAL_WAIT) cal_view(CAL_WAIT, u);
-#endif
-        return;
-    }
-    int v = lv_tick_elaps(cal_t0) > 25000 ? CAL_AWAY : CAL_WAIT;   /* no link from the bridge (yet) */
-    if (cal_shown != v) cal_view(v, NULL);
-}
-
-static void show_calendar(ui_anim_t anim)
-{
-    lv_obj_t *scr = page();
-    cal_scr = scr;
-    cal_url[0] = 0;
-    cal_go = cal_off = NULL;
-    cal_unlink_t = cal_armed_t = 0;
-    cal_t0 = lv_tick_get();
-    if (from_menu) {
-        ui_header(scr, "Google Calendar", cal_back, NULL);
-        wrap(scr, f_small, C_DIM, "Your events on the clock, and I can add or change them when you ask.", 92, false);
-    } else {
-        dots(scr, ST_CALENDAR);
-        title(scr, SETUP_TITLE("Can I see your calendar?", "Google Calendar"), 52);
-        wrap(scr, f_small, C_DIM, "Then I can tell you what's coming up.", 102, false);
-    }
-    cal_box = lv_obj_create(scr);
-    ui_plain(cal_box);
-    lv_obj_set_size(cal_box, 196, 196);
-    lv_obj_set_style_radius(cal_box, 20, 0);
-    lv_obj_set_style_bg_color(cal_box, C_TEXT, 0);
-    lv_obj_set_style_bg_opa(cal_box, LV_OPA_COVER, 0);
-    lv_obj_align(cal_box, LV_ALIGN_TOP_MID, 0, from_menu ? 150 : 136);
-#ifdef QR_HAVE
-    lv_obj_add_event_cb(cal_box, qr_draw, LV_EVENT_DRAW_MAIN, NULL);
-#endif
-    cal_head = ui_label(scr, f_h2, C_TEXT, "Connected");
-    lv_obj_align(cal_head, LV_ALIGN_TOP_MID, 0, 176);
-    cal_note = wrap(scr, f_small, C_DIM, "", 344, true);
-    if (from_menu) {
-        cal_off = ui_button(scr, "Disconnect", cal_disconnect, NULL);
-        lv_obj_set_width(cal_off, 408);
-        lv_obj_set_pos(cal_off, 36, 396);
-    } else {
-        lv_obj_t *back = ui_button(scr, "Back", cal_back, NULL);
-        lv_obj_set_size(back, 140, 60);
-        lv_obj_set_pos(back, 36, 396);
-        cal_go = ui_button_main(scr, "Skip", cal_finish, NULL);
-        lv_obj_set_size(cal_go, 258, 60);
-        lv_obj_set_pos(cal_go, 186, 396);
-    }
-    cal_view(CAL_WAIT, NULL);
-    lv_obj_add_event_cb(scr, cal_stop, LV_EVENT_DELETE, NULL);
-    hal_calendar_watch(true);
-    if (cal_timer) lv_timer_delete(cal_timer);
-    cal_timer = lv_timer_create(cal_tick, 500, NULL);
-    cal_tick(NULL);
-    ui_load(scr, anim);
-    hal_backlight(100);
-}
-
-void noctis_calendar_settings(void)
-{
-    from_menu = true;
-    show_calendar(UI_LEFT);
-}
-
 /* ---------------------------------------------------------------- entry points */
 bool noctis_onboarding_needed(void)
 {
@@ -1018,7 +861,11 @@ void noctis_onboarding_begin(void)
 {
     from_menu = false;
     if (has_wifi()) show_wifi(UI_UP);
+#ifdef NOCTIS_NX
+    else show_first_alarm(UI_UP);
+#else
     else show_personality(UI_UP);
+#endif
 }
 
 void noctis_wifi_settings(void)
@@ -1032,14 +879,14 @@ void noctis_onboarding_show(int step)
     from_menu = false;
     switch (step) {
     case 0: show_welcome(); break;
+#ifndef NOCTIS_NX
     case 1: show_personality(UI_CUT); break;
     case 2: from_menu = true; show_personality(UI_CUT); break;   /* More > Personality */
+#endif
     case 3: show_wifi(UI_CUT); break;
     case 4: show_password("Home Wi-Fi", true); lv_textarea_set_text(pw_ta, "sleepw"); break;
     case 5: show_done(); break;
     case 7: show_first_alarm(UI_CUT); break;
-    case 8: show_calendar(UI_CUT); break;
-    case 9: noctis_calendar_settings(); break;
     default: noctis_show_qr("https://connect.composio.dev/link/lk_example123", "Scan to connect Google Calendar."); break;
     }
 }

@@ -13,16 +13,16 @@
 /* the NOCTIS OS aurora palette (nx_theme.c): deep OLED black, crisp white, cool lavender-grey, obsidian-indigo tiles */
 #define C_BLACK   lv_color_hex(0x000000)
 #define C_NIGHT   lv_color_hex(0x000000)
-#define C_TEXT    lv_color_hex(0xF5F5F7)
+#define C_TEXT    lv_color_hex(0xFFFFFF)
 #define C_EYE     C_TEXT
-#define C_DIM     lv_color_hex(0xA4A4B6)
-#define C_FAINT   lv_color_hex(0x4E4E62)
-#define C_LINE    lv_color_hex(0x27253B)
-#define C_PRESS   lv_color_hex(0x232136)
+#define C_DIM     lv_color_hex(0xB0B0B6)
+#define C_FAINT   lv_color_hex(0x5C5C62)
+#define C_LINE    lv_color_hex(0x313039)
+#define C_PRESS   lv_color_hex(0x393842)
 #define C_PERI    lv_color_hex(0xA89AFF)
-#define C_PEACH   lv_color_hex(0xFFB347)
+#define C_PEACH   lv_color_hex(0xFFB36B)
 #define C_NAVY    lv_color_hex(0x0A0A0E)
-#define C_TILE    lv_color_hex(0x12111B)
+#define C_TILE    lv_color_hex(0x181820)
 #else
 #define C_BLACK   lv_color_hex(0x000000)   /* the face: as little light as possible at night */
 #define C_NIGHT   lv_color_hex(0x000810)   /* the night sky above the horizon glow (exact in RGB565) */

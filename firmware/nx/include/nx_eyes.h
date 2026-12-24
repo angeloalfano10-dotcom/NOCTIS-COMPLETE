@@ -22,7 +22,7 @@ static inline void nx_sp_step(nx_sp *s, float dt) {
 typedef struct { float x, y, w, h; } nx_pose;                 /* one eye */
 typedef struct { nx_pose e[2]; } nx_pose2;
 
-typedef enum { NX_PRE_IDLE, NX_PRE_IDLE_EVENING, NX_PRE_SLEEP, NX_PRE_COLON, NX_PRE_VOICE, NX_PRE_HELLO, NX_PRE_HEADER, NX_PRE_GLANCE } nx_preset;
+typedef enum { NX_PRE_IDLE, NX_PRE_IDLE_EVENING, NX_PRE_SLEEP, NX_PRE_COLON, NX_PRE_VOICE, NX_PRE_HELLO, NX_PRE_HEADER, NX_PRE_GLANCE, NX_PRE_WAKE } nx_preset;
 typedef struct { float k, c, ck, cc; float closed; float op; int stagger_ms; } nx_goto_opts;
 
 typedef enum { NX_B_GLANCE, NX_B_LOOK, NX_B_PEEK, NX_B_FLY, NX_B_HOP, NX_B_UP, NX_B_SQUINT, NX_B_SHAKE,

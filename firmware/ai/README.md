@@ -24,9 +24,9 @@ Back to the SleepOS-only firmware: `..\firmware\build.bat flash` (it writes its 
   noise cleanup and audio compression. Set the agent's language to English in the console.
 - First start: connect your phone to the board's NOCTIS-xxxx hotspot and enter your Wi-Fi.
 - Linking (team only, before shipping): customers never see Xiaozhi. An unlinked board just says
-  "NOCTIS is getting ready"; its code is under Board test > About. Add it at xiaozhi.me to the
+  "NOCTIS is getting ready"; its code is under Settings > Set up again > Check the hardware > About. Add it at xiaozhi.me to the
   board's own agent (one agent per board, so customers' memory never mixes).
-- Swipe up on the face for the menu.
+- Swipe down on the face for Controls and Settings, up for the alarms.
 
 ## The assistant's personality
 Paste `NOCTIS_assistant_prompt.md` into your agent's settings at xiaozhi.me.
