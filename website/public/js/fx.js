@@ -2,33 +2,58 @@
 // pointer and fall asleep, and back to top. No dependencies.
 
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const pad = n => String(n).padStart(2, '0');
+
+// ---------- headlines rise line by line: each line (split at <br>) goes into its own mask
+export function splitLines(els) {
+  els.forEach(h => {
+    if (h.querySelector('.ln')) return;
+    h.innerHTML = h.innerHTML.split(/<br\s*\/?>/i).map((l, i) => `<span class="ln" style="--li:${i}"><span>${l.trim()}</span></span>`).join('');
+  });
+}
+
+// ---------- numbers count up to their value once they are on screen
+export function countUp(el) {
+  const n = +el.dataset.n, t0 = performance.now();
+  el.textContent = '0';
+  const step = now => {
+    const t = Math.min(1, (now - t0) / 1600);
+    el.textContent = Math.round(n * (1 - Math.pow(1 - t, 4)));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
 
 // ---------- what NOCTIS would say about the hour: one sentence, like everything it says
 const NOW = [
-  [5, 'Have a good day.'],
-  [12, 'Enjoy your afternoon.'],
-  [18, 'Have a calm evening.'],
-  [22, 'Goodnight.'],
+  [5, 'Good morning.', 'Have a good day.'],
+  [12, 'Good afternoon.', 'Enjoy your afternoon.'],
+  [18, 'Nearly off hours.', 'Have a calm evening.'],
+  [22, 'Time to put the phone down.', 'Goodnight.'],
 ];
-function lineForHour(h) {
-  if (h < 5) return 'Go to sleep. We’ll be here.';
+function lines(h) {
+  if (h < 5) return ['You should be asleep.', 'Go to sleep. We’ll be here.'];
   let pick = NOW[0];
   for (const row of NOW) if (h >= row[0]) pick = row;
-  return pick[1];
+  return [pick[1], pick[2]];
 }
 
 export function initFx({ reduce = false } = {}) {
   const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-  // ---------- the goodnight line in the footer
+  // ---------- the time: a clock in the nav whose colon blinks, and the lines that mention it
   {
-    const says = $$('[data-say]');
+    const clocks = $$('[data-clock]'), nows = $$('[data-now]'), says = $$('[data-say]');
+    clocks.forEach(c => { c.innerHTML = '<span></span><span class="colon"><i></i><i></i></span><span></span>'; c.classList.add('on'); });
     const tick = () => {
-      const d = new Date(), bye = lineForHour(d.getHours());
+      const d = new Date(), h = d.getHours(), hh = pad(h), mm = pad(d.getMinutes());
+      const [now, bye] = lines(h);
+      clocks.forEach(c => { c.firstChild.textContent = hh; c.lastChild.textContent = mm; });
+      nows.forEach(el => { el.textContent = `It’s ${hh}:${mm}. ${now}`; });
       says.forEach(el => { el.dataset.awake = bye; if (!el.dataset.asleep) el.textContent = bye; });
       setTimeout(tick, (60 - d.getSeconds()) * 1000 + 50);
     };
-    if (says.length) tick();
+    if (clocks.length || nows.length || says.length) tick();
   }
 
   // ---------- the eyes: they look at the pointer, smile when pressed, and close when nothing moves

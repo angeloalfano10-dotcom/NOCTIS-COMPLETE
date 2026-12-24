@@ -1,5 +1,9 @@
 // The /join page: the form posts to the waitlist.
-import { initWaitlist } from './waitlist.js?v=2';
+import { initWaitlist } from './waitlist.js?v=5';
 
 const form = document.querySelector('#form');
-if (form) initWaitlist(form, { hide: [document.querySelector('#formHead')] });
+if (form) {
+  initWaitlist(form, { hide: [document.querySelector('#formHead')] });
+  document.querySelector('#joinFallback').hidden = true;
+  form.hidden = false;
+}

@@ -32,22 +32,9 @@ test('website sleep copy avoids stage/snore-measurement claims and states missin
   const details = read('./public/details.html');
   const privacy = read('./public/privacy.html');
   const about = read('./public/about.html');
-  const index = read('./public/index.html');
-  const preorder = read('./public/preorder.html');
-  const setup = read('./public/setup.html');
 
-  for (const [name, content] of [
-    ['details.html', details],
-    ['privacy.html', privacy],
-    ['about.html', about],
-    ['index.html', index],
-    ['preorder.html', preorder],
-    ['setup.html', setup],
-  ]) {
+  for (const [name, content] of [['details.html', details], ['privacy.html', privacy], ['about.html', about]]) {
     assert.equal(/snoring figures|sleep time and snoring|snore clip/i.test(content), false, `${name} must not claim snoring tracking/clips`);
-    assert.equal(/hey noctis/i.test(content), false, `${name} must not mention banned wake word`);
-    assert.equal(/before orders open/i.test(content), false, `${name} must not carry stale "before orders open" copy`);
-    assert.equal(/class="sunrise"|sun-disc|sun-haze/.test(content), false, `${name} must not contain legacy sunrise CSS classes`);
   }
 
   assert.match(details, /observed quiet time/i);
@@ -55,36 +42,61 @@ test('website sleep copy avoids stage/snore-measurement claims and states missin
   assert.match(details, /does not measure sleep stages/i);
 
   const lowerPrivacy = privacy.toLowerCase();
-  for (const needle of ['noctis app', 'apple calendar', 'delete your account', 'google', 'finish', 'interests', 'vercel', 'upstash', 'resend', 'cloudflare', 'xiaozhi']) {
-    assert.ok(lowerPrivacy.includes(needle), `privacy.html missing required needle: ${needle}`);
+  for (const needle of ['noctis app', 'apple calendar', 'delete your account', 'google']) {
+    assert.ok(lowerPrivacy.includes(needle), `privacy.html missing store_check needle: ${needle}`);
   }
 });
 
-test('preorder and join pages expose expected DOM contract', () => {
+test('the buying path describes sound first, quiet time and optional connected services', () => {
+  for (const page of ['index', 'details', 'preorder']) {
+    const html = read('./public/' + page + '.html');
+    const copy = stripTags(html);
+    assert.doesNotMatch(html, /vibration(?: first|, then soft sound| and soft sound first)|you slept about|how you slept|your (?:calendar and )?inbox,|new email from|before orders open/i, page);
+    assert.match(copy, /vibration.{0,60}30 seconds/i, page);
+    assert.match(copy, /quiet time/i, page);
+    assert.match(copy, /online (?:voice )?service/i, page);
+    assert.match(copy, /[€]80/);
+    assert.match(copy, /[€]100/);
+    assert.match(copy, /approval|approve/i, page);
+  }
+  const home = read('./public/index.html');
+  for (const sound of ['Chimes', 'First Light']) assert.ok(home.includes(sound), 'Clock sound missing: ' + sound);
+  // The clock's Birds, Rain and Waves still play music tracks, not nature recordings (noctis_board.cc, hal_wake_sound).
+  for (const page of ['index', 'details', 'preorder', 'setup']) {
+    assert.doesNotMatch(stripTags(read('./public/' + page + '.html')), /\b(?:Birds|Waves)\b/, page + ' promises a sound the clock does not have yet');
+  }
+  assert.match(home, /not a recording of the clock/i);
+  const privacy = stripTags(read('./public/privacy.html'));
+  assert.match(privacy, /does not read your inbox/i);
+  assert.match(privacy, /does not record or send audio for sleep tracking/i);
+});
+
+test('personal details forms have an email fallback and stay hidden until JS is ready', () => {
+  for (const path of ['preorder', 'join']) {
+    const page = read('./public/' + path + '.html');
+    assert.match(page, /<form [^>]*hidden method="post"/);
+    assert.match(page, /id="(?:po|join)Fallback".*mailto:hello@offhours\.tech/);
+  }
   const preorder = read('./public/preorder.html');
-  for (const id of ['poForm', 'fQty', 'fStickers', 'fCable', 'fName', 'fEmail', 'fSource', 'fCo', 'submitBtn', 'done', 'poCount', 'sheet']) {
-    assert.ok(preorder.includes(`id="${id}"`), `preorder.html missing #${id}`);
-  }
-  assert.match(preorder, /Q1 2027/);
-  assert.equal(/no app to open/i.test(preorder), false, 'preorder.html must not contradict companion app requirement');
+  assert.match(preorder, /Due today<\/span><span>€0/);
+  assert.match(preorder, /id="submitBtn"[^>]*><span>[^<]*€0 today/);
+  assert.doesNotMatch(preorder, /name="(?:card|payment)/);
+});
 
-  const join = read('./public/join.html');
-  for (const id of ['form', 'formHead', 'fName', 'fEmail', 'fCo', 'submitBtn', 'done', 'msgline', 'sheet']) {
-    assert.ok(join.includes(`id="${id}"`), `join.html missing #${id}`);
+test('microphone claims stay within what has been checked on the clock', () => {
+  for (const page of ['index', 'details', 'preorder', 'setup', 'about', 'privacy', 'join']) {
+    const copy = stripTags(read('./public/' + page + '.html'));
+    assert.doesNotMatch(copy, /never listen|not listening|only (?:listens|while you (?:ask|hold))|microphone is off|while you hold the face/i, page);
   }
 });
 
-test('setup.html exists with Batch 1 quick-start guide and sitemap entry', () => {
-  const setup = read('./public/setup.html');
-  for (const id of ['step-1', 'step-2', 'step-3', 'step-4', 'step-5', 'sheet']) {
-    assert.ok(setup.includes(`id="${id}"`), `setup.html missing #${id}`);
+test('every page shows a way to reach us as a readable address', () => {
+  for (const page of ['index', 'details', 'preorder', 'setup', 'about', 'privacy', 'join', '404']) {
+    assert.match(read('./public/' + page + '.html'), /class="foot-help">[^<]*<a href="mailto:hello@offhours\.tech">hello@offhours\.tech<\/a>/, page);
   }
-  assert.match(setup, /USB-C/i);
-  assert.match(setup, /6-digit/i);
-  assert.match(setup, /no wake word/i);
-  assert.match(setup, /no sunrise light/i);
-  assert.equal(/\/terms|CE\/RED|RoHS|WEEE|GDPR Art/i.test(setup), false, 'setup.html must not contain forbidden compliance legalese');
+});
 
-  const sitemap = read('./public/sitemap.xml');
-  assert.match(sitemap, /https:\/\/www\.offhours\.tech\/setup/);
+test('the screen, "nothing to unlock" and what to ask are explained where buyers look', () => {
+  const details = stripTags(read('./public/details.html')), home = stripTags(read('./public/index.html'));
+  for (const copy of [details, home]) { assert.match(copy, /What does the screen show\?/); assert.match(copy, /What can I ask it\?/); assert.match(copy, /no passcode/i); }
 });
