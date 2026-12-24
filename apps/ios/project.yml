@@ -103,6 +103,9 @@ targets:
       - name: Register the Google sign-in return address
         script: '"${SRCROOT}/Tools/scripts/google_url_scheme.sh"'
         basedOnDependencyAnalysis: false
+        # Without this a build from nothing can run the script before the app's Info.plist is written, and fail.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
 
   NOCTISTests:
     type: bundle.unit-test
