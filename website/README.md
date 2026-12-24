@@ -16,7 +16,7 @@ The website for **offhours** and its first product, **NOCTIS**. Plain HTML, CSS 
 
 Push to the repo connected to Vercel. `vercel.json` serves `public/` and runs `api/waitlist.js` and `api/preorder.js` as serverless functions. The environment needs `KV_REST_API_URL`, `KV_REST_API_TOKEN` and `ADMIN_KEY`, exactly as before. Open `/api/waitlist?key=ADMIN_KEY` to see signups, or add `&format=csv` to download them.
 
-**Only commits written by Nick go live.** The Vercel project belongs to Nick's account, so Vercel answers "Deployment was blocked" for a commit by anyone else, and offhours.tech stays on the old version. To publish other people's work, Nick opens the pull request and picks **Create a merge commit** (not squash or rebase, which keep the other author). Check the tick next to the newest commit on `main` afterwards.
+**Vercel does not publish every commit.** The project belongs to Nick's account. Commits by Nick, and commits written by Claude, go live. Commits by Angelo's and Ben's GitHub accounts have been answered with "Deployment was blocked", and offhours.tech then stays on the old version. What counts is the author of the newest commit on `main`, so after pushing, check the tick next to it. A squash, or a merge by one of the blocked accounts, is blocked too.
 
 Preorder safety: sending the form again with the same email replaces the order but keeps up to 10 earlier versions (shown in the admin list). `hp_check` is a hidden field for bots; a filled one is refused, never reported as saved. Each internet address gets 40 tries a minute. `/support`, `/help` and `/contact` lead to the help part of `/setup`.
 
