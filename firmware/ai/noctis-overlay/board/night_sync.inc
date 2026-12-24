@@ -400,6 +400,7 @@ static void tick(time_t now, bool editable) {
         seq_loaded = true;
     }
     bool is_read = (strcmp(op, "read") == 0);
+    bool full = false;
     bool valid = secret_is_valid() && now >= 1735689600 && wall >= 0 && llabs(static_cast<int64_t>(now) - wall) <= 90 && seq > last_seq;
     if (valid && (!is_read || last_seq_save_at == 0 || now - last_seq_save_at >= 600)) {
         uint64_t saved = 0;
@@ -408,9 +409,10 @@ static void tick(time_t now, bool editable) {
         if (valid) {
             last_saved_seq = seq;
             last_seq_save_at = now;
-        }
+        } else full = true;
     }
-    if (!valid) cJSON_AddStringToObject(out, "error", "Check the clock and time zone on NOCTIS.");
+    if (full) cJSON_AddStringToObject(out, "error", "NOCTIS could not save this. Restart it and try again.");
+    else if (!valid) cJSON_AddStringToObject(out, "error", "Check the clock and time zone on NOCTIS.");
     else {
         last_seq = seq;
         if (!strcmp(op, "read")) snapshot(out, now);

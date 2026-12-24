@@ -261,7 +261,9 @@ static void wait_frame() {
     uint32_t f = s_frame_no;
     int tries = 0;
     while (s_frame_no == f && tries++ < 4) {
-        if (xSemaphoreTake(s_switched, pdMS_TO_TICKS(25)) == pdFALSE) break;
+        // A frame takes 22 ms and a flash write can hold it up for over 20 more: giving up after the first 25 ms let
+        // LVGL draw into the buffer still on screen.
+        xSemaphoreTake(s_switched, pdMS_TO_TICKS(25));
     }
 }
 
@@ -604,10 +606,14 @@ static int64_t s_con_t0;
 extern "C" int nx_os_dbg_touch;
 static volatile int64_t s_vt_t0 = -1;
 static int s_vt_gap, s_vt_x = 240, s_vt_y = 300;
-#ifndef NOCTIS_DEV_CONSOLE
+#ifndef NOCTIS_DEV_CONSOLE              // the test console on the USB cable: never in the firmware buyers get
+#ifdef NOCTIS_FLEET_BUILD
+#define NOCTIS_DEV_CONSOLE 0
+#else
 #define NOCTIS_DEV_CONSOLE 1
 #endif
-#ifdef NOCTIS_DEV_CONSOLE
+#endif
+#if NOCTIS_DEV_CONSOLE
 static void con_exec(void*) {             // on the LVGL task, lock held
     char* cmd = strtok(s_con_cmd, " ");
     char* a1 = strtok(nullptr, " ");

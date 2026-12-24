@@ -168,6 +168,13 @@ void refund_download_attempt(const noctis_ota_manifest_t& m) {
 void rollback_now(void*) {
     ESP_LOGE(TAG, "the new firmware was not marked good in time: going back to the old one");
     esp_ota_mark_app_invalid_rollback_and_reboot();
+    esp_restart();   // only reached if that failed: a plain restart also makes the bootloader leave an image on trial
+}
+
+// Can an alarm be heard? The service says "ready" even when a task it needs could not be created for lack of memory.
+bool sound_works() {
+    return Application::GetInstance().GetAudioService().PlaybackReady() && xTaskGetHandle("audio_output") &&
+           xTaskGetHandle("opus_codec");
 }
 
 void mark_valid() {
@@ -412,8 +419,11 @@ static void schedule_round(noctis_update_mode_t mode) {
 extern "C" void noctis_update_tick(time_t now, bool face_idle, bool tracking) {
     static int ticks = 0, idle_s = 0;
     ticks++;
-    if (S.pending_verify && ticks >= kHealthySeconds && ticks % 15 == 0)
-        mark_valid();   // keep retrying if the bootloader couldn't confirm the slot
+    if (S.pending_verify && ticks >= kHealthySeconds && ticks % 15 == 0) {
+        // An alarm clock that can't make a sound isn't healthy: it stays on trial and goes back after kRollbackAfterUs.
+        if (sound_works()) mark_valid();   // keep retrying if the bootloader couldn't confirm the slot
+        else ESP_LOGE(TAG, "firmware %s stays on trial: no sound", S.current);
+    }
     if (!key_set()) return;
 
     bool assistant_idle = Application::GetInstance().GetDeviceState() == kDeviceStateIdle;
@@ -575,6 +585,11 @@ extern "C" bool noctis_update_round_begin(noctis_update_mode_t* mode) {
 
 extern "C" void noctis_update_round_end(bool installing) {
     (void)installing;     // on success the board reboots; this only runs when nothing was installed
+    if (g_busy && !sound_works()) {
+        // The check stopped the audio and it did not come back. No alarm is near (checked before the round started).
+        ESP_LOGE(TAG, "no sound after the update check: restarting so the next alarm can be heard");
+        esp_restart();
+    }
     {
         std::lock_guard<std::mutex> l(S.mu);
         S.phase = S.have ? (S.eligible ? P_AVAILABLE : P_UPTODATE) : P_IDLE;

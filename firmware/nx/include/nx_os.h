@@ -94,6 +94,7 @@ void nx_os_voice_result(const char *question, const char *answer, const char *sa
 void nx_os_speech_done(void);
 void nx_os_stir(void);                                  /* a sound in the room: sleeping eyes stir */
 void nx_os_toast(const char *msg, int icon);
+const char *nx_os_toast_text(void);      /* the message on screen now, "" when there is none */
 
 /* host/sim only */
 typedef enum { NX_G_TAP, NX_G_LEFT, NX_G_RIGHT, NX_G_UP, NX_G_DOWN, NX_G_HOLD } nx_gesture;
