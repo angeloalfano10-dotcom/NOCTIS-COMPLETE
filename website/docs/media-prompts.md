@@ -6,7 +6,7 @@ Hand each block to an AI that writes Blender (bpy) scripts. Always paste the **M
 
 > You are writing a Blender 4.x Python script (bpy) that builds and renders a premium product shot of NOCTIS, a smart bedside alarm clock. Import `public/models/noctis.glb` (it has meshes named `housing_front`, `housing_rear`, `bezel`, `glass`, `speaker`, `usb_port`, `screen`). Do not remodel it. Re-material it as below. Render with Cycles, 128 to 256 samples with OpenImageDenoise, filmic or AgX view transform, 16-bit PNG frames. The script must be runnable headless with `blender -b -P script.py` and must write frames to `./out/<shot-name>/frame_####.png`.
 >
-> **The product.** A small square object, 90 mm wide, 85 mm deep, 91 mm tall. The front is a square 4-inch glossy black screen under glass, inside a thin bezel. The body is a slightly wedge-shaped shell that leans back; a column of small round speaker holes runs down the right side. A USB-C port sits low on the back. It is 3D-printed in white marble-effect filament: matte, a very fine speckle of lighter and darker flecks, faint horizontal print lines on the side faces. It is not glossy plastic, not metal, not wood.
+> **The product.** A small square object, 90 mm wide, 85 mm deep, 91 mm tall. The front is a square 4-inch glossy black screen under glass, inside a thin bezel. The body is a slightly wedge-shaped shell that leans back; a column of small round speaker holes runs down the right side. A USB-C port sits low on the back. It is 3D-printed from recycled plastic: matte, a very fine speckle of lighter and darker flecks, faint horizontal print lines on the side faces. It is not glossy plastic, not metal, not wood.
 >
 > **Screen.** Use the images in `public/os/` as the emissive screen texture (`face.webp` is the default: two soft white oval eyes on black). Screen brightness is calm, never blown out. Eyes have a faint glow. Screen texture sits flush under the glass with a subtle reflection.
 >
@@ -67,10 +67,10 @@ Slot: gallery card 3. Aspect 1068:600, 5 s.
 
 > A hand enters from the right, index finger rests on the top edge of the product (a calm, minimal hand: neutral skin tone, no jewellery, no nails painted). The screen switches from `face.webp` to `voice.webp`. The eyes glance toward the hand. Soft sound-wave rings (thin white lines, 30 percent opacity) pulse once from the speaker side. The hand lifts away at 3.5 s. Keep the hand soft and out of focus at the edges; the product is the sharp subject.
 
-### 5. Highlight: overnight sound estimate (archived/future room-sensing concept)
+### 5. Highlight: it senses the room
 Slot: gallery card 4. Aspect 1068:600, 5 s.
 
-> Product on black with a subtle sound-wave ring pulsing gently around it, representing overnight room loudness estimates (base version has microphone only; no temperature, humidity, or light sensors). The screen shows `sleep.webp`. No text outside the screen. Camera orbits 10 degrees over the shot.
+> Product on black with a very subtle 3D grid of tiny dots hovering around it, as if the room were being sensed (dots 1 px, 15 percent opacity, drifting very slowly). Four small ring markers fade in one after another around the product (temperature, humidity, light, sound), each a thin line circle with nothing written inside. The screen shows `room.webp` (21.8 degrees). No text outside the screen. Camera orbits 10 degrees over the shot.
 
 ### 6. Highlight: how you slept
 Slot: gallery card 5. Aspect 1068:600, 5 s.

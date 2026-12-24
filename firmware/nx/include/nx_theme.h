@@ -4,7 +4,7 @@
 #include "nx_logic.h"
 
 typedef struct {
-  lv_color_t scr, fg, fg2, fg3, acc, acc_ink, tile, surface2, border, night_fg, night_fg2, dot_off, dawn, dawn_mid, edge;
+  lv_color_t scr, fg, fg2, fg3, acc, acc_ink, tile, surface2, border, night_fg, night_fg2, dot_off, edge;
   lv_color_t amber, indigo, sage, coral, teal, red, green, edge_listen, edge_speak;
   lv_color_t aurora_a, aurora_b, aurora_c, rim;   /* AI-gradient aurora trio + soft luminous hairline */
   lv_color_t eye[8];   /* day, evening, night, digit, happy, listen/think, love, focus */

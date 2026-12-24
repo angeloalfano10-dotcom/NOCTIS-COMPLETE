@@ -1,5 +1,5 @@
 /* ============================================================ NOCTIS OS — Secret Emotion Studio & Sequencer
- * Hidden admin panel opened by swiping LEFT on the resting eyes home screen (M_IDLE).
+ * For filming only: opened over the USB cable with `devcon.py COM3 "mode emo"`, never by touch.
  * 34 distinct spring-physics emotions + ordered sequence builder (up to 12 steps, 0.5s–8.0s intervals)
  * with 3s film countdown, loop mode, and pure full-screen #000000 eye playback for marketing videos.
  * Included directly by nx_os.c (zero CMake/overlay changes required). */
@@ -131,8 +131,7 @@ static void open_emo(void) {
   cancel_flows(); S.follow = false;
   set_mode(M_EMO);
   emo_refresh();
-  hidden(controls, true); hidden(cards_root, true); hidden(hub_root, true);
-  hidden(pomo_root, true); hidden(wx_root, true); hidden(sw_root, true);
+  hidden(controls, true); hidden(cards_root, true);
   hidden(wf_root, true); hidden(pair_root, true);
   hidden(emo_root, false);
   S.last_touch = lv_tick_get();
@@ -153,7 +152,7 @@ static void emo_enter_stage(void) {
   hidden(emo_root, true);
   E.rare_req = 0; fx_rare_id = 0;
   nx_sp_snap(&island_a, 0); hidden(island, true);
-  hidden(vglow, true); hidden(dawn, true);
+  hidden(vglow, true);
   nx_pose2 p; nx_eyes_pose(&E, NX_PRE_IDLE, &p); nx_eyes_snap(&E, &p, 0, 1);
 }
 

@@ -279,11 +279,17 @@ static const char *i2c_name(uint8_t a)
 static void sensors_setup(void)
 {
     char *p = i2c_found;
+    size_t left = sizeof i2c_found;
     p[0] = 0;
     int n = 0;
     for (uint8_t a = 0x08; a < 0x78; a++) {
+        if ((a & 0x0F) == 0) vTaskDelay(pdMS_TO_TICKS(1));
         if (!board_i2c_probe(a)) continue;
-        p += snprintf(p, sizeof i2c_found - (p - i2c_found), "%s0x%02X %s", n++ ? ", " : "", a, i2c_name(a));
+        if (left > 1) {
+            int w = snprintf(p, left, "%s0x%02X %s", n++ ? ", " : "", a, i2c_name(a));
+            if (w > 0 && (size_t)w < left) { p += w; left -= (size_t)w; }
+            else { left = 0; }
+        }
     }
     imu_addr = board_i2c_probe(0x6B) ? 0x6B : (board_i2c_probe(0x6A) ? 0x6A : 0);
     if (imu_addr) {
@@ -456,10 +462,51 @@ static void open_about(lv_event_t *e)
     ui_load(scr, UI_LEFT);
 }
 
+/* ---------------------------------------------------------------- vibration (no full I2C scan) */
+static lv_obj_t *vib_lbl;
+static void vib_do(uint16_t ms)
+{
+    hal_vibrate(ms);
+    bool v10 = board_motor_is_v10();
+    int rb = board_motor_readback();
+    if (vib_lbl) {
+        if (v10) {
+            lv_label_set_text_fmt(vib_lbl, "Pulsed %u ms\nDriver: Hub v10 PCA9536\n(0x41 active)", (unsigned)ms);
+        } else {
+            lv_label_set_text_fmt(vib_lbl, "Pulsed %u ms\nDriver: Hub v9 GPIO19\nPin readback: %s",
+                                  (unsigned)ms, rb == 1 ? "HIGH (3.3V OK)" : rb == 0 ? "LOW (short/load!)" : "?");
+        }
+    }
+}
+static void vib_short(lv_event_t *e) { (void)e; vib_do(80); }
+static void vib_med(lv_event_t *e) { (void)e; vib_do(250); }
+static void vib_stop(lv_event_t *e) { (void)e; hal_vibrate(0); if (vib_lbl) lv_label_set_text(vib_lbl, "Stopped (GPIO19 LOW)"); }
+
+static void open_vibration(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_t *scr = page("Vibration");
+    bool v10 = board_motor_is_v10();
+    vib_lbl = text_box(scr, 92, 130, "");
+    lv_label_set_text_fmt(vib_lbl, "Ready (no I2C scan)\nDriver: %s\nTap below to test",
+                          v10 ? "Hub v10 PCA9536" : "Hub v9 GPIO19");
+    lv_obj_t *b1 = ui_button_main(scr, "Gentle buzz (80 ms)", vib_short, NULL);
+    lv_obj_set_width(b1, 412);
+    lv_obj_set_pos(b1, 34, 240);
+    lv_obj_t *b2 = ui_button(scr, "Longer buzz (250 ms)", vib_med, NULL);
+    lv_obj_set_width(b2, 412);
+    lv_obj_set_pos(b2, 34, 318);
+    lv_obj_t *b3 = ui_button(scr, "Stop", vib_stop, NULL);
+    lv_obj_set_width(b3, 412);
+    lv_obj_set_pos(b3, 34, 396);
+    ui_load(scr, UI_LEFT);
+}
+
 /* ---------------------------------------------------------------- list */
 static void exit_test(lv_event_t *e) { (void)e; noctis_go_menu(); }
 
 static const struct { const char *name; lv_event_cb_t open; } PAGES[] = {
+    { "Vibration", open_vibration },
     { "Colours", open_colours }, { "Touch", open_touch }, { "Brightness", open_brightness },
     { "Speaker", open_speaker }, { "Microphone", open_mic }, { "Sensors and hub", open_sensors },
     { "Wi-Fi", open_wifi },      { "About", open_about },

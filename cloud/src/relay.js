@@ -2,17 +2,20 @@
 // and NOCTIS already use (POST /<topic>, GET /<topic>/json?since=...&poll=1, streaming GET /<topic>/json).
 // Messages live in memory for 12 hours (ntfy.sh keeps them 12 hours too); the bridge's own state is kept in storage.
 import { randomHex, streamReadLimited } from "./crypto.js";
+import { clientIp } from "./net.js";
 
 export const TOPIC_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const KEEP_MS = 12 * 3600 * 1000;
 const PER_TOPIC = 40;
 const MAX_TOPICS = 500;
 const MAX_SUBS_PER_TOPIC = 16;
-const MAX_SUBS_PER_IP = 8;
+const MAX_SUBS_PER_IP = 40;          // a school or a fair is one address for everybody in it
 const MAX_POSTS_PER_IP_MIN = 120;
 const MAX_POSTS_PER_TOPIC_MIN = 60;
 const RATE_WINDOW_MS = 60 * 1000;
 const MAX_BODY = 4096;
+const MAX_HELD = 20 * 1024 * 1024;    // characters kept for everyone together (up to 2 bytes each; the object has 128 MB)
+const CATCH_UP_MS = 60 * 1000;        // how far back a reader whose place is gone gets (the clock ignores older commands)
 const MESSAGE_ID = /^[a-f0-9]{12}$/;  // randomHex(6), sometimes all digits
 const BOARD_POLL_BYTES = 5000;        // night_transport.inc discards larger responses
 const BOARD_POLL_COUNT = 4;
@@ -21,11 +24,13 @@ const KEEPALIVE_MS = 30 * 1000;
 const enc = new TextEncoder();
 
 export class Relay {
-  constructor({ maxTopics = MAX_TOPICS, maxPostsPerIp = MAX_POSTS_PER_IP_MIN, maxPostsPerTopic = MAX_POSTS_PER_TOPIC_MIN, maxSubsPerIp = MAX_SUBS_PER_IP } = {}) {
+  constructor({ maxTopics = MAX_TOPICS, maxPostsPerIp = MAX_POSTS_PER_IP_MIN, maxPostsPerTopic = MAX_POSTS_PER_TOPIC_MIN, maxSubsPerIp = MAX_SUBS_PER_IP, maxHeld = MAX_HELD } = {}) {
     this.maxTopics = maxTopics;
     this.maxPostsPerIp = maxPostsPerIp;
     this.maxPostsPerTopic = maxPostsPerTopic;
     this.maxSubsPerIp = maxSubsPerIp;
+    this.maxHeld = maxHeld;
+    this.held = 0;                   // characters in all stored messages
     this.topics = new Map();         // topic -> [{id, time, ms, event, topic, message}]
     this.lastUsed = new Map();       // topic -> last activity timestamp (ms)
     this.subs = new Map();           // topic -> Set(fn(msg))
@@ -34,6 +39,7 @@ export class Relay {
     this.topicPosts = new Map();     // topic -> [timestamps]
     this.protectedTopics = new Set();// authenticated board / calendar / phone topics immune to eviction
     this.onPublish = null;           // (topic, msg) => void, for the bridge's own topics
+    this.allowPost = null;           // optional (topic, ip) => boolean
     this.authorizeRead = null;       // optional (topic, request, url) => Promise<boolean>|boolean
   }
 
@@ -77,7 +83,9 @@ export class Relay {
     this.touch(topic, ms);
     if (keep) for (const m of list) m.keep = false;      // only the newest kept message outlives the 12 hours
     list.push({ ...msg, ms, keep });
-    if (list.length > PER_TOPIC) list.splice(0, list.length - PER_TOPIC);
+    this.held += msg.message.length;
+    if (list.length > PER_TOPIC) for (const m of list.splice(0, list.length - PER_TOPIC)) this.held -= m.message.length;
+    while (this.held > this.maxHeld && this.dropIdlest(topic)) { /* the least used go first */ }
     for (const fn of this.subs.get(topic) || []) {
       try { fn(msg); } catch { /* a closed stream */ }
     }
@@ -100,8 +108,10 @@ export class Relay {
     // Recognise a cursor even after eviction, when a lookup alone cannot distinguish it from a timestamp.
     if (!MESSAGE_ID.test(since) && /^\d+$/.test(since)) return list.filter((m) => m.time >= +since).map(strip);
     const i = list.findIndex((m) => m.id === since);                   // a message id: the ones after it
-    // If a 12-hex message ID cursor has been evicted, return [] instead of re-dumping the entire topic history.
-    if (i < 0) return [];
+    // Its place is gone (the bridge restarted, or half a day passed). Answering "nothing" for ever would leave the clock
+    // deaf until its next restart, because it only moves on when it gets a message; the whole history would repeat old
+    // commands. So: what came in during the last minute.
+    if (i < 0) return list.filter((m) => m.ms > Date.now() - CATCH_UP_MS).map(strip);
     return list.slice(i + 1).map(strip);
   }
 
@@ -109,6 +119,7 @@ export class Relay {
     const cut = Date.now() - KEEP_MS;
     for (const [t, list] of this.topics) {
       const keep = list.filter((m) => m.ms >= cut || m.keep);
+      for (const m of list) if (m.ms < cut && !m.keep) this.held -= m.message.length;
       if (!keep.length && !(this.subs.get(t) || new Set()).size) {
         this.topics.delete(t);
         this.lastUsed.delete(t);
@@ -121,11 +132,16 @@ export class Relay {
   evictIdle() {
     this.tidy();
     if (this.topics.size < this.maxTopics) return;
+    this.dropIdlest();
+  }
+
+  // Drops one topic nobody protects; false when there is none left.
+  dropIdlest(except) {
     // Evict least-recently-used idle non-kept, non-protected topics first; never evict protected active topics unless forced.
     const pick = (allowKept, allowSubscribed, allowProtected = false) => {
       let best = null, bestAt = Infinity;
       for (const [t, list] of this.topics) {
-        if (!allowProtected && this.protectedTopics.has(t)) continue;
+        if (t === except || (!allowProtected && this.protectedTopics.has(t))) continue;
         if (!allowSubscribed && (this.subs.get(t) || new Set()).size) continue;
         if (!allowKept && list.some((m) => m.keep)) continue;
         const at = this.lastUsed.get(t) ?? 0;
@@ -134,10 +150,11 @@ export class Relay {
       return best;
     };
     const victim = pick(false, false, false) ?? pick(true, false, false) ?? pick(true, true, false);
-    if (victim !== null) {
-      this.topics.delete(victim);
-      this.lastUsed.delete(victim);
-    }
+    if (victim === null) return false;
+    for (const m of this.topics.get(victim)) this.held -= m.message.length;
+    this.topics.delete(victim);
+    this.lastUsed.delete(victim);
+    return true;
   }
 
   stats() {
@@ -163,11 +180,14 @@ export class Relay {
     const [topic, kind] = parts;
     if (!topic || !TOPIC_RE.test(topic)) return null;
     if (kind !== undefined && kind !== "json") return null;
-    const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const ip = clientIp(request);
+    // Linked phones and clocks are known by their secret topic: they are not held back by who else shares their Wi-Fi.
+    const known = this.protectedTopics.has(topic);
     if ((request.method === "POST" || request.method === "PUT") && kind === undefined) {
-      if (!this._checkWindow(this.ipPosts, ip, this.maxPostsPerIp) || !this._checkWindow(this.topicPosts, topic, this.maxPostsPerTopic)) {
+      if ((!known && !this._checkWindow(this.ipPosts, ip, this.maxPostsPerIp)) || !this._checkWindow(this.topicPosts, topic, this.maxPostsPerTopic)) {
         return json({ error: "rate limit exceeded" }, 429);
       }
+      if (this.allowPost && !this.allowPost(topic, ip)) return json({ error: "rate limit exceeded" }, 429);
       let raw;
       try { raw = await streamReadLimited(request, MAX_BODY); }
       catch (e) { return json({ error: e.status === 413 ? "message too large" : "invalid body" }, e.status || 400); }
@@ -207,7 +227,7 @@ export class Relay {
 
     // a stream: what is there, then new messages as they arrive, a keepalive every 30 s, closed after 5 minutes
     const curIpSubs = this.ipSubs.get(ip) || 0;
-    if (curIpSubs >= this.maxSubsPerIp) return json({ error: "too many listeners" }, 429);
+    if (!known && curIpSubs >= this.maxSubsPerIp) return json({ error: "too many listeners" }, 429);
     const { readable, writable } = new TransformStream();
     const w = writable.getWriter();
     let closed = false;

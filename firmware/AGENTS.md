@@ -16,7 +16,7 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
 | Path | What |
 |---|---|
 | `nx/` | **The main UI** (teammate's "NX" OS): `nx_os.c` (screens, modes, animations, Wi-Fi picker, controls), `nx_eyes.c` (eye engine: springs, presets, behaviours), `nx_theme.c`, `nx_logic.c`, `nx_bridge.c` (**glue** between NX and our features: alarms engine, More page, chat memory, onboarding start, friendly tool text). Our edits in teammate files are marked `NOCTIS merge`. |
-| `src/noctis/` | SleepOS pages that run as separate LVGL screens: `onboard.c` (first-start setup: Wi-Fi, personality, first alarm, Google Calendar QR; More > Personality saves on tap, More > Google Calendar (link / disconnect) is menu-only; there is no voice page or sound switch: the voice is changed by asking, sound is always on), `alarms.c` (up to 8 alarms, days mask or date), `ui.c` (shared widgets, **dithered** gradients), `hal.h`/`noctis.h` (interfaces). `os.c` is the old standalone UI, excluded from the NX build. |
+| `src/noctis/` | SleepOS pages that run as separate LVGL screens: `onboard.c` (first-start setup: Wi-Fi, then the first alarm; how it talks, the calendar and updates are set in the app or by voice), `alarms.c` (up to 8 alarms, days mask or date), `ui.c` (shared widgets, **dithered** gradients), `hal.h`/`noctis.h` (interfaces). `os.c` is the old standalone UI, excluded from the NX build. |
 | `ai/` | Voice firmware. `setup.bat` clones Xiaozhi at the pinned commit, applies `noctis-overlay/xiaozhi-changes.patch`, copies `noctis-overlay/board` -> `main/boards/noctis` and the chimes. `build.bat [flash]` builds. `ai/xiaozhi-esp32/` itself is gitignored. |
 | `ai/noctis-overlay/board/` | The NOCTIS board: `noctis_board.cc` (hardware, MCP tools for the AI, Wi-Fi picker backend, weather/calendar feeds, loud-noise detection), `noctis_display.cc` (display driver, chunked DMA copies, state timer), `sdkconfig.noctis`. **Edit in `ai/xiaozhi-esp32/main/boards/noctis/`, then copy back to the overlay** (and regenerate the patch with `git diff` in `ai/xiaozhi-esp32` if upstream files changed). |
 | `ai/NOCTIS_assistant_prompt.md` | System prompt pasted into the xiaozhi.me agent console (personality, calendar and alarm rules). |
@@ -40,6 +40,8 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
   - `noctis_sim --flow DIR`: a walk through the UI by real taps and swipes (SDL mouse events, so LVGL's whole input
     path runs), every step saved and checked. It found what still pictures can't: a swipe down that started on a
     Controls tile pressed the tile instead of closing the sheet, and the alarm page's switch was a blank white pill.
+  - `noctis_sim --wake`: volume restored after an alarm, hold to stop, snooze ringing again, delete asks first.
+  - `noctis_sim --glowshots DIR`: the wake-up screen from first light on, and the big clock at four hours.
   - `noctis_sim --idletest`: a page left open returns to the face after 2 minutes (takes that long).
   - Look at every changed screen in these before flashing: most of the 2026-11-17 fixes were only visible there.
 
@@ -117,9 +119,8 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
 13. **Alarms must ring** (2026-11-17, `nx_bridge.c`, `alarms.c`):
     - The chime plays at the volume slider's level, so while an alarm rings the volume is raised to at least 60 and
       put back afterwards (a slider at 0 meant a silent alarm).
-    - An alarm is due from the start of its sunrise until a minute after its time (`noctis_alarm_due`), so one switched
-      on, or a board started, part-way through the sunrise still rings. Switched off, deleted or moved during its
-      sunrise, it is cancelled. A one-off leaves the list when it rings, not when its sunrise starts.
+    - There is no sunrise light. An alarm missed by up to 30 minutes (power cut, restart) rings as soon as the board is
+      back, and one that was ringing or snoozed rings again until it is really stopped (`ring_settled`).
     - `set_mode` in `nx_os.c` stops the alarm sound whenever the alarm screen is left; an unanswered alarm stops by
       itself after 30 minutes. One-off alarms more than an hour past (board was off) are removed once a minute.
     - `self.alarm.add` refuses past dates and impossible dates, and re-uses an identical alarm instead of adding a twin.
@@ -135,6 +136,16 @@ Speech recognition, the LLM and the voice run on xiaozhi.me's servers; the board
 17. **Pages over the NOCTIS UI go back to the face** after 2 minutes without a touch (10 minutes for a QR code;
     never during the setup or the board test): `conn_tick` in `nx_bridge.c`. Without it a page left open stayed at
     full brightness all night.
+18. **Small on purpose** (2026-12-22, Angelo): whatever the app or a spoken request can do stays off the device. The
+    screen keeps only what it needs to work without the app: alarms, alarm sound, volume, brightness, Start sleep,
+    Wi-Fi, night display, time, set up again. Controls = swipe down, alarms = swipe up, clock = tap, talk = hold.
+    - Weather faces belong to the weather page (second tap). The resting face is only the eyes: rain on it cost
+      105 ms a frame, the plain face about 19.
+    - Eyelids cut the eye's own shape (`eye_place`: a clipping parent). Never paint black boxes over the eyes: they
+      show on every cloud and glow.
+    - The face studio (`nx_emo.inc`) opens only by cable: `devcon.py COM3 "mode emo"`.
+    - The system clock holds local time with TZ=UTC0. Never call `setenv("TZ")` with a real zone on the board: that
+      moved the clock by hours after each start. `noctis_clock.h` does the correction.
 
 ## Rules for working on this repo
 - Never commit the OTA signing key (`~/.noctis-ota/`). Bump `ai/noctis-overlay/board/VERSION` for every release. Xiaozhi's own update paths are switched off for NOCTIS on purpose.

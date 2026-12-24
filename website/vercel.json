@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "review/noctis-wake-preorder": false
+    }
+  },
   "framework": null,
   "buildCommand": null,
   "outputDirectory": "public",
@@ -7,10 +12,10 @@
   "trailingSlash": false,
   "functions": {
     "api/waitlist.js": {
-      "maxDuration": 10
+      "maxDuration": 60
     },
     "api/preorder.js": {
-      "maxDuration": 10
+      "maxDuration": 30
     }
   },
   "rewrites": [
@@ -22,6 +27,11 @@
       "source": "/design",
       "destination": "/",
       "permanent": true
+    },
+    {
+      "source": "/(support|help|contact)",
+      "destination": "/setup#help",
+      "permanent": false
     },
     {
       "source": "/morning-briefing",
@@ -72,11 +82,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-        },
-        {
-          "key": "Strict-Transport-Security",
-          "value": "max-age=63072000; includeSubDomains; preload"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         },
         {
           "key": "X-Content-Type-Options",

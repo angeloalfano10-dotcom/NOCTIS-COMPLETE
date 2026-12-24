@@ -85,6 +85,11 @@ static void tap(int x, int y)
     mouse(SDL_MOUSEBUTTONDOWN, x, y); run_ms(90);
     mouse(SDL_MOUSEBUTTONUP, x, y); run_ms(60);
 }
+static void press(int x, int y, bool down)
+{
+    if (down) { mouse(SDL_MOUSEMOTION, x, y); run_ms(30); }
+    mouse(down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP, x, y);
+}
 static void swipe(int x0, int y0, int x1, int y1)
 {
     mouse(SDL_MOUSEMOTION, x0, y0); run_ms(30);
@@ -102,16 +107,13 @@ int main(int argc, char **argv)
 
     bool wake_test = argc > 1 && !strcmp(argv[1], "--wake");
     bool offline = argc > 2 && !strcmp(argv[1], "--offline");
-    bool settings = argc > 2 && !strcmp(argv[1], "--settings");
-    bool controls = argc > 2 && !strcmp(argv[1], "--controls");
-    bool bedside = argc > 2 && !strcmp(argv[1], "--bedside");
     bool motion = argc > 2 && !strcmp(argv[1], "--motion");
     bool sunset = argc > 2 && !strcmp(argv[1], "--sunset");
     bool capture = argc > 2 && !strcmp(argv[1], "--intro");
-    /* The event queue still sees every touch. --flow uses real time unless explicitly requested. */
-    scripted = wake_test || bedside || motion || sunset || settings || controls || (argc > 2 && !strcmp(argv[1], "--flow") && getenv("NOCTIS_FIXED_TICK") != NULL);
+    /* A made-up clock: every touch still goes through LVGL's input path, without waiting for real time. */
+    scripted = wake_test || motion || sunset || (argc > 2 && !strcmp(argv[1], "--flow")) || (argc > 1 && !strcmp(argv[1], "--idletest"));
     if (capture || scripted) { capture_ms = lv_tick_get(); lv_tick_set_cb(capture_tick); }
-    if (wake_test || bedside || motion || sunset || offline || capture || controls || settings) { uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done); }
+    if (wake_test || motion || sunset || offline || capture) { uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done); }
     /* The walkthrough and screenshots use an explicitly armed sample alarm. */
     if (argc > 1) {
         noctis_alarm_t sample = { 7, 0, 10, NOCTIS_EVERY_DAY, 0, 0, 0, 1, 1, "" };
@@ -127,43 +129,32 @@ int main(int argc, char **argv)
         struct tm d = {.tm_year=126, .tm_mon=11, .tm_mday=14, .tm_hour=2};
         hal_set_time(&d); run_ms(5500);
         lv_obj_t *face = lv_screen_active();
-        swipe(240,420,240,100); run_ms(900); WAKE_CHECK(WAKE_MODE("controls"));
-        tap(350,222); run_ms(900); WAKE_CHECK(WAKE_MODE("sleep"));
-        swipe(240,420,240,100); run_ms(900);
-        tap(350,222); run_ms(3500); WAKE_CHECK(WAKE_MODE("idle"));
-        puts("PASS Tap to wake stays awake during night hours");
-
-        swipe(240,70,240,380); run_ms(850); WAKE_CHECK(lv_screen_active() != face);
-        tap(350,434); run_ms(1100); WAKE_CHECK(lv_screen_active() == face && WAKE_MODE("sleep"));
-        swipe(240,70,240,380); run_ms(850); WAKE_CHECK(lv_screen_active() != face);
-        tap(350,434); run_ms(3500); WAKE_CHECK(lv_screen_active() == face && WAKE_MODE("idle"));
-        puts("PASS Tonight starts and ends a night");
+        swipe(240,120,240,400); run_ms(900); WAKE_CHECK(WAKE_MODE("controls"));
+        tap(79,360); run_ms(1500); WAKE_CHECK(WAKE_MODE("sleep"));
+        swipe(240,120,240,400); run_ms(900);
+        tap(79,360); run_ms(3500); WAKE_CHECK(WAKE_MODE("idle"));
+        puts("PASS End sleep stays awake during night hours");
 
         hal_volume_set(10);
-        swipe(380,250,100,250); run_ms(850); WAKE_CHECK(WAKE_MODE("clock"));
         d.tm_hour=7; d.tm_sec=1; hal_set_time(&d);
         for (int i=0; i<60 && !WAKE_MODE("alarm"); ++i) run_ms(25);
         WAKE_CHECK(WAKE_MODE("alarm") && hal_volume_get() >= 60);
-        tap(350,410); run_ms(100);
+        press(240, 404, true); run_ms(500); press(240, 404, false); run_ms(300);
+        WAKE_CHECK(WAKE_MODE("alarm"));                                  /* a short press doesn't stop it */
+        press(240, 404, true); run_ms(1500); press(240, 404, false); run_ms(100);
         WAKE_CHECK(WAKE_MODE("brief") && hal_volume_get() == 10 && !nx_os_snooze_time());
         run_ms(5000);
         WAKE_CHECK(!WAKE_MODE("alarm") && hal_volume_get() == 10);
-        puts("PASS first I'm up tap after a swipe opens the briefing, restores volume and stays dismissed");
+        puts("PASS holding Stop opens the briefing, restores the volume and stays stopped");
 
         nx_os_ring("Snooze test"); run_ms(80);
-        tap(125,408); run_ms(350);
+        tap(240,314); run_ms(350);
         WAKE_CHECK(WAKE_MODE("sleep") && nx_os_snooze_time() && hal_volume_get() == 10);
         capture_ms += 9 * 60000; run_ms(1300);
         WAKE_CHECK(WAKE_MODE("alarm"));
-        tap(350,410); run_ms(100);
+        press(240, 404, true); run_ms(1500); press(240, 404, false); run_ms(100);
         WAKE_CHECK(WAKE_MODE("brief") && !nx_os_snooze_time() && hal_volume_get() == 10);
-        puts("PASS snoozed alarm rings again and accepts I'm up");
-
-        noctis_wake_demo(); run_ms(21100);
-        WAKE_CHECK(WAKE_MODE("alarm"));
-        tap(125,408); run_ms(350);
-        WAKE_CHECK(!WAKE_MODE("alarm") && !WAKE_MODE("brief") && !nx_os_snooze_time() && hal_volume_get() == 10);
-        puts("PASS preview doesn't create a real snooze");
+        puts("PASS a snoozed alarm rings again and can be stopped");
 
         noctis_alarms_page(); run_ms(800);
         noctis_alarm_edit_page(0); run_ms(800);
@@ -176,34 +167,6 @@ int main(int argc, char **argv)
 #undef WAKE_MODE
 #undef WAKE_CHECK
         return 0;
-    }
-    if (bedside) {
-        char file[512];
-#define SCREEN(id) do { run_ms(710); snprintf(file,sizeof file,"%s/%s.bmp",argv[2],id); save_bmp(lv_screen_active(),file); } while (0)
-        struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=14,.tm_hour=6,.tm_min=42};
-        hal_set_time(&d); run_ms(5500);
-        noctis_go_home(); nx_os_force("idle"); run_ms(1500);
-        nx_os_gesture(NX_G_DOWN); SCREEN("tonight");
-        tap(356,435); run_ms(1100);
-        nx_os_gesture(NX_G_DOWN); SCREEN("tracking");
-        tap(351,434); run_ms(1000);
-        noctis_alarms_page(); run_ms(900);
-        noctis_alarm_edit_page(0); SCREEN("editor");
-        tap(120,371); SCREEN("tones");
-        tap(240,118); SCREEN("gallery");
-        tap(116,431); SCREEN("amber");
-        tap(350,431); SCREEN("picked_music");
-        tap(261,360); tap(240,430); SCREEN("picked");
-        tap(318,438); SCREEN("saved");
-        if (noctis_tone(0)!=12 || alarm_book()->links[0].window!=20) { puts("FAIL sound/window save"); return 1; }
-        noctis_go_home(); run_ms(1300);
-        d.tm_hour=7; d.tm_min=0; d.tm_sec=1; hal_set_time(&d);
-        run_ms(2400); SCREEN("ring");
-        if (strcmp(nx_os_mode_name(),"alarm")) return 2;
-        tap(350,410); SCREEN("morning");
-        printf("PASS sound, window, alarm and dismissal\n");
-        return !strcmp(nx_os_mode_name(),"alarm");
-#undef SCREEN
     }
     if (motion) {
         char file[512];
@@ -255,146 +218,6 @@ int main(int argc, char **argv)
         printf("PASS sunset playback, automatic return and tap to end\n");
         return 0;
     }
-    if (settings) {
-        char file[512]; int errors=0;
-        extern void hal_sim_wifi(int st);
-        extern int sim_wifi_scans, sim_wifi_joins, sim_wifi_result;
-#define SCREEN(tag) do { snprintf(file,sizeof file,"%s/os%s.bmp",argv[2],tag); save_bmp(lv_screen_active(),file); } while (0)
-#define TEST(cond) do { bool ok=(cond); if (!ok) ++errors; printf("%s %s\n",ok?"PASS":"FAIL",#cond); } while (0)
-#define HIT(x,y) do { tap(x,y); run_ms(620); } while (0)
-        struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=11,.tm_hour=16,.tm_min=12};
-        hal_set_time(&d); hal_sim_wifi(2); run_ms(6000);
-        lv_obj_t *home = lv_screen_active();
-        swipe(240,420,240,100); run_ms(1000); SCREEN("01_controls");
-        HIT(340,321); SCREEN("02_settings");
-        HIT(246,175); SCREEN("03_sound");
-        HIT(289,118); HIT(120,431); HIT(350,432); HIT(400,310); SCREEN("04_saved");
-        HIT(42,45); SCREEN("05_updated");
-        uint8_t prefs[4]={0};
-        TEST(hal_settings_load("wake_v1",prefs,4) && prefs[0]==12 && prefs[2]==2);
-        HIT(240,240); SCREEN("06_night"); HIT(42,45);
-        HIT(240,431); SCREEN("07_device"); HIT(240,306); SCREEN("08_confirm");
-        HIT(104,411); TEST(lv_screen_active()!=home);
-        HIT(240,111); SCREEN("09_connected");
-        TEST(lv_screen_active()==home && !strcmp(nx_os_mode_name(),"wifi") && !sim_wifi_scans);
-        HIT(42,45); TEST(lv_screen_active()!=home && !sim_wifi_scans);
-        HIT(42,45); HIT(42,45);
-        TEST(lv_screen_active()==home && !strcmp(nx_os_mode_name(),"controls"));
-        HIT(405,78); SCREEN("10_off");
-        TEST(!nx_os_settings()->alarm_on && !noctis_alarm_at(0)->enabled);
-        HIT(405,78); TEST(nx_os_settings()->alarm_on && noctis_alarm_at(0)->enabled);
-        HIT(105,74); HIT(135,124); HIT(60,284); HIT(42,45); SCREEN("11_discard");
-        HIT(240,321); HIT(100,438); SCREEN("12_delete");
-        HIT(240,321); HIT(42,45); HIT(240,404);
-        TEST(noctis_alarm_at(0) && noctis_alarm_at(0)->days==NOCTIS_EVERY_DAY);
-        HIT(42,45); hal_sim_wifi(0); run_ms(3000); SCREEN("13_offline");
-        sim_wifi_result=1; HIT(240,426); SCREEN("14_scan");
-        TEST(sim_wifi_scans==1);
-        nx_os_wifi_scan_result(NULL,0); run_ms(240); SCREEN("15_empty");
-        sim_wifi_result=0; HIT(395,45); SCREEN("16_list");
-        TEST(sim_wifi_scans==2);
-        HIT(190,334); SCREEN("17_open"); TEST(!sim_wifi_joins);
-        HIT(42,45); HIT(240,158); SCREEN("18_password");
-        HIT(399,455); TEST(!sim_wifi_joins);
-        sim_wifi_result=3; HIT(36,245); HIT(400,117); HIT(400,452);
-        SCREEN("19_failure"); TEST(sim_wifi_joins==1 && !strcmp(nx_os_mode_name(),"wifi"));
-        HIT(42,45); HIT(42,45);
-        TEST(!strcmp(nx_os_mode_name(),"controls"));
-        printf("Settings test failures %d\n",errors);
-        return errors;
-#undef TEST
-#undef SCREEN
-#undef HIT
-    }
-    if (controls) {
-        char file[512]; int errors = 0;
-#define TAKE(name) do { snprintf(file, sizeof file, "%s/tn%s.bmp", argv[2], name); save_bmp(lv_screen_active(), file); } while (0)
-#define CHECK(x) do { if (!(x)) { printf("FAIL %s (mode %s, light %d)\n", #x,nx_os_mode_name(),hal_sim_backlight()); errors++; } else printf("PASS %s\n", #x); } while (0)
-        extern void hal_sim_wifi(int st);
-        extern int hal_sim_backlight(void);
-        hal_sim_wifi(0);
-        struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=11,.tm_hour=22,.tm_min=35};
-        hal_set_time(&d);
-        run_ms(5600);
-        lv_obj_t *home = lv_screen_active();
-        swipe(240,420,240,100); run_ms(800); TAKE("01_controls");
-        CHECK(!strcmp(nx_os_mode_name(),"controls"));
-        swipe(75,260,75,414); run_ms(500); TAKE("02_low");
-        CHECK(hal_sim_backlight()==5 && nx_os_settings()->bright==5);
-        swipe(75,355,75,185); run_ms(500); TAKE("03_high");
-        CHECK(hal_sim_backlight()==100 && nx_os_settings()->bright==100);
-        tap(74,299); run_ms(550); TAKE("04_mid");
-        CHECK(hal_sim_backlight()==40 && nx_os_settings()->bright==40);
-        tap(360,350); run_ms(1800); TAKE("05_more");
-        nx_settings saved;
-        CHECK(hal_settings_load("nxcfg",&saved,sizeof saved) && saved.bright==40);
-        tap(240,177); run_ms(750); TAKE("06_wake");
-        tap(420,181); tap(330,430); run_ms(850);
-        uint8_t level = 0;
-        CHECK(hal_settings_load("wake_level",&level,1) && level==80);
-        tap(240,239); run_ms(700); TAKE("06a_night");
-        tap(240,245); run_ms(500); TAKE("06b_dim");
-        uint8_t mode = 0;
-        CHECK(hal_settings_load("night_mode",&mode,1) && mode==1);
-        tap(240,133); tap(42,46); run_ms(800);
-        tap(240,431); run_ms(800); TAKE("06c_device");
-        tap(240,110); run_ms(800); TAKE("06d_offline_list");
-        CHECK(lv_screen_active()==home && !strcmp(nx_os_mode_name(),"wifi"));
-        tap(42,46); run_ms(700); TAKE("06e_device_back");
-        CHECK(lv_screen_active()!=home);
-        tap(42,46); run_ms(750);
-        tap(42,46); run_ms(850);
-        swipe(245,90,245,410); run_ms(800);
-        swipe(240,70,240,380); run_ms(850); TAKE("07_tonight");
-        CHECK(lv_screen_active()!=home);
-        time_t now=mktime(&d), first=0, next=0;
-        CHECK(noctis_alarm_next(now,&first,NULL));
-        tap(344,248); run_ms(400); TAKE("08_skip");
-        CHECK(noctis_alarm_skipped(now,NULL)==first && noctis_alarm_next(now,&next,NULL) && next==first+86400);
-        int sec;
-        CHECK(noctis_alarm_poll(first-1,&sec)<0 && noctis_alarm_poll(first+3,&sec)<0);
-        tap(344,248); run_ms(300);
-        CHECK(!noctis_alarm_skipped(now,NULL) && noctis_alarm_next(now,&next,NULL) && next==first);
-        tap(130,250); run_ms(800); TAKE("09_list");
-        tap(370,42); run_ms(800); TAKE("10_nap");
-        tap(240,326); tap(240,420); run_ms(700); TAKE("11_added");
-        const noctis_alarm_t *nap = noctis_alarm_at(1);
-        CHECK(nap && !nap->days && !nap->sunrise_min && !strcmp(nap->label,"Nap"));
-        CHECK(noctis_alarm_next(now,&next,NULL) && next-now>=1800 && next-now<=1920);
-        CHECK(!noctis_alarm_skip(now,1,next));
-        noctis_alarm_remove(1);
-        tap(42,46); run_ms(750);
-        tap(380,332); run_ms(300); TAKE("12_dark");
-        tap(135,434); run_ms(3300); TAKE("13_wind");
-        run_ms(66000);
-        CHECK(lv_screen_active()==home && !strcmp(nx_os_mode_name(),"sleep") && hal_sim_backlight()==0);
-        tap(240,240); run_ms(1700); TAKE("14_tap");
-        CHECK(!strcmp(nx_os_mode_name(),"clock") && hal_sim_backlight()>0);
-        swipe(240,70,240,380); run_ms(750);
-        tap(240,332); tap(350,434); run_ms(13000);
-        CHECK(!strcmp(nx_os_mode_name(),"clock") && hal_sim_backlight()==5);
-        swipe(240,70,240,380); run_ms(750); tap(135,434); run_ms(800);
-        d.tm_mday++; d.tm_hour=7; d.tm_min=0; hal_set_time(&d); run_ms(2700); TAKE("15_ring");
-        CHECK(lv_screen_active()==home && !strcmp(nx_os_mode_name(),"alarm") && hal_volume_get()==80);
-        nx_os_force("idle"); run_ms(1000);
-        CHECK(hal_volume_get()==70);
-        noctis_alarm_t weekly=*noctis_alarm_at(0);
-        weekly.days=1<<localtime(&first)->tm_wday;
-        noctis_alarm_save(0,&weekly);
-        /* Rewinding the test clock must not resurrect the occurrence that just rang.
-         * Exercise skip on the next live weekly occurrence instead. */
-        CHECK(noctis_alarm_next(now,&next,NULL) && next==first+7*86400);
-        now = first + 120;
-        first += 7*86400;
-        CHECK(noctis_alarm_skip(now,0,first) && noctis_alarm_next(now,&next,NULL) && next==first+7*86400);
-        CHECK(!noctis_alarm_skip(first+25,0,next));
-        noctis_alarm_save(0,&weekly);
-        CHECK(!noctis_alarm_skipped(now,NULL));
-        printf("Controls test failures %d\n", errors);
-        return errors;
-#undef CHECK
-#undef TAKE
-    }
     if (capture) {
         struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=11,.tm_hour=7,.tm_min=12};
         hal_set_time(&d);
@@ -417,25 +240,18 @@ int main(int argc, char **argv)
         struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=11,.tm_hour=17,.tm_min=12};
         hal_set_time(&d);
         run_ms(550); SNAP("opening"); run_ms(950); SNAP("mark"); run_ms(1700); SNAP("eyes");
-        run_ms(2150); SNAP("clock"); VERIFY(!strcmp(nx_os_mode_name(), "clock"));
-        swipe(240,420,240,100); run_ms(900); SNAP("controls");
-        tap(350,355); run_ms(800); SNAP("more");
-        tap(240,177); run_ms(800); SNAP("wake");
-        tap(187,115); tap(350,106); tap(350,432); tap(392,248); tap(203,308); tap(320,430); run_ms(800); SNAP("saved");
-        uint8_t opts[4] = {0};
-        VERIFY(hal_settings_load("wake_v1",opts,4) && opts[0]==1 && opts[1]==2 && !opts[2]);
-        tap(240,307); run_ms(800); SNAP("time"); tap(240,430); run_ms(800);
+        run_ms(2150); SNAP("face"); VERIFY(!strcmp(nx_os_mode_name(), "idle"));
         struct tm check; hal_get_time(&check); VERIFY(check.tm_year==126 && check.tm_hour==17 && check.tm_min==12);
         noctis_go_home();
         for (int i=0;i<NOCTIS_ALARM_MAX;i++) noctis_alarm_remove(i);
         noctis_alarm_t a = {0,10,20,NOCTIS_EVERY_DAY,0,0,0,1,1,"Later"};
         noctis_alarm_save(0,&a); a.minute=0; a.sunrise_min=0; strcpy(a.label,"First"); noctis_alarm_save(1,&a);
-        d.tm_hour=23; d.tm_min=59; d.tm_sec=50; hal_set_time(&d); run_ms(2000); SNAP("dawn");
+        d.tm_hour=23; d.tm_min=59; d.tm_sec=50; hal_set_time(&d); run_ms(2000); SNAP("before");
         VERIFY(strcmp(nx_os_mode_name(),"alarm"));
         d.tm_hour=0; d.tm_min=0; d.tm_sec=0; d.tm_mday++; hal_set_time(&d); run_ms(4300); SNAP("ring");
         VERIFY(!strcmp(nx_os_mode_name(),"alarm"));
-        tap(110,410); run_ms(1000); VERIFY(strcmp(nx_os_mode_name(),"alarm"));
-        d.tm_min=5; d.tm_sec=8; hal_set_time(&d); run_ms(2400); VERIFY(!strcmp(nx_os_mode_name(),"alarm"));
+        tap(240,314); run_ms(1000); VERIFY(!strcmp(nx_os_mode_name(),"sleep") && nx_os_snooze_time());   /* Snooze, without Wi-Fi */
+        nx_os_force("end_night"); d.tm_sec=8;
         nx_os_force("idle"); d.tm_min=10; hal_set_time(&d); run_ms(2200); VERIFY(!strcmp(nx_os_mode_name(),"alarm"));
         nx_os_force("idle"); run_ms(1700); VERIFY(strcmp(nx_os_mode_name(),"alarm"));
         /* An unset clock must never fire, even with a matching weekday/time. */
@@ -491,7 +307,7 @@ int main(int argc, char **argv)
         { struct tm a = t0; a.tm_hour = a.tm_min = 0; ev[0].start = mktime(&a); ev[0].allday = true; snprintf(ev[0].title, sizeof ev[0].title, "Mum's birthday"); nx_os_set_events(ev, 1); run_ms(300); SHOT("m_next_allday_today");
           ev[0].start += 86400; nx_os_set_events(ev, 1); run_ms(300); SHOT("m_next_allday_tomorrow"); }
         nx_os_set_events(ev, 0); run_ms(300); SHOT("m_next_none");
-        nx_os_set_weather(false, 0, "", 0, 0); nx_os_force("weather"); run_ms(900); SHOT("m_weather_none");
+        nx_os_set_weather(false, 0, "", 0, 0);
         nx_os_set_weather(true, -3.6f, "Snow showers", 1, -7);
         ev[0].start = now + 5400; ev[0].allday = false; snprintf(ev[0].title, sizeof ev[0].title, "Maths test"); nx_os_set_events(ev, 1);
         nx_os_force("idle"); run_ms(600); nx_os_toast("Alarm on", 0); run_ms(700); SHOT("m_toast");
@@ -514,7 +330,6 @@ int main(int argc, char **argv)
         ui_no_anim = true; noctis_alarms_page(); ui_no_anim = false; for (int k = 0; k < 3; k++) lv_timer_handler(); SHOT("m_alarms_full");
         noctis_go_home(); run_ms(500);
         noctis_debug_show(SHOT_TIME, false); run_ms(600);
-        tap(240, 432); run_ms(800); SHOT("m_device");
         ui_no_anim = true; noctis_onboarding_show(3); ui_no_anim = false; for (int k = 0; k < 3; k++) lv_timer_handler(); SHOT("m_wifi_connected");
         noctis_go_home(); run_ms(500);
         nx_os_force("sleep"); run_ms(2500); SHOT("m_sleep");
@@ -530,58 +345,71 @@ int main(int argc, char **argv)
 #define EXPECT(what, cond) do { bool ok_ = (cond); printf("%s  %s (mode %s)\n", ok_ ? "PASS" : "FAIL", what, nx_os_mode_name()); bad += !ok_; } while (0)
 #define MODE(m) (!strcmp(nx_os_mode_name(), m))
         extern void hal_sim_wifi(int st);
+        extern int hal_sim_backlight(void);
+        run_ms(6000);
         time_t now = time(NULL); struct tm d = *localtime(&now); d.tm_hour = 14; d.tm_min = 5; d.tm_sec = 0; hal_set_time(&d);
         lv_obj_t *nx = lv_screen_active();
         noctis_go_home(); hal_sim_wifi(2); run_ms(2500);
         nx_os_set_weather(true, 21.4f, "Partly cloudy", 24, 15);
         EXPECT("starts on the face", MODE("idle"));
+        #define TILE(i) do { tap(79 + 107 * (i), 360); run_ms(1000); } while (0)          /* Start sleep, Alarms, Wi-Fi, Settings */
+        #define CONTROLS() do { swipe(240, 120, 240, 400); run_ms(1100); } while (0)
+        #define BACK() do { tap(42, 46); run_ms(900); } while (0)
+        extern int sim_wifi_scans, sim_wifi_joins, sim_wifi_result;
+        uint8_t v[4] = {0};
+        swipe(380, 240, 100, 240); run_ms(900); EXPECT("swipe left on the face opens nothing", MODE("idle"));
+        static const char *const SKY[] = { "Cloudy", "Rain", "Thunderstorm", "Snow", "Sunny", "Windy" };
+        for (int i = 0; i < 6; i++) {
+            nx_os_set_weather(true, 9, SKY[i], 12, 4); run_ms(600);
+            if (i < 2) STEP("face_plain");           /* the resting face: only the eyes, whatever the weather */
+            tap(240, 240); run_ms(700); tap(240, 240); run_ms(1900); STEP(SKY[i]);
+            tap(240, 240); run_ms(1200); STEP("after"); tap(240, 240); run_ms(1200); EXPECT("weather page, then the face", MODE("idle"));
+        }
         tap(240, 240); run_ms(1200); STEP("clock"); EXPECT("tap: the clock", MODE("clock"));
-        swipe(380, 240, 100, 240); run_ms(900); STEP("weather"); EXPECT("swipe left: still the clock pages", MODE("clock"));
-        swipe(100, 240, 380, 240); run_ms(900); STEP("clock_again");
-        swipe(100, 240, 380, 240); run_ms(1200); STEP("face_again"); EXPECT("swipe right from the clock: the face", MODE("idle"));
-        swipe(240, 420, 240, 120); run_ms(1200); STEP("controls"); EXPECT("swipe up: Controls", MODE("controls"));
-        tap(150, 100); run_ms(900); STEP("alarms"); EXPECT("alarm tile: the alarm list", lv_screen_active() != nx);
-        tap(240, 124); run_ms(900); STEP("alarm_edit");
-        tap(34 + 60 + 25, 283); run_ms(300); tap(34 + 180 + 25, 283); run_ms(300); STEP("alarm_edit_days");   /* T and T off/on */
-        tap(320, 440); run_ms(900); STEP("alarms_saved");
-        tap(42, 46); run_ms(1200); STEP("back_in_controls"); EXPECT("back: Controls again", lv_screen_active() == nx && MODE("controls"));
-        tap(350, 355); run_ms(900); STEP("more"); EXPECT("Settings tile opens Settings", lv_screen_active() != nx);
-        tap(240, 372); run_ms(900); STEP("personality");
-        tap(240, 240); run_ms(400); STEP("personality_calm"); EXPECT("Calm chosen", noctis_style() == NOCTIS_STYLE_CALM);
-        tap(42, 46); run_ms(900); STEP("more_calm");
-        tap(240, 433); run_ms(750); STEP("device");
-        tap(240, 177); run_ms(1200); STEP("calendar");
-        tap(42, 46); run_ms(850);
-        tap(42, 46); run_ms(900);
-        tap(240, 122); run_ms(900); STEP("alarms_from_more");
-        tap(240, 430); run_ms(900); STEP("new_alarm");
-        tap(42, 46); run_ms(900); tap(42, 46); run_ms(900); STEP("more_again");
-        tap(42, 46); run_ms(1200); STEP("controls_after_more"); EXPECT("back from Settings: Controls", lv_screen_active() == nx && MODE("controls"));
-        tap(408, 96); run_ms(700); STEP("alarm_switched");                                   /* the alarm switch */
-        tap(408, 96); run_ms(3200);
-        tap(350, 222); run_ms(1500); STEP("sleep_now"); EXPECT("Sleep tile: asleep", MODE("sleep"));
-        swipe(240, 420, 240, 120); run_ms(1200); tap(350, 222); run_ms(1500); STEP("woken"); EXPECT("Sleep tile again: awake", MODE("idle"));
-        swipe(240, 420, 240, 120); run_ms(1200);
-        tap(240, 428); run_ms(1000); STEP("wifi_status"); EXPECT("Wi-Fi status", MODE("wifi"));
-        tap(240, 419); run_ms(900); STEP("wifi_list");
-        tap(240, 335); run_ms(600); STEP("open_network");
-        EXPECT("open network needs confirmation", MODE("wifi"));
-        tap(40,42); run_ms(600);
-        tap(240, 159); run_ms(900); STEP("wifi_current");
-        tap(240, 419); run_ms(900); STEP("wifi_rescan");
-        tap(240, 244); run_ms(900); STEP("wifi_pass");
-        tap(36, 247); tap(87, 318); tap(60, 389); tap(36, 247); STEP("wifi_typed");            /* q s ABC Q */
-        tap(40, 460); run_ms(200); tap(36, 247); tap(36, 318); STEP("wifi_numbers");           /* 123, then 1 @ */
-        tap(410, 118); run_ms(300); STEP("wifi_shown");                                        /* Show */
-        tap(400, 460); run_ms(1500); STEP("wifi_joined"); EXPECT("Join: connected, back on the face", MODE("idle"));
-        run_ms(3000);
-        swipe(240, 420, 240, 120); run_ms(1200); swipe(240, 100, 240, 400); run_ms(1200); STEP("controls_closed");
-        EXPECT("swipe down on the alarm tile: Controls closed (and no alarm list)", lv_screen_active() == nx && MODE("idle"));
-        swipe(240, 420, 240, 120); run_ms(1200); swipe(350, 215, 350, 440); run_ms(1200);
-        EXPECT("swipe down on the Sleep tile: closed, not asleep", MODE("idle"));
-        swipe(240, 420, 240, 120); run_ms(1200); tap(350, 355); run_ms(900); EXPECT("a tap on a tile still works", lv_screen_active() != nx);
-        tap(42, 46); run_ms(1200); swipe(240, 30, 240, 300); run_ms(1200);
-        tap(240, 240); run_ms(140); tap(240, 240); run_ms(900); STEP("double_tap"); EXPECT("double tap: the voice screen", MODE("voice"));
+        tap(240, 240); run_ms(900); STEP("clock_weather"); EXPECT("tap again: the next clock page", MODE("clock"));
+        run_ms(12000); EXPECT("then the face again by itself", MODE("idle"));
+        /* alarms */
+        swipe(240, 420, 240, 80); run_ms(1000); STEP("alarms"); EXPECT("swipe up: the alarms", MODE("cards"));
+        swipe(400, 240, 80, 240); run_ms(800); EXPECT("nothing beside the alarms", MODE("cards"));
+        tap(140, 436); run_ms(1000); STEP("new_alarm"); EXPECT("Add alarm opens the editor", noctis_alarm_editing());
+        tap(240, 370); run_ms(700); STEP("sounds"); tap(116, 319); run_ms(400); tap(346, 431); run_ms(700); STEP("sound_picked");
+        tap(240, 440); run_ms(1000); STEP("alarm_added"); EXPECT("the new alarm is saved with its sound, back in the one list", lv_screen_active() == nx && MODE("cards") && noctis_alarm_at(1) && noctis_tone(1) == 8);
+        while (lv_screen_active() != nx) BACK();
+        noctis_alarm_remove(1); noctis_go_home(); run_ms(800);
+        /* controls */
+        CONTROLS(); STEP("controls"); EXPECT("swipe down: Controls", MODE("controls"));
+        TILE(1); EXPECT("Alarms tile: the alarms, and nothing switched off", MODE("cards") && noctis_alarm_at(0)->enabled);
+        swipe(240, 40, 240, 320); run_ms(1000); EXPECT("swipe down closes the alarms", MODE("idle"));
+        CONTROLS(); swipe(400, 400, 400, 150); run_ms(1000); EXPECT("a swipe that starts on Settings closes Controls", MODE("idle") && lv_screen_active() == nx);
+        /* settings: everything the clock needs without the app */
+        CONTROLS(); TILE(3); STEP("settings"); EXPECT("Settings tile opens Settings", lv_screen_active() != nx);
+        tap(240, 135); run_ms(900); STEP("alarm_sound");
+        tap(330, 130); run_ms(700); tap(116, 101); run_ms(400); tap(346, 431); run_ms(700);
+        tap(418, 216); run_ms(300); tap(395, 300); run_ms(300); tap(410, 383); run_ms(500); STEP("alarm_sound_set");
+        EXPECT("sound, snooze and vibration saved", hal_settings_load("wake_v1", v, 4) && v[0] == 0 && v[2] == 2 && !v[3]);
+        EXPECT("the hidden fade-in time is kept", v[1] <= 2);
+        BACK(); tap(240, 213); run_ms(900); STEP("night"); tap(240, 256); run_ms(400);
+        EXPECT("night display saved", hal_settings_load("night_mode", v, 1) && v[0] == 1);
+        tap(240, 148); run_ms(300); BACK();
+        tap(240, 291); run_ms(900); STEP("time"); tap(240, 430); run_ms(900);
+        struct tm chk; hal_get_time(&chk); EXPECT("time kept", chk.tm_hour == 14);
+        tap(240, 369); run_ms(900); STEP("set_up_again"); BACK(); STEP("settings_again");
+        BACK(); EXPECT("back from Settings: Controls", lv_screen_active() == nx && MODE("controls"));
+        /* Wi-Fi without the app */
+        TILE(2); STEP("wifi"); EXPECT("Wi-Fi tile", MODE("wifi"));
+        tap(240, 419); run_ms(900); STEP("wifi_list"); EXPECT("other networks listed", sim_wifi_scans == 1);
+        tap(200, 249); run_ms(700); EXPECT("an open network joins with one tap", sim_wifi_joins == 1);
+        CONTROLS(); TILE(2); tap(200, 182); run_ms(900); STEP("wifi_password");
+        tap(36, 247); tap(87, 318); tap(60, 389); tap(36, 247); tap(40, 460); run_ms(200); tap(36, 247); tap(36, 318); tap(87, 318); tap(138, 247); tap(189, 247); tap(240, 247); tap(291, 247);
+        STEP("wifi_typed"); tap(400, 460); run_ms(2500); STEP("wifi_joined"); EXPECT("joined with the typed password", sim_wifi_joins == 2);
+        noctis_go_home(); run_ms(2500);
+        /* a night: started here, a look at the time, ended here */
+        CONTROLS(); TILE(0); run_ms(800); EXPECT("Start sleep: asleep and dark", MODE("sleep") && hal_sim_backlight() == 0);
+        tap(240, 240); run_ms(1300); STEP("night_peek"); EXPECT("a tap at night shows the time", MODE("clock") && hal_sim_backlight() > 0);
+        run_ms(14000); EXPECT("and goes back to sleep", MODE("sleep") && hal_sim_backlight() == 0);
+        CONTROLS(); STEP("controls_night"); TILE(0); EXPECT("End sleep: awake", MODE("idle"));
+        CONTROLS(); STEP("controls_day"); TILE(0); CONTROLS(); TILE(0); EXPECT("a second night starts and ends too", MODE("idle"));
+        nx_os_force("voice"); run_ms(900); STEP("voice"); EXPECT("the voice screen", MODE("voice"));
         tap(240, 240); run_ms(900); EXPECT("tap in a conversation: ends it", MODE("idle"));
         printf(bad ? "%d FAILED\n" : "ALL PASS\n", bad);
         return bad;
@@ -590,7 +418,7 @@ int main(int argc, char **argv)
         lv_obj_t *nx = lv_screen_active(); int bad = 0;
         extern void hal_sim_wifi(int st);
         hal_sim_wifi(2); noctis_go_home(); run_ms(2500);   /* online: without Wi-Fi the picker opens by itself */
-        swipe(240, 420, 240, 120); run_ms(1200); tap(350, 355); run_ms(900);
+        swipe(240, 120, 240, 400); run_ms(1200); tap(400, 360); run_ms(900);
         bool opened = lv_screen_active() != nx;
         run_ms(100000); bool still = lv_screen_active() != nx;
         run_ms(25000); bool back = lv_screen_active() == nx;
@@ -654,6 +482,37 @@ int main(int argc, char **argv)
         CHECK("no second ring at deadline", noctis_alarm_poll(now + 600, &left) < 0);
         CHECK("next day still rings", noctis_alarm_poll(now + 600 + 86400, &left) == slot);
 
+        /* a power cut or a late clock across the alarm's minute must not lose the wake-up */
+        for (int k = 0; k < 8; ++k) noctis_alarm_remove(k);
+        at.tm_hour = 6; at.tm_min = 50; at.tm_sec = 0; hal_set_time(&at); at.tm_isdst = -1; now = mktime(&at);
+        a.hour = 7; a.minute = 0; slot = noctis_alarm_save(-1, &a);
+        time_t seven = now + 600;
+        CHECK("missed by 35 min: too late to ring", noctis_alarm_poll(seven + 35 * 60, &left) < 0);
+        CHECK("missed by 10 min: still rings", noctis_alarm_poll(seven + 600, &left) == slot && left == 0);
+        CHECK("late ring happens once", noctis_alarm_poll(seven + 602, &left) < 0);
+        noctis_alarm_remove(slot);
+        at.tm_hour = 7; at.tm_min = 10; hal_set_time(&at);
+        slot = noctis_alarm_save(-1, &a);
+        CHECK("new alarm for a time just gone waits for tomorrow", noctis_alarm_poll(seven + 601, &left) < 0);
+        CHECK("and rings tomorrow", noctis_alarm_poll(seven + 86400, &left) == slot);
+        noctis_alarm_remove(slot);
+        at.tm_hour = 6; at.tm_min = 50; hal_set_time(&at);
+        slot = noctis_alarm_save(-1, &a);
+        CHECK("skip once accepted", noctis_alarm_skip(now, slot, seven));
+        CHECK("skipped alarm isn't treated as missed", noctis_alarm_poll(seven + 600, &left) < 0);
+        CHECK("skip the next day too", noctis_alarm_skip(seven + 700, slot, seven + 86400));
+        CHECK("today's skip still holds", noctis_alarm_poll(seven + 701, &left) < 0);
+        /* a one-off stays stored until it is stopped, so a power cut while ringing or snoozed can't lose it */
+        for (int k = 0; k < 8; ++k) noctis_alarm_remove(k);
+        noctis_alarm_t once = { 7, 0, 0, 0, (uint16_t)(at.tm_year + 1900), (uint8_t)(at.tm_mon + 1), (uint8_t)at.tm_mday, 1, 1, "Flight" };
+        slot = noctis_alarm_save(-1, &once);
+        at.tm_hour = 7; at.tm_min = 0; at.tm_sec = 1; nx_os_force("idle"); hal_set_time(&at); run_ms(2500);
+        CHECK("one-off rings", !strcmp(nx_os_mode_name(), "alarm"));
+        CHECK("one-off kept while ringing", noctis_alarm_at(slot) != NULL);
+        tap(240, 314); run_ms(2500);
+        CHECK("one-off kept while snoozed", nx_os_snooze_time() && noctis_alarm_at(slot) != NULL);
+        run_ms(5000); CHECK("snoozed one-off doesn't ring again early", strcmp(nx_os_mode_name(), "alarm") != 0);
+
         printf(bad ? "%d FAILED\n" : "ALL PASS\n", bad);
         return bad;
     }
@@ -686,6 +545,30 @@ int main(int argc, char **argv)
         int due = noctis_alarm_due(q, &secs);
         printf("due slot=%d (saved %d) seconds_to_ring=%d, again=%d\n", due, slot, secs, noctis_alarm_due(q + 20, &secs));
         return 0;
+    }
+#ifdef NOCTIS_NX
+    if (argc > 2 && strcmp(argv[1], "--glowshots") == 0) {   /* the wake-up screen from first light on, and the big clock through the day */
+        char path[512]; int errs = 0, last = 0;
+        scripted = true; capture_ms = lv_tick_get(); lv_tick_set_cb(capture_tick);
+        uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done);
+        struct tm d = {.tm_year=126,.tm_mon=11,.tm_mday=20,.tm_hour=7,.tm_min=0};
+        hal_set_time(&d); noctis_start(); run_ms(2500);
+        nx_os_ring("Work");
+        static const int AT[] = {150, 700, 1500, 4000, 6500};
+        for (int i = 0; i < 5; i++) {
+            run_ms(AT[i] - last); last = AT[i];
+            snprintf(path, sizeof path, "%s/ring_%d.bmp", argv[2], i); save_bmp(lv_screen_active(), path);
+        }
+        nx_os_force("brief"); run_ms(2500);
+        snprintf(path, sizeof path, "%s/ring_after.bmp", argv[2]); save_bmp(lv_screen_active(), path);
+        static const int HR[] = {8, 13, 20, 23};
+        for (int i = 0; i < 4; i++) {
+            d.tm_hour = HR[i]; d.tm_min = 24; hal_set_time(&d); nx_os_force("idle"); run_ms(1500);
+            nx_os_force("clock"); run_ms(1600);
+            snprintf(path, sizeof path, "%s/clock_%02d.bmp", argv[2], HR[i]); save_bmp(lv_screen_active(), path);
+        }
+        printf("glowshots errs=%d\n", errs);
+        return errs ? 1 : 0;
     }
     if (argc > 2 && strcmp(argv[1], "--hubshots") == 0) {
         extern void hal_sim_wifi(int st);
@@ -729,31 +612,6 @@ int main(int argc, char **argv)
         swipe(240, 420, 240, 80); run_ms(500);
         if (strcmp(nx_os_mode_name(), "cards")) { printf("FAIL swipe up -> %s\n", nx_os_mode_name()); errs++; }
         snprintf(path, sizeof path, "%s/alarms.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Tap minimalist right arrow -> Bento Hub */
-        tap(460, 240); run_ms(500);
-        if (strcmp(nx_os_mode_name(), "hub")) { printf("FAIL arrow tap -> %s\n", nx_os_mode_name()); errs++; }
-        snprintf(path, sizeof path, "%s/hub.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Pomodoro */
-        nx_os_force("pomo"); run_ms(300);
-        tap(240, 420); run_ms(4000); /* Start and tick 4s */
-        snprintf(path, sizeof path, "%s/pomo.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Live Pomodoro badge on Control Center! */
-        nx_os_force("controls"); run_ms(300);
-        snprintf(path, sizeof path, "%s/controls_pomo.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Weather (populated live forecast check) */
-        nx_os_set_weather(true, 21.f, "Partly Cloudy", 24.f, 15.f);
-        nx_os_set_room(true, 22.f, 48.f);
-        nx_os_force("weather"); run_ms(400);
-        snprintf(path, sizeof path, "%s/weather.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Stopwatch: start, run 2.4s, lap, run 1.8s, lap, run 0.9s */
-        nx_os_force("stopwatch"); run_ms(300);
-        tap(240, 420); run_ms(2400);
-        tap(86, 420);  run_ms(1800);
-        tap(86, 420);  run_ms(900);
-        snprintf(path, sizeof path, "%s/stopwatch.bmp", argv[2]); save_bmp(lv_screen_active(), path);
-        /* Re-capture Hub showing live Pomodoro + live Weather + live Stopwatch! */
-        nx_os_force("hub"); run_ms(300);
-        snprintf(path, sizeof path, "%s/hub_live.bmp", argv[2]); save_bmp(lv_screen_active(), path);
         /* Morning Briefing Story Overhaul (seed weather + 2 upcoming events) */
         nx_os_set_weather(true, 21.f, "Partly Cloudy", 24.f, 15.f);
         struct tm e1t = d; e1t.tm_hour = 11; e1t.tm_min = 30;
@@ -797,6 +655,7 @@ int main(int argc, char **argv)
         printf("HUBSHOTS DONE errs=%d\n", errs);
         return errs;
     }
+#endif
     if (argc > 2 && strcmp(argv[1], "--shots") == 0) {
 #ifdef NOCTIS_NX
         {   /* first start: NOCTIS wakes up, looks around and introduces itself */
@@ -821,10 +680,10 @@ int main(int argc, char **argv)
             snprintf(path, sizeof path, "%s/shot_%d.bmp", argv[2], i);
             save_bmp(lv_screen_active(), path);
         }
-        for (int i = 0; i < 11; i++) {
+        for (int i = 0; i < 8; i++) {
+            if (i == 1 || i == 2) continue;    /* personality: SleepOS only */
             ui_no_anim = true;
-            hal_sim_calendar(i == 9);          /* Settings > Google Calendar: linked (9), not linked (10) */
-            noctis_onboarding_show(i > 9 ? 9 : i);
+            noctis_onboarding_show(i);
             ui_no_anim = false;
             for (int k = 0; k < 3; k++) lv_timer_handler();
             if (i == 3) {                      /* let the made-up scan finish */
@@ -868,13 +727,6 @@ int main(int argc, char **argv)
             save_bmp(lv_screen_active(), "C:/Users/katsa/AppData/Local/Temp/claude/shots_nx/noise_3.bmp");
             run_ms(1500);
             save_bmp(lv_screen_active(), "C:/Users/katsa/AppData/Local/Temp/claude/shots_nx/noise_4.bmp");
-        }
-        {   /* sunrise before an alarm: half way and full */
-            noctis_go_home(); run_ms(300); nx_os_dawn(.5f); run_ms(4000);
-            save_bmp(lv_screen_active(), "C:/Users/katsa/AppData/Local/Temp/claude/shots_nx/dawn_half.bmp");
-            nx_os_dawn(1.f); run_ms(4000);
-            save_bmp(lv_screen_active(), "C:/Users/katsa/AppData/Local/Temp/claude/shots_nx/dawn_full.bmp");
-            nx_os_dawn(0);
         }
 #endif
         /* the alarms pages, with a few alarms */

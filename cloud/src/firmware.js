@@ -1,3 +1,5 @@
+import { bedOf } from "./beds.js";
+
 // The device owns update eligibility, signature checks, scheduling, trial and rollback.
 // The phone can ask about software, not supply a download location, grant or image.
 const actions = new Set(["fwcheck", "fwinstall", "fwcancel", "fwauto"]);
@@ -35,10 +37,10 @@ export function requireFirmwareReply(reply) {
 // This must run inside the authenticated phone channel. Use the existing board
 // command path (owner check, request claim, sealed exchange and matching sequence).
 export async function firmwareRequest(bridge, board, owner, channel, rid, op, args) {
-  if (!owner || !bridge.bedside || bridge.bedside.board !== board.name)
+  if (!owner || !bedOf(bridge, board.name))
     throw new Error("Only this NOCTIS's linked owner can update it.");
   if (!isFirmwareOp(op)) throw new Error("Invalid software request.");
-  const result = await bridge.bedRequest(owner, channel, rid, op, args, board.timezone);
+  const result = await bridge.bedRequest(owner, channel, rid, op, args, board.timezone, board.name);
   if (!readFirmware(result)) throw new Error("Refresh Software to check NOCTIS.");
   bridge.snap.set(board.name, [Date.now(), result]);
   // A prior app snapshot must not replace the board's fresh answer.

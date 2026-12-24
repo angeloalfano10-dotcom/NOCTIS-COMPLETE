@@ -1,4 +1,5 @@
 import { randomHex, safeEqual, sha256hex, streamReadLimited } from "./crypto.js";
+import { authFailed, authLocked, authPassed, clientIp } from "./net.js";
 import { nowText } from "./time.js";
 
 // The control center API: one signed-in page for the bridge, the phones, the bedside NOCTIS and its updates.
@@ -16,34 +17,6 @@ async function signedIn(bridge, request, url) {
   if (!token || !secure) return false;
   const given = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
   return safeEqual(given, token);
-}
-
-function clientIp(request) {
-  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-}
-
-// Too many wrong tokens in a row lock the IP for a minute (persisted in DO storage when available).
-async function throttled(bridge, ip) {
-  const now = Date.now();
-  const key = `authfail:console:${ip}`;
-  const stored = await bridge.store?.get?.(key);
-  if (Array.isArray(stored)) return stored.filter((t) => t > now - 60000).length >= 10;
-  bridge.consoleFails = (bridge.consoleFails || []).filter((t) => t > now - 60000);
-  return bridge.consoleFails.length >= 10;
-}
-
-async function recordFail(bridge, ip) {
-  const now = Date.now();
-  const key = `authfail:console:${ip}`;
-  const existing = (await bridge.store?.get?.(key)) || [];
-  const next = existing.filter((t) => typeof t === "number" && t > now - 60000);
-  next.push(now);
-  await bridge.store?.put?.(key, next);
-  bridge.consoleFails = [...(bridge.consoleFails || []).filter((t) => t > now - 60000), now];
-}
-
-async function clearFail(bridge, ip) {
-  await bridge.store?.delete?.(`authfail:console:${ip}`);
 }
 
 async function snapshot(bridge, board) {
@@ -99,12 +72,12 @@ async function run(bridge, board, op, args) {
 
 export async function consoleRoute(bridge, request, url) {
   const ip = clientIp(request);
-  if (await throttled(bridge, ip)) return reply({ error: "Too many wrong tokens. Wait a minute." }, 429);
+  if (authLocked(bridge, "console", ip)) return reply({ error: "Too many wrong tokens. Wait a minute." }, 429);
   if (!(await signedIn(bridge, request, url))) {
-    await recordFail(bridge, ip);
+    authFailed(bridge, "console", ip);
     return reply({ error: "Sign in with the release token." }, 401);
   }
-  await clearFail(bridge, ip);
+  authPassed(bridge, "console", ip);
   const op = url.pathname.replace(/^\/admin\/console\//, "");
   const bed = bridge.bedside, board = bed && bridge.byName.get(bed.board);
   if (!board) return reply({ error: "No bedside NOCTIS is linked to this bridge yet." }, 409);

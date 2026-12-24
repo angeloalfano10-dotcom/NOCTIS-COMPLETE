@@ -9,6 +9,8 @@ import { fleet, ownerRelease, fleetProgress } from "./fleet.js";
 import { consolePage } from "./release-page.js";
 import { consoleRoute } from "./console.js";
 import { controlCommand, releaseFor } from "./control.js";
+import { authFailed, authLocked, authPassed, clientIp } from "./net.js";
+import { allBeds, bedOf, extraBeds, lineOf } from "./beds.js";
 import { isFirmwareOp, firmwareArgs, readFirmware, requireFirmwareReply, firmwareRequest } from "./firmware.js";
 import * as C from "./crypto.js";
 import * as T from "./time.js";
@@ -26,13 +28,17 @@ const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-
 const BOARD_FRESH_MS = 15000, BOARD_OFFLINE_MS = 120000;
 const TICK_MS = 25000;
 const PAIR_MAX_FAILS = 5;
+const PAIR_MISS_PER_IP = 10;         // codes that don't exist, tried from one address in 10 minutes
+const PAIR_MISS_TOTAL = 300;         // ... and from everywhere together: past this the live codes are withdrawn
+const DRAFT_MINUTES = 5;
+const DRAFT_READ_MS = 4000;          // nobody can hear a note and say yes faster than this
+const EMAIL_DAILY_LIMIT = 30;
+const FEED_RETRY_MS = 60000, FEED_EVERY_MS = 1800000;
+const AGENT_CONNECT_MS = 15000, AGENT_STABLE_MS = 60000;
+const SWEEP_MS = 3600000;
 const AI_DAILY_BOARD_LIMIT = 50;
 const AI_DAILY_GLOBAL_LIMIT = 500;
 const utf8 = new TextEncoder();
-
-function clientIp(request) {
-  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-}
 
 function isPlainObject(v) {
   return !!(v && typeof v === "object" && !Array.isArray(v));
@@ -97,6 +103,7 @@ export class Bridge3 {
     this.store = C.createEncryptedStore(ctx.storage, env);
     this.relay = new Relay();
     this.relay.onPublish = (topic, msg) => { this.onTopic(topic, msg).catch((e) => this.log("topic " + topic.slice(0, 20) + ": " + e.message)); };
+    this.relay.allowPost = (topic, ip) => this.allowPairGuess(topic, ip);
     this.relay.authorizeRead = (topic, request, url) => this.authorizeRelayRead(topic, request, url);
     this.lines = [];
     this.agents = new Map();         // board name -> {ws, open, last, delay}
@@ -114,22 +121,27 @@ export class Bridge3 {
     this.bedWait = null;
     this.claimQueue = Promise.resolve();
     this.lastSeq = 0;
+    this.beds = new Map();           // board name -> the private line of every clock after the first (beds.js)
+    this.drafts = new Map();         // board name -> the note waiting for the owner's yes
     this.ready = ctx.blockConcurrencyWhile(() => this.load());
   }
 
   boardSecretFor(board) {
-    if (!this.bedside?.key) return null;
-    if (board && this.bedside.board && this.bedside.board !== board.name) return null;
-    const k = String(this.bedside.key).trim();
-    if (!/^[a-fA-F0-9]{64}$/.test(k)) return null;
-    return C.unhex(k);
+    const k = String(bedOf(this, board?.name)?.key || "").trim();
+    return /^[a-fA-F0-9]{64}$/.test(k) ? C.unhex(k) : null;
   }
 
+  // Always sealed for that one clock. null when the clock has no key here: then nothing about the day is sent at all.
   async encodeFeedPayload(board, ev) {
-    const plaintext = JSON.stringify(ev);
     const secret = this.boardSecretFor(board);
-    if (!secret) return plaintext;
-    return C.seal(secret, plaintext, board.feed);
+    return secret ? C.seal(secret, JSON.stringify(ev), board.feed) : null;
+  }
+
+  async publishFeed(board, ev) {
+    const sealed = await this.encodeFeedPayload(board, ev);
+    if (sealed === null) return false;
+    this.relay.publish(board.feed, sealed, { quiet: true, keep: true });
+    return true;
   }
 
   async authorizeRelayRead(topic, request, url) {
@@ -168,9 +180,10 @@ export class Bridge3 {
         this.relay.protect(b.feed + "-cmd");
       }
     }
-    if (this.bedside?.topic) {
-      this.relay.protect(this.bedside.topic + "-in");
-      this.relay.protect(this.bedside.topic + "-out");
+    for (const bed of allBeds(this)) {
+      if (!bed.topic) continue;
+      this.relay.protect(bed.topic + "-in");
+      this.relay.protect(bed.topic + "-out");
     }
     for (const ch of Object.keys(this.st?.links || {})) {
       this.relay.protect(`noctis-app-${ch}-up`);
@@ -188,7 +201,10 @@ export class Bridge3 {
   async load() {
     const env = this.env;
     this.bedside = (await this.store.get("bedside")) || (env.SEED_BEDSIDE ? JSON.parse(env.SEED_BEDSIDE) : null);
-    this.boards = JSON.parse(env.BOARDS_JSON || "[]");
+    // a Cloudflare secret holds 5 KB, about ten clocks: more go in BOARDS_JSON_2 and BOARDS_JSON_3
+    this.boards = [env.BOARDS_JSON, env.BOARDS_JSON_2, env.BOARDS_JSON_3].flatMap((t) => JSON.parse(t || "[]"));
+    try { this.beds = extraBeds(env, this.bedside, this.boards, await this.store.get("bed_owners")); }
+    catch (e) { this.beds = new Map(); this.log("clock lines: " + e.message); }     // the first clock keeps working
     for (const b of this.boards) {
       b.timezone = b.timezone || env.DEFAULT_TZ || "Europe/Chisinau";
       if (b.mac) {
@@ -201,6 +217,8 @@ export class Bridge3 {
       this.dirty.add(b.user_id);
     }
     this.byName = new Map(this.boards.map((b) => [b.name, b]));
+    if (this.byName.size !== this.boards.length || new Set(this.boards.map((b) => b.user_id)).size !== this.boards.length)
+      this.log("WARNING: two boards share a name or a user_id, so they share one calendar and email account. Check BOARDS_JSON.");
     // Google straight (own consent screen, "offhours wants to access...") when its client is set; Composio otherwise
     this.cal = env.GOOGLE_CLIENT_ID ? new Google(env, this.store, env.PUBLIC_URL || "https://noctis-bridge.noctis-bridge.workers.dev")
       : env.COMPOSIO_API_KEY ? new Composio(env) : null;
@@ -215,13 +233,31 @@ export class Bridge3 {
       if (b && now - entry.made <= CODE_MINUTES * 60000) this.codes.set(entry.topic, { code: entry.code, board: b, made: entry.made, armed: entry.armed !== false });
     }
     this.protectKnownTopics();
-    await this.store.put("app_state", this.st);
-    if (this.bedside) await this.store.put("bedside", this.bedside);
-    if (!(await this.store.getAlarm())) await this.store.setAlarm(Date.now() + 1000);
+    try {
+      await this.store.put("app_state", this.st);
+      if (this.bedside) await this.store.put("bedside", this.bedside);
+      if (!(await this.store.getAlarm())) await this.store.setAlarm(Date.now() + 1000);
+    } catch (e) {                    // storage refuses writes: phones and clocks can still talk, the cron tick keeps us awake
+      this.log("saving at start failed: " + e.message);
+    }
   }
 
   async save() {
     await this.store.put("app_state", this.st);
+  }
+
+  async saveOwner(bed, owner) {
+    bed.owner = owner;
+    if (!this.store?.put) return;
+    if (bed === this.bedside) return this.store.put("bedside", bed);
+    await this.store.put("bed_owners", Object.fromEntries([...this.beds].filter(([, b]) => b.owner).map(([name, b]) => [name, b.owner])));
+  }
+
+  // false when the owner's phone is gone (unlinked, or the app was reinstalled): the next phone linked becomes the owner
+  async ownerStillLinked(bed) {
+    for (const [ch, lk] of Object.entries(this.st.links || {}))
+      if (lk.board === bed.board && (await C.sha256hex(ch)) === bed.owner) return true;
+    return false;
   }
 
   async saveCodes() {
@@ -247,6 +283,20 @@ export class Bridge3 {
     if (old.length) await this.store.delete(old);
   }
 
+  // Once an hour: day counters and used signatures that no longer matter.
+  async sweepOld(now = Date.now()) {
+    if (!this.store?.list || now - (this.lastSweep || 0) < SWEEP_MS) return;
+    this.lastSweep = now;
+    const today = new Date(now).toISOString().slice(0, 10);
+    const stale = { "authfail:": () => true, "pairfail:": (_k, v) => !Array.isArray(v) || !v.some((t) => t > now - CODE_MINUTES * 60000),
+      "ai_budget:": (k) => k.slice(10, 20) < today, "email_count:": (k) => k.slice(12, 22) < today,
+      "feedcmd_sig:": (_k, v) => !(Number(v) * 1000 > now - 900000) };
+    for (const [prefix, old] of Object.entries(stale)) {
+      const gone = [...(await this.store.list({ prefix, limit: 500 }))].filter(([k, v]) => old(k, v)).map(([k]) => k);
+      for (let i = 0; i < gone.length; i += 100) await this.store.delete(gone.slice(i, i + 100));
+    }
+  }
+
   // ------------------------------------------------------------------ HTTP
   async fetch(request) {
     await this.ready;
@@ -256,7 +306,7 @@ export class Bridge3 {
     if (url.pathname.startsWith("/admin/console/")) return consoleRoute(this,request,url);
     this.wake();
     if (url.pathname === "/_tick" || url.pathname === "/") {
-      return json({ ok: true, service: "noctis-bridge", agents: Object.fromEntries([...this.agents].map(([k, v]) => [k, !!v.open])) });
+      return json({ ok: true, service: "noctis-bridge", assistants: { connected: [...this.agents.values()].filter((a) => a.open).length, total: this.agents.size } });
     }
     if (url.pathname.startsWith("/admin/")) return this.admin(request, url);
     if (url.pathname.startsWith("/connect/") && this.cal instanceof Google) {      // a connect link: on to Google's page
@@ -275,6 +325,7 @@ export class Bridge3 {
         return page(`${TOOLKITS[toolkit]} connected`, (email ? email + " is linked to NOCTIS. " : "") + "You can close this page.");
       } catch (e) {
         this.log("google sign-in: " + e.message);
+        if (e.user) { this.connectLinks.delete(e.user); this.dirty.add(e.user); }   // that link is used up: NOCTIS shows a new code
         return page("Not connected", e.message, false);
       }
     }
@@ -284,33 +335,27 @@ export class Bridge3 {
 
   async admin(request, url) {
     const token = String(this.env.ADMIN_TOKEN || "").trim();
-    const now = Date.now();
     const ip = clientIp(request);
-    const failKey = `authfail:admin:${ip}`;
-    const storedFails = ((await this.store?.get?.(failKey)) || []).filter((t) => typeof t === "number" && t > now - 60000);
-    if (storedFails.length >= 10) return new Response("too many attempts", { status: 429 });
+    if (authLocked(this, "admin", ip)) return new Response("too many attempts", { status: 429 });
     const given = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
     if (!token || !(await C.safeEqual(given, token))) {
-      storedFails.push(now);
-      await this.store?.put?.(failKey, storedFails);
+      authFailed(this, "admin", ip);
       return new Response("no", { status: 401 });
     }
-    if (storedFails.length) await this.store?.delete?.(failKey);
+    authPassed(this, "admin", ip);
     if (url.pathname === "/admin/status") {
-      const owner = this.bedside && this.bedside.owner;
       const links = [];
-      for (const [ch, lk] of Object.entries(this.st.links)) links.push({ id: lk.id || null, linked: lk.linked, board: lk.board, owner: !!owner && (await C.sha256hex(ch)) === owner });
+      for (const [ch, lk] of Object.entries(this.st.links)) links.push({ id: lk.id || null, linked: lk.linked, board: lk.board, owner: await this.isOwner(ch, lk.board) });
       const seen = [...this.snap].map(([k, v]) => [k, Math.round((Date.now() - v[0]) / 1000) + " s ago"]);
       const rs = this.relay.stats();
       return json({ agents: Object.fromEntries([...this.agents].map(([k, v]) => [k, { open: !!v.open, last_message_s: Math.round((Date.now() - (v.last || 0)) / 1000) }])),
-        links, owners: await this.ownerSummary(), bedside: !!this.bedside, noctis_last_answer: seen, topics: rs.topics, relayTopics: rs.topics, relayLimit: rs.limit, log: this.lines.slice(-80) });
+        links, owners: await this.ownerSummary(), bedside: !!this.bedside, clocks: allBeds(this).map((b) => ({ board: b.board, owner: !!b.owner })), noctis_last_answer: seen, topics: rs.topics, relayTopics: rs.topics, relayLimit: rs.limit, log: this.lines.slice(-80) });
     }
     if (url.pathname === "/admin/backup" && request.method === "GET") {
       // Redacted disaster-recovery snapshot (no plaintext tokens, channel keys, or bedside key).
-      const owner = this.bedside && this.bedside.owner;
       const links = [];
       for (const [ch, lk] of Object.entries(this.st.links || {})) {
-        links.push({ id: lk.id || null, board: lk.board, linked: lk.linked, owner: !!owner && (await C.sha256hex(ch)) === owner });
+        links.push({ id: lk.id || null, board: lk.board, linked: lk.linked, owner: await this.isOwner(ch, lk.board) });
       }
       return json({
         exportedAt: new Date().toISOString(),
@@ -359,9 +404,9 @@ export class Bridge3 {
       const { id, linked } = body || {};
       const hits = Object.entries(this.st.links).filter(([, lk]) =>
         (typeof id === "string" && id && lk.id === id) || (id === undefined && lk.linked === linked));
-      if (hits.length !== 1 || !this.bedside) return json({ error: "Select one unique pairing record." }, 400);
-      this.bedside.owner = await C.sha256hex(hits[0][0]);
-      await this.store.put("bedside", this.bedside);
+      const bed = hits.length === 1 ? bedOf(this, hits[0][1].board) : null;
+      if (!bed) return json({ error: "Select one unique pairing record." }, 400);
+      await this.saveOwner(bed, await C.sha256hex(hits[0][0]));
       return json({ ok: true });
     }
     if (url.pathname === "/admin/restart" && request.method === "POST") {  // load newly deployed code (a busy object never idles)
@@ -369,7 +414,10 @@ export class Bridge3 {
       return json({ ok: true, restarting: true });
     }
     if (url.pathname === "/admin/code" && request.method === "POST") {    // a phone link code without asking NOCTIS
-      const b = this.boards[0];
+      let body = {};
+      try { body = JSON.parse((await request.text()) || "{}") || {}; } catch { return json({ error: "Invalid JSON." }, 400); }
+      const b = body.board === undefined ? this.boards[0] : this.byName.get(body.board);
+      if (!b) return json({ error: "No such board." }, 404);
       const code = await this.newCode(b);
       return json({ code });
     }
@@ -391,12 +439,14 @@ export class Bridge3 {
           catch { a.open = false; this.log(`[${name}] agent line lost`); }
         }
       }
-      await this.tickFeeds();
+      // A slow Google must not hold up the assistant lines: they are dropped after about 70 s of silence.
+      await Promise.race([this.tickFeeds(), sleep(15000)]);
       this.relay.tidy();
       const before = this.codes.size;
       for (const [t, c] of this.codes) if (Date.now() - c.made > CODE_MINUTES * 60000) this.codes.delete(t);
       if (this.codes.size !== before) await this.saveCodes();
       await this.pruneSeen();
+      await this.sweepOld();
       if (this.cal instanceof Google) await this.cal.pruneStates();
     } catch (e) {
       this.log("tick: " + e.message);
@@ -411,13 +461,16 @@ export class Bridge3 {
     if (!a) this.agents.set(board.name, (a = { open: false, connecting: false, delay: 1000, next: 0, last: 0 }));
     if (a.open || a.connecting || Date.now() < a.next) return;
     a.connecting = true;
+    const gaveUp = new AbortController();
+    const timer = setTimeout(() => gaveUp.abort(new Error("no answer")), AGENT_CONNECT_MS);
     try {
       const url = board.mcp_endpoint.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
-      const resp = await fetch(url, { headers: { Upgrade: "websocket" } });
+      const resp = await fetch(url, { headers: { Upgrade: "websocket" }, signal: gaveUp.signal });
+      clearTimeout(timer);
       const ws = resp.webSocket;
       if (!ws) throw new Error(`no websocket (HTTP ${resp.status})`);
       ws.accept();
-      Object.assign(a, { ws, open: true, last: Date.now(), delay: 1000 });
+      Object.assign(a, { ws, open: true, last: Date.now(), since: Date.now() });
       ws.addEventListener("message", (ev) => {
         a.last = Date.now();
         this.onMcp(board, ws, ev.data).catch((e) => this.log(`[${board.name}] mcp: ${e.message}`));
@@ -425,6 +478,7 @@ export class Bridge3 {
       const down = (why) => {
         if (a.ws !== ws || !a.open) return;
         a.open = false;
+        if (Date.now() - a.since > AGENT_STABLE_MS) a.delay = 1000;   // a line that drops at once is asked less and less often
         a.next = Date.now() + a.delay;
         a.delay = Math.min(a.delay * 2, 60000);
         this.log(`[${board.name}] agent disconnected (${why}), retrying in ${Math.round((a.next - Date.now()) / 1000)} s`);
@@ -438,6 +492,7 @@ export class Bridge3 {
       a.delay = Math.min(a.delay * 2, 60000);
       this.log(`[${board.name}] agent connect failed: ${e.message}`);
     } finally {
+      clearTimeout(timer);
       a.connecting = false;
     }
   }
@@ -451,7 +506,7 @@ export class Bridge3 {
     let msg;
     try { msg = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)); } catch { return; }
     const { method, id } = msg;
-    if (id === undefined || id === null) return;
+    if (id === undefined || id === null || !method) return;
     let result;
     if (method === "initialize") {
       result = { protocolVersion: (msg.params && msg.params.protocolVersion) || "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "noctis", version: "2.0" } };
@@ -461,13 +516,13 @@ export class Bridge3 {
     } else if (method === "tools/call") {
       const p = msg.params || {};
       const name = p.name || "", args = p.arguments || {};
-      this.log(`[${board.name}] ${name} ${JSON.stringify(args).slice(0, 160)}`);
+      this.log(`[${board.name}] ${name} (${Object.keys(args).join(", ").slice(0, 120)})`);   // never the values: they are someone's day and letters
       let text, err;
       try {
         const out = await this.callTool(board, name, args);
         text = fitToolResult(out, MAX_RESULT);
         err = !!(out && typeof out === "object" && "error" in out);
-        if (err) this.log(`[${board.name}] ${name} -> ${text.slice(0, 160)}`);
+        if (err) this.log(`[${board.name}] ${name} -> ${name === "email.send" ? "not sent" : text.slice(0, 160)}`);
       } catch (e) {
         this.log(`[${board.name}] ${name} failed: ${e.message}`);
         text = JSON.stringify({ error: String(e.message).slice(0, 300) });
@@ -486,7 +541,7 @@ export class Bridge3 {
   async callTool(board, name, args) {
     if (name === "noctis.apply_voice") {
       const out = await this.applyVoice(board.agent_id, args.voice || "");
-      if (out.ok) this.updateOwner(board.name, (o) => { (o.settings = o.settings || {}).voice = title(String(args.voice || "").trim()); });
+      if (out.ok) await this.updateOwner(board.name, (o) => { (o.settings = o.settings || {}).voice = title(String(args.voice || "").trim()); });
       return out;
     }
     if (["noctis.link_phone", "noctis.get_owner_settings", "noctis.remember_setting", "email.send"].includes(name)) return this.callAppTool(board, name, args);
@@ -537,9 +592,15 @@ export class Bridge3 {
       const r = await fetch(XIAOZHI_API + path, { method, signal: AbortSignal.timeout(20000),
         headers: { Authorization: "Bearer " + this.env.XIAOZHI_CONSOLE_TOKEN, "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body) });
-      return r.json();
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j) {
+        this.log(`voice service answered ${r.status}` + (r.status === 401 ? ": XIAOZHI_CONSOLE_TOKEN has probably run out" : ""));
+        throw new Error("The voice service didn't answer. Try again in a few minutes.");
+      }
+      return j;
     };
-    const a = (await x("GET", `/agents/${agentId}`)).data.agent;
+    const a = (await x("GET", `/agents/${agentId}`)).data?.agent;
+    if (!a) return { error: "The voice service doesn't know this NOCTIS." };
     if (a.tts_voice === v) return { ok: true, message: `Already using ${title(voice)}.` };
     const cfg = {};
     for (const k of ["language", "character", "asr_speed", "tts_speech_speed", "tts_pitch", "llm_model", "memory_type", "mcp_endpoints", "knowledge_base_ids"]) cfg[k] = a[k];
@@ -552,7 +613,7 @@ export class Bridge3 {
 
   // ------------------------------------------------------------------ Google Calendar
   eventOut(e, tz) {
-    const out = { id: e.id, title: e.summary || "(no title)", start: T.sayTime(e.start || {}, tz), end: T.sayTime(e.end || {}, tz),
+    const out = { id: e.id, title: cleanSnippet(e.summary, 100) || "(no title)", start: T.sayTime(e.start || {}, tz), end: T.sayTime(e.end || {}, tz),
       start_local: T.localIso(e.start || {}, tz) };
     if (["private", "confidential"].includes(e.visibility)) out.private = true;
     if (Number.isInteger(e.travelMinutes) && e.travelMinutes > 0 && e.travelMinutes <= 1440)
@@ -700,30 +761,39 @@ export class Bridge3 {
   }
 
   async tickFeeds() {
-    for (const b of this.boards) {
-      if (!b.feed) continue;
-      const f = this.feeds.get(b.user_id) || { ev: null, read: 0, sent: 0 };
-      const notLinked = f.ev && !f.ev.linked;
-      if (this.dirty.has(b.user_id) || Date.now() - f.read > (notLinked ? 20000 : 1800000)) {
+    await Promise.all(this.boards.filter((b) => b.feed).map((b) => this.tickFeed(b)));
+  }
+
+  async tickFeed(b) {
+    const f = this.feeds.get(b.user_id) || { ev: null, read: 0, sent: 0, fails: 0 };
+    this.feeds.set(b.user_id, f);
+    if (f.busy) return;                                  // the last read is still waiting for Google
+    f.busy = true;
+    try {
+      const every = f.fails ? Math.min(FEED_RETRY_MS * 2 ** (f.fails - 1), FEED_EVERY_MS) : f.ev && !f.ev.linked ? 20000 : FEED_EVERY_MS;
+      if ((this.dirty.has(b.user_id) && !f.fails) || Date.now() - f.read > every) {
         this.dirty.delete(b.user_id);
         f.read = Date.now();
         try {
           const ev = await this.boardEvents(b);
+          f.fails = 0;
           if (JSON.stringify(ev) !== JSON.stringify(f.ev)) {
             f.ev = ev;
-            this.relay.publish(b.feed, await this.encodeFeedPayload(b, ev), { quiet: true, keep: true });
+            const sent = await this.publishFeed(b, ev);
             f.sent = Date.now();
-            this.log(`[${b.name}] ${ev.events.length} upcoming events sent to the board`);
+            this.log(sent ? `[${b.name}] ${ev.events.length} upcoming events sent to the board` : `[${b.name}] no key for this clock, so its calendar is not sent`);
           }
         } catch (e) {
+          f.fails = (f.fails || 0) + 1;                  // asked again in 1, 2, 4... minutes, not in half an hour
           this.log(`[${b.name}] reading events failed: ${e.message.slice(0, 160)}`);
         }
       }
       if (f.ev && Date.now() - f.sent > 6 * 3600000) {
-        this.relay.publish(b.feed, await this.encodeFeedPayload(b, f.ev), { quiet: true, keep: true });
+        await this.publishFeed(b, f.ev);
         f.sent = Date.now();
       }
-      this.feeds.set(b.user_id, f);
+    } finally {
+      f.busy = false;
     }
   }
 
@@ -733,7 +803,8 @@ export class Bridge3 {
     const m = /^noctis-app-([0-9a-f]{32})-up$/.exec(topic);
     if (m) return this.appMessage(m[1], topic, msg);
     if (topic.endsWith("-out")) fleetProgress(this,topic,msg.message).catch(()=>{});
-    if (this.bedside && topic === this.bedside.topic + "-out") return this.bedReply(topic, msg);
+    const bed = allBeds(this).find((b) => topic === b.topic + "-out");
+    if (bed) return this.bedReply(topic, msg, bed);
     for (const b of this.boards) {
       if (b.feed && topic === b.feed + "-cmd") {
         await this.handleFeedCommand(b, msg);
@@ -792,7 +863,7 @@ export class Bridge3 {
     f.read = Date.now();
     f.sent = Date.now();
     this.feeds.set(board.user_id, f);
-    this.relay.publish(board.feed, await this.encodeFeedPayload(board, ev), { quiet: true, keep: true });
+    await this.publishFeed(board, ev);
     this.log(`[${board.name}] executed signed calendar_disconnect`);
     return true;
   }
@@ -806,6 +877,23 @@ export class Bridge3 {
     await this.saveCodes();
     this.log(`[${board.name}] phone link code made (valid ${CODE_MINUTES} minutes)`);
     return code;
+  }
+
+  // A code that doesn't exist was tried. Someone mistyping does this once or twice; anything more is refused.
+  allowPairGuess(topic, ip) {
+    if (!topic.startsWith("noctis-pair-") || this.codes.has(topic)) return true;
+    const cut = Date.now() - CODE_MINUTES * 60000;
+    const misses = (this.pairMisses = (this.pairMisses || []).filter((m) => m.at > cut));
+    if (misses.filter((m) => m.ip === ip).length >= PAIR_MISS_PER_IP) return false;
+    misses.push({ ip, at: Date.now() });
+    if (misses.length < PAIR_MISS_TOTAL) return true;
+    this.pairMisses = [];
+    if (this.codes.size) {
+      this.codes.clear();
+      this.log("too many wrong link codes: the open ones were withdrawn");
+      this.saveCodes().catch((e) => this.log("saving link codes failed: " + e.message));
+    }
+    return false;
   }
 
   publishPairError(topic, nonce, error) {
@@ -854,9 +942,9 @@ export class Bridge3 {
       this.relay.protect(`noctis-app-${channel}-dn`);
       await this.save();
       // Only promote the first paired device to alarm owner during an explicitly armed pairing window.
-      if (c.armed && this.bedside && this.bedside.board === c.board.name && !this.bedside.owner) {
-        this.bedside.owner = await C.sha256hex(channel);
-        if (this.store?.put) await this.store.put("bedside", this.bedside);
+      const bed = bedOf(this, c.board.name);
+      if (c.armed && bed && !(bed.owner && (await this.ownerStillLinked(bed)))) {
+        await this.saveOwner(bed, await C.sha256hex(channel));
         this.log(`[${c.board.name}] first paired device promoted to alarm owner`);
       }
       const inner = JSON.stringify({ channel, board: c.board.display_name || "NOCTIS" });
@@ -936,9 +1024,14 @@ export class Bridge3 {
     return (this.st.owners[name] = this.st.owners[name] || {});
   }
 
-  updateOwner(name, change) {
+  // "Saved" is only said once it is.
+  async updateOwner(name, change) {
     change(this.owner(name));
-    this.save().catch((e) => this.log(`[${name}] saving owner state failed: ${e.message}`));
+    try { await this.save(); }
+    catch (e) {
+      this.log(`[${name}] saving owner state failed: ${e.message}`);
+      throw new Error("NOCTIS's server couldn't save that. Try again in a minute.");
+    }
   }
 
   settingsOf(name) {
@@ -952,7 +1045,7 @@ export class Bridge3 {
     const c = this.conns.get(k);
     if (c && Date.now() - c[0] < 30000) linked = c[1];
     else {
-      try { linked = await this.cal.connected(board.user_id, tk); } catch { linked = false; }
+      try { linked = await this.cal.connected(board.user_id, tk); } catch { linked = !!c?.[1]; }   // no answer is not "disconnected"
       this.conns.set(k, [Date.now(), linked]);
     }
     let account = "";
@@ -976,13 +1069,21 @@ export class Bridge3 {
   }
 
   async isOwner(channel, name) {
-    const b = this.bedside;
-    return !!(b && b.board === name && b.owner && (await C.sha256hex(channel)) === b.owner);
+    const b = bedOf(this, name);
+    return !!(b && b.owner && (await C.sha256hex(channel)) === b.owner);
   }
 
   isLinked(channel, name) {
     const lk = this.st?.links?.[channel];
     return !!(lk && lk.board === name);
+  }
+
+  async countEmail(boardName) {
+    if (!this.store?.get || !this.store?.put) return;
+    const key = `email_count:${new Date().toISOString().slice(0, 10)}:${boardName}`;
+    const count = Number(await this.store.get(key)) || 0;
+    if (count >= EMAIL_DAILY_LIMIT) throw new Error("NOCTIS has sent as many notes as it may in one day. Try again tomorrow.");
+    await this.store.put(key, count + 1);
   }
 
   async consumeAiBudget(boardName) {
@@ -1013,9 +1114,11 @@ export class Bridge3 {
       const owner = await this.isOwner(channel, board.name);
       const linked = this.isLinked(channel, board.name);
       const canSyncAlarms = owner || linked;
+      // CLAUDE.md: every phone or tablet linked to a clock may sync its alarms and start or end its night
+      const sharedOps = ["alarms", "inspect", "start", "finish", "receipt"];
       const unlinkedOwnerOps = ["settings", "contacts", "connect", "disconnect", "events", "agenda"];
-      const allowUnlinkedOwner = !this.bedside && linked && unlinkedOwnerOps.includes(op);
-      if (["pulse","retryUpdate","continue","chat","connect","disconnect","events","settings","contacts","agenda","start","finish","receipt"].includes(op) && !owner && !allowUnlinkedOwner)
+      const allowUnlinkedOwner = !bedOf(this, board.name) && linked && unlinkedOwnerOps.includes(op);
+      if (["pulse","retryUpdate","continue","chat","connect","disconnect","events","settings","contacts","agenda"].includes(op) && !owner && !allowUnlinkedOwner)
         throw new Error("Owner access required.");
       if (op === "inspect" && !canSyncAlarms) throw new Error("Pair this device with NOCTIS to sync alarms.");
       if (isFirmwareOp(op)) {
@@ -1024,7 +1127,7 @@ export class Bridge3 {
         await this.claim(channel,rid);
         if (!args.hash || !(out.release=await ownerRelease(this,board.name,args.hash))) throw Error("No queued release.");
       } else if (op === "pulse") {
-        const p = this.pulse;
+        const p = lineOf(this, bedOf(this, board.name)).pulse;
         if (p && p.board === board.name && Date.now()-p.ts < 110000) {
           out.mode = p.mode; out.progress = p.progress; out.seen = Math.floor(p.ts/1000);
         }
@@ -1046,8 +1149,8 @@ export class Bridge3 {
         if (!answer?.response) throw new Error("No answer yet. Try again.");
         out.answer = String(answer.response).slice(0,750);
       } else if (["alarms", "wake", "start", "finish", "receipt", "control","chat","inspect"].includes(op)) {
-        const allowBoard = owner || (canSyncAlarms && (op === "alarms" || op === "inspect"));
-        const result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz);
+        const allowBoard = owner || (canSyncAlarms && sharedOps.includes(op));
+        const result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name);
         if (op === "alarms" || op === "control" || op === "inspect") {
           this.snap.set(board.name, [Date.now(), result]);
           out.state = { ...(await this.appState(board)), ...result };
@@ -1057,7 +1160,7 @@ export class Bridge3 {
         }
       } else if (op === "hello") {
         const who = req.who || {};
-        if (owner && who && Object.keys(who).length) this.updateOwner(board.name, (o) => { o.who = { name: String(who.name || "").slice(0, 60), email: String(who.email || "").slice(0, 120) }; });
+        if (owner && who && Object.keys(who).length) await this.updateOwner(board.name, (o) => { o.who = { name: String(who.name || "").slice(0, 60), email: String(who.email || "").slice(0, 120) }; });
         if (args.fresh) this.snap.delete(board.name);
         if (canSyncAlarms) {
           const [appSt, boardSt] = await Promise.all([this.appState(board), this.boardSnapshot(channel, board)]);
@@ -1068,11 +1171,17 @@ export class Bridge3 {
         }
       } else if (op === "settings") {
         const nw = cleanSettings(args);
-        const old = this.settingsOf(board.name);
-        this.updateOwner(board.name, (o) => { o.settings = { ...(o.settings || {}), ...nw }; });
-        if (nw.voice && nw.voice !== old.voice && this.env.XIAOZHI_CONSOLE_TOKEN) {
-          const r = await this.applyVoice(board.agent_id, nw.voice);
-          if (r.error) this.log(`[${board.name}] voice change from the app: ${r.error}`);
+        const newVoice = nw.voice && nw.voice !== this.settingsOf(board.name).voice && this.env.XIAOZHI_CONSOLE_TOKEN ? nw.voice : "";
+        if (newVoice) delete nw.voice;           // kept only once NOCTIS really speaks with it, so choosing it again tries again
+        await this.updateOwner(board.name, (o) => { o.settings = { ...(o.settings || {}), ...nw }; });
+        if (newVoice) {
+          let r;
+          try { r = await this.applyVoice(board.agent_id, newVoice); } catch (e) { r = { error: e.message }; }
+          if (r.error) {
+            this.log(`[${board.name}] voice change from the app: ${r.error}`);
+            throw new Error("The voice couldn't be changed right now. Your other settings are saved.");
+          }
+          await this.updateOwner(board.name, (o) => { o.settings = { ...(o.settings || {}), voice: newVoice }; });
         }
         out.state = await this.appState(board);
       } else if (op === "contacts") {
@@ -1081,7 +1190,7 @@ export class Bridge3 {
           const name = String(c.name || "").trim().slice(0, 40), email = String(c.email || "").trim().slice(0, 120);
           if (name && EMAIL_RE.test(email) && people.every((p) => p.name.toLowerCase() !== name.toLowerCase())) people.push({ name, email });
         }
-        this.updateOwner(board.name, (o) => { o.contacts = people; });
+        await this.updateOwner(board.name, (o) => { o.contacts = people; });
         out.state = await this.appState(board);
       } else if (op === "connect" || op === "disconnect") {
         const tk = args.toolkit;
@@ -1115,17 +1224,20 @@ export class Bridge3 {
       } else if (op === "agenda") {
         // Apple Calendar lives on the iPhone: the app reads it there and sends the next days here, read-only.
         const list = this.agendaRows(args.list, tz);
-        this.updateOwner(board.name, (o) => { if (args.on) o.agenda = { at: Date.now(), on: true, events: list }; else delete o.agenda; });
+        await this.updateOwner(board.name, (o) => { if (args.on) o.agenda = { at: Date.now(), on: true, events: list }; else delete o.agenda; });
         this.dirty.add(board.user_id);
         this.log(`[${board.name}] Apple Calendar from the app: ${args.on ? list.length + " events" : "off"}`);
         out.state = await this.appState(board);
       } else if (op === "forget") {
-        if (this.bedside?.board === board.name && !owner) throw new Error("Owner access required.");
+        if (bedOf(this, board.name) && !owner) throw new Error("Owner access required.");
         // "Delete account and data" and "Turn off sharing": everything this bridge holds for the owner goes, then the link
         Object.assign(out, await this.forgetOwner(channel, board));
       } else if (op === "unlink") {
         delete this.st.links[channel];
+        this.relay?.unprotect?.(`noctis-app-${channel}-up`);
+        this.relay?.unprotect?.(`noctis-app-${channel}-dn`);
         await this.save();
+        if (owner) await this.saveOwner(bedOf(this, board.name), null);   // the next phone linked becomes the owner
         this.log(`[${board.name}] a phone unlinked itself`);
       } else {
         throw new Error(`Unknown request ${op}.`);
@@ -1168,9 +1280,10 @@ export class Bridge3 {
     this.dirty.add(user);
     this.snap.delete(board.name);
     if (this.lastRead) delete this.lastRead[channel];
-    if (this.bedside && this.bedside.owner && (await C.sha256hex(channel)) === this.bedside.owner) {
-      this.bedside.owner = null;
-      await this.store.put("bedside", this.bedside);
+    this.drafts?.delete(board.name);
+    const bed = bedOf(this, board.name);
+    if (bed?.owner && (await C.sha256hex(channel)) === bed.owner) {
+      await this.saveOwner(bed, null);
       gone.push("alarm owner");
     }
     for (const [ch, lk] of Object.entries(this.st.links || {})) {
@@ -1191,7 +1304,7 @@ export class Bridge3 {
     let seen = this.snap.get(name);
     const refresh = async () => {
       this.refreshing.add(name);
-      try { this.snap.set(name, [Date.now(), await this.bedRequest(true, channel, "", "read", {}, board.timezone)]); }
+      try { this.snap.set(name, [Date.now(), await this.bedRequest(true, channel, "", "read", {}, board.timezone, name)]); }
       catch (e) { this.log(`[${name}] snapshot refresh: ${e.message}`); }
       finally { this.refreshing.delete(name); }
     };
@@ -1300,40 +1413,41 @@ export class Bridge3 {
     return next;
   }
 
-  async _acquireBed(waitFor) {
-    if (!this.bedBusy) { this.bedBusy = true; return; }
+  async _acquireBed(waitFor, line = this) {
+    if (!line.bedBusy) { line.bedBusy = true; return; }
     await new Promise((resolve, reject) => {
       const waiter = {
         resolve: () => { clearTimeout(timer); resolve(); },
         reject: (err) => { clearTimeout(timer); reject(err); },
       };
       const timer = setTimeout(() => {
-        const idx = (this.bedQueue || []).indexOf(waiter);
-        if (idx >= 0) this.bedQueue.splice(idx, 1);
+        const idx = (line.bedQueue || []).indexOf(waiter);
+        if (idx >= 0) line.bedQueue.splice(idx, 1);
         reject(new Error("NOCTIS is syncing. Try again in a moment."));
       }, waitFor);
-      (this.bedQueue = this.bedQueue || []).push(waiter);
+      (line.bedQueue = line.bedQueue || []).push(waiter);
     });
-    this.bedBusy = true;
+    line.bedBusy = true;
   }
 
-  _releaseBed() {
-    this.bedBusy = false;
-    this.bedOp = null;
-    const next = this.bedQueue?.shift();
+  _releaseBed(line = this) {
+    line.bedBusy = false;
+    line.bedOp = null;
+    const next = line.bedQueue?.shift();
     if (next) next.resolve();
   }
 
-  async bedRequest(owner, channel, rid, op, args, zone) {
-    if (!owner || !this.bedside) throw new Error("Only the owner’s linked phone can do that.");
+  async bedRequest(owner, channel, rid, op, args, zone, boardName = this.bedside?.board) {
+    const bed = bedOf(this, boardName), line = lineOf(this, bed);
+    if (!owner || !bed) throw new Error("Only the owner’s linked phone can do that.");
     // A background refresh ("read") never makes a person's action wait: it is dropped at once, and the action waits for
     // the line (up to 30 s) instead of giving up after 9 s with "NOCTIS is syncing".
     const background = op === "read";
-    if (!background && this.bedBusy && this.bedOp === "read" && this.bedWait) this.bedWait.resolve(null);
+    if (!background && line.bedBusy && line.bedOp === "read" && line.bedWait) line.bedWait.resolve(null);
     // Software requests have a 30 s client timeout and a 24 s board round trip.
     const waitFor = background ? 1000 : isFirmwareOp(op) ? 2000 : 30000;
-    await this._acquireBed(waitFor);
-    this.bedOp = op;
+    await this._acquireBed(waitFor, line);
+    line.bedOp = op;
     try {
       const cmd = { op };
       if (op === "alarms") {
@@ -1344,7 +1458,7 @@ export class Bridge3 {
       } else if (isFirmwareOp(op)) {
         Object.assign(cmd, firmwareArgs(op, args));
       } else if (op === "control") {
-        Object.assign(cmd, controlCommand(args, zone, releaseFor(this.env,this.bedside.board)));
+        Object.assign(cmd, controlCommand(args, zone, releaseFor(this.env, bed.board)));
       } else if (op === "wake") {
         if (args.why !== "light" || !/^[a-zA-Z0-9_-]{1,32}$/.test(String(args.id || ""))) throw new Error("Invalid wake request.");
         cmd.id = args.id;
@@ -1362,11 +1476,11 @@ export class Bridge3 {
       }
       if (op !== "read") await this.claim(channel, rid);
       let result;
-      try { result = await this.exchange(cmd, zone); }
+      try { result = await this.exchange(cmd, zone, bed); }
       catch (e) {
         // Bringing a night home and fetching the last chat can be asked twice safely: the board answers the same again.
         if (!["finish", "receipt", "chat"].includes(op) || !/hasn.t confirmed/.test(e.message)) throw e;
-        result = await this.exchange(cmd, zone);
+        result = await this.exchange(cmd, zone, bed);
       }
       if (isFirmwareOp(op)) requireFirmwareReply(result);
       if (op === "read" || op === "alarms" || op === "control" || isFirmwareOp(op)) {
@@ -1386,59 +1500,60 @@ export class Bridge3 {
         result.start = stamp;
       }
       const out = {};
-      if (op === "finish" && Number.isInteger(result.slices) && this.bedside.topic)
-        out.reportDevice = await C.sha256hex("night-v1/" + this.bedside.topic);
+      if (op === "finish" && Number.isInteger(result.slices) && bed.topic)
+        out.reportDevice = await C.sha256hex("night-v1/" + bed.topic);
       for (const k of ["start", "wake", "data", "slices", "received"]) if (k in result) out[k] = result[k];
       return out;
     } finally {
-      this._releaseBed();
+      this._releaseBed(line);
     }
   }
 
-  async exchange(command, zone) {
-    const key = C.unhex(this.bedside.key);
-    const topic = this.bedside.topic;
+  async exchange(command, zone, bed = this.bedside) {
+    const key = C.unhex(bed.key);
+    const topic = bed.topic, line = lineOf(this, bed);
     const seq = Math.max(Date.now() * 1000, this.lastSeq + 1);
     this.lastSeq = seq;
     if (this.store?.put) await Promise.resolve(this.store.put("last_seq", seq)).catch((e) => this.log?.("last_seq save failed: " + e.message));
     command.seq = seq;
     command.wall = T.wallSeconds(zone);
     const up = topic + "-in";
-    const ms = command.op === "wake" ? 9000 : command.op === "read" ? 10000 : 24000;   // give slower Wi-Fi/hotspots enough headroom to answer
+    const ms = command.op === "wake" ? 9000 : command.op === "read" ? 20000 : 24000;   // an idle clock only looks every 15 s
     let timer;
-    const waits = (this.bedWaits = this.bedWaits || new Map());
+    const waits = (line.bedWaits = line.bedWaits || new Map());
     const got = new Promise((resolve) => {
       const finish = (v) => { clearTimeout(timer); waits.delete(seq); resolve(v); };
       const waiter = { seq, resolve: finish };
       waits.set(seq, waiter);
-      this.bedWait = waiter;
+      line.bedWait = waiter;
       timer = setTimeout(() => finish(null), ms);
     });
     // NOCTIS merge. The clock checks the envelope age against local wall seconds before
     // processing the authenticated command. Keep relay retention on UTC milliseconds.
     this.relay.publish(up, await C.seal(key, JSON.stringify(command), up), { quiet: true, boardWall: command.wall });
     const result = await got;
-    if (this.bedWait && this.bedWait.seq === seq) this.bedWait = null;
+    if (line.bedWait && line.bedWait.seq === seq) line.bedWait = null;
     if (!result) throw new Error("NOCTIS hasn’t confirmed. Check its screen and refresh before trying again.");
     if ("error" in result) throw new Error(result.error);
     return result;
   }
 
-  async bedReply(dn, msg) {
-    const data = await C.unseal(C.unhex(this.bedside.key), msg.message, dn);
+  async bedReply(dn, msg, bed = this.bedside) {
+    const line = lineOf(this, bed);
+    const data = await C.unseal(C.unhex(bed.key), msg.message, dn);
     if (!data) return;
     let result;
     try { result = JSON.parse(data); } catch { return; }
     // NOCTIS merge. A local edit invalidates the cached list. Only paired devices'
     // sealed channels receive a hint. A normal authenticated read supplies the data.
     if (Number.isSafeInteger(result.alarmRevision)) {
-      const board = this.byName.get(this.bedside.board);
+      const board = this.byName.get(bed.board);
       if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(board.timezone) - result.wall) > T.BOARD_WALL_DRIFT_S ||
           result.alarmRevision <= 0 || result.alarmRevision > 0xffffffff) return;
       const cached = this.snap.get(board.name)?.[1]?.revision;
       if (cached != null && result.alarmRevision < cached) return;
       if (cached !== result.alarmRevision) this.snap.delete(board.name);
-      if (this.notifiedRevision === result.alarmRevision) return;
+      if (line.notifiedRevision === result.alarmRevision) return;
       // Broadcast alarm revision hints to EVERY paired device (phone, iPad, etc.), isolated per link.
       for (const [channel, link] of Object.entries(this.st.links || {})) {
         if (link.board !== board.name || !link.key) continue;
@@ -1451,15 +1566,15 @@ export class Bridge3 {
           this.log?.(`[${board.name}] alarmRevision notify failed for link: ${e.message}`);
         }
       }
-      this.notifiedRevision = result.alarmRevision;
+      line.notifiedRevision = result.alarmRevision;
       return;
     }
     if (Number.isSafeInteger(result.stateRevision)) {
-      const board = this.byName.get(this.bedside.board);
+      const board = this.byName.get(bed.board);
       if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(board.timezone) - result.wall) > T.BOARD_WALL_DRIFT_S ||
           result.stateRevision <= 0 || result.stateRevision > 0xffffffff) return;
       this.snap.delete(board.name);
-      if (this.notifiedStateRevision === result.stateRevision) return;
+      if (line.notifiedStateRevision === result.stateRevision) return;
       for (const [channel, link] of Object.entries(this.st.links || {})) {
         if (link.board !== board.name || !link.key) continue;
         try {
@@ -1471,16 +1586,16 @@ export class Bridge3 {
           this.log?.(`[${board.name}] stateRevision notify failed for link: ${e.message}`);
         }
       }
-      this.notifiedStateRevision = result.stateRevision;
+      line.notifiedStateRevision = result.stateRevision;
       return;
     }
     if (Number.isInteger(result.pulse) && result.pulse>=0 && result.pulse<=7) {
-      const board = this.byName.get(this.bedside.board);
+      const board = this.byName.get(bed.board);
       if (board && Math.abs(T.wallSeconds(board.timezone)-result.wall)<=T.BOARD_WALL_DRIFT_S)
-        this.pulse = {board:board.name, mode:result.pulse, progress:result.progress, ts:Date.now()};
+        line.pulse = {board:board.name, mode:result.pulse, progress:result.progress, ts:Date.now()};
       return;
     }
-    const waiter = this.bedWaits?.get(result.seq) || (this.bedWait && result.seq === this.bedWait.seq ? this.bedWait : null);
+    const waiter = line.bedWaits?.get(result.seq) || (line.bedWait && result.seq === line.bedWait.seq ? line.bedWait : null);
     if (waiter) waiter.resolve(result);
   }
 
@@ -1498,7 +1613,11 @@ export class Bridge3 {
     return out;
   }
 
+  // Two steps, so nothing leaves on the assistant's word alone: the first call only writes the note down and hands it back
+  // to be read aloud; the second names that note and sends exactly what was read. One note, one email, however often it asks.
   async sendEmail(board, a) {
+    const drafts = (this.drafts = this.drafts || new Map());
+    if (a.draft_id) return this.sendDraft(board, drafts.get(board.name), String(a.draft_id).trim());
     const people = this.owner(board.name).contacts || [];
     const to = String(a.to || "").trim().toLowerCase();
     let hit = people.find((p) => [p.name.toLowerCase(), p.email.toLowerCase()].includes(to));
@@ -1511,19 +1630,46 @@ export class Bridge3 {
     }
     if (!hit) {
       const names = people.map((p) => p.name).join(", ") || "nobody yet";
-      return { error: `${a.to} isn't in the owner's people list, so NOCTIS won't email them. People: ${names}. The owner can add someone in the offhours app (Connections > People).` };
+      return { error: `${a.to || "That person"} isn't in the owner's people list, so NOCTIS won't email them. People: ${names}. The owner can add someone in the offhours app (Connections > People).` };
     }
     if (!(await this.cal.connected(board.user_id, "gmail"))) return { error: "Gmail isn't connected. The owner can connect it in the offhours app, under Connections." };
     const body = String(a.body || "").trim();
     if (!body) return { error: "The note is empty." };
-    const subject = String(a.subject || "").trim() || body.slice(0, 50) + (body.length > 50 ? "..." : "");
+    if (body.length > 2000) return { error: "The note is too long to read aloud. Keep it under 2000 characters." };
+    const subject = (String(a.subject || "").replace(/\s+/g, " ").trim() || body.replace(/\s+/g, " ").slice(0, 50) + (body.length > 50 ? "..." : "")).slice(0, 120);
+    const draft = { id: C.randomHex(4), to: hit, subject, body, made: Date.now(), state: "waiting" };
+    drafts.set(board.name, draft);
+    return { sent: false, draft_id: draft.id, to: hit.name, subject, body,
+      next: "NOT sent yet. Read this note to the owner word for word and ask 'Send it?'. Only after they answer yes, call email.send again with just this draft_id. If they want a change, start again with the new text." };
+  }
+
+  async sendDraft(board, d, id) {
+    if (!d || d.id !== id || (d.state === "waiting" && Date.now() - d.made > DRAFT_MINUTES * 60000))
+      return { error: "That note is no longer waiting. Write it again, read it back and ask before sending." };
+    if (d.state === "sent") return { sent: true, already: true, to: d.to.name, subject: d.subject };
+    if (d.state === "unsure") return { error: "Gmail didn't confirm that note, so it may already have been sent. The owner should look in their Sent folder." };
+    if (d.state === "sending") return { error: "That note is being sent right now." };
+    if (Date.now() - d.made < DRAFT_READ_MS) return { error: "Read the note to the owner and wait for their yes first. Nothing was sent." };
+    if (!(this.owner(board.name).contacts || []).some((p) => p.email === d.to.email)) return { error: "The owner took that person off their list. Nothing was sent." };
+    d.state = "sending";
     const nick = this.settingsOf(board.name).nickname;
-    const signed = body + "\n\n" + (nick ? nick + "\n" : "") + "Sent by voice from NOCTIS";
-    await this.cal.run(board.user_id, "GMAIL_SEND_EMAIL", { recipient_email: hit.email, subject: subject.slice(0, 120), body: signed });
+    try {
+      await this.countEmail(board.name);
+      await this.cal.run(board.user_id, "GMAIL_SEND_EMAIL", { recipient_email: d.to.email, subject: d.subject,
+        body: d.body + "\n\n" + (nick ? nick + "\n" : "") + "Sent by voice from NOCTIS" });
+    } catch (e) {
+      // Google or Composio said no: it wasn't sent. The line broke or went quiet: nobody knows.
+      const unsure = ["TimeoutError", "AbortError", "TypeError"].includes(e.name) || /network|connection/i.test(e.message);
+      d.state = unsure ? "unsure" : "waiting";
+      if (!unsure) throw e;
+      return { error: "Gmail didn't answer in time, so the note may or may not have been sent. The owner should look in their Sent folder." };
+    }
+    d.state = "sent";
     const at = T.shortStamp(board.timezone);
-    this.updateOwner(board.name, (o) => { o.notes = [{ to: hit.name, subject: subject.slice(0, 60), at }, ...(o.notes || [])].slice(0, 10); });
-    this.log(`[${board.name}] email note sent to ${hit.name}`);
-    return { sent: true, to: hit.name, subject };
+    await this.updateOwner(board.name, (o) => { o.notes = [{ to: d.to.name, subject: d.subject.slice(0, 60), at }, ...(o.notes || [])].slice(0, 10); })
+      .catch(() => {});                                  // the email went out: a list that didn't save doesn't change that
+    this.log(`[${board.name}] email note sent`);
+    return { sent: true, to: d.to.name, subject: d.subject };
   }
 
   async callAppTool(board, name, args) {
@@ -1536,7 +1682,7 @@ export class Bridge3 {
       const setting = args.setting, value = String(args.value || "").trim();
       const nw = cleanSettings({ [setting]: setting === "personality" ? title(value) : value });
       if (!Object.keys(nw).length) return { error: "Unknown setting or value. personality is Warm, Calm or Professional." };
-      this.updateOwner(board.name, (o) => { o.settings = { ...(o.settings || {}), ...nw }; });
+      await this.updateOwner(board.name, (o) => { o.settings = { ...(o.settings || {}), ...nw }; });
       return { saved: true, ...nw };
     }
     if (name === "email.send") {

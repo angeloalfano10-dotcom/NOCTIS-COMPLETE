@@ -38,7 +38,7 @@ assert.equal((await call("/admin/console/overview", undefined, "wrong")).status,
 assert.equal((await call("/admin/console/overview", undefined, null)).status, 401);
 assert.equal((await consoleRoute(bridge, new Request("http://noctis.example/admin/console/overview", { headers: { authorization: "Bearer " + token } }),
   new URL("http://noctis.example/admin/console/overview"))).status, 401, "plain HTTP is refused");
-bridge.consoleFails = [];
+bridge.authFails = new Map();
 console.log("PASS control center sign-in");
 
 // overview: bridge, device, phones, services â€” and nothing private
@@ -97,7 +97,7 @@ bridge.exchange = async () => { throw new Error("NOCTIS hasnâ€™t confirmed.
 assert.equal((await call("/admin/console/device", { key: "volume", value: 10 })).status, 502);
 
 // too many wrong tokens lock the page
-bridge.consoleFails = [];
+bridge.authFails = new Map();
 for (let i = 0; i < 10; i++) await call("/admin/console/overview", undefined, "nope");
 assert.equal((await call("/admin/console/overview")).status, 429);
 console.log("PASS lockout after repeated wrong tokens");

@@ -42,6 +42,7 @@ void nx_eyes_pose(const nx_eyes *E, nx_preset p, nx_pose2 *o) {
     case NX_PRE_VOICE:        o->e[0] = (nx_pose){CX - 58, 174, 70, 86}; o->e[1] = (nx_pose){CX + 58, 174, 70, 86}; break;
     case NX_PRE_HELLO:        o->e[0] = (nx_pose){CX - 58, 198, 70, 86}; o->e[1] = (nx_pose){CX + 58, 198, 70, 86}; break;
     case NX_PRE_HEADER:       o->e[0] = (nx_pose){CX - 17, 60, 15, 18}; o->e[1] = (nx_pose){CX + 17, 60, 15, 18}; break;
+    case NX_PRE_WAKE:         o->e[0] = (nx_pose){CX - 36, 68, 44, 54}; o->e[1] = (nx_pose){CX + 36, 68, 44, 54}; break;
     case NX_PRE_GLANCE:       o->e[0] = (nx_pose){CX - 58, 154, 70, 86}; o->e[1] = (nx_pose){CX + 58, 154, 70, 86}; break;
   }
 }
@@ -381,8 +382,8 @@ void nx_eyes_step(nx_eyes *E, float dt, uint32_t now) {
     E->next_blink = now + (uint32_t)(E->blink_mode == 2 ? nx_eyes_rand(E, 8000, 16000) : nx_eyes_rand(E, 5000, 12000));
   }
   if (E->allow_beh && !E->hover && !E->pressing && !E->beh_on && (int32_t)(now - E->next_beh) > 0) {
-    /* 1-in-40 rare special Easter-egg roll on the default idle face! */
-    if (!E->rare_req && rnd01(E) < 0.025f) {
+    /* 1-in-150 rare special Easter-egg roll on the default idle face! */
+    if (!E->rare_req && rnd01(E) < 0.0067f) {
       E->rare_req = 1 + (int)(rnd01(E) * 4.999f); /* 1=hearts, 2=stars, 3=dizzy, 4=meteor, 5=blush */
       E->next_beh = now + 5200u;
     } else {

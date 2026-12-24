@@ -25,6 +25,10 @@ static void clear_skip(int slot)
     }
 }
 
+/* A power cut, a restart or a late clock must not lose a wake-up: an alarm missed by up to this long still rings.
+ * rang[] marks an occurrence as handled, so nothing rings twice. */
+#define LATE_S (30 * 60)
+
 static const char *DAY_SHORT[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 static const char *DAY_LONG[] = { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
 static const char *MONTH_SHORT[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
@@ -49,9 +53,27 @@ static bool persist(alarm_book_t *next)
 
 static void save_all(void) { persist(&book); }
 
+static time_t ring_on(const noctis_alarm_t *a, time_t now, int days_ahead);
+
+/* A new or changed alarm starts from now: its time earlier today (or just before midnight) isn't a missed one. */
+static void start_fresh(alarm_book_t *next, int i)
+{
+    struct tm t;
+    hal_get_time(&t);
+    if (!next->rows[i].used || t.tm_year < 125) return;
+    time_t now = mktime(&t);
+    for (int k = -1; k <= 0; k++) {
+        time_t at = ring_on(&next->rows[i], now, k);
+        if (at && at + 60 <= now && at > next->rang[i]) next->rang[i] = at;
+    }
+}
+
 bool alarm_replace(alarm_book_t *next)
 {
-    if (next->revision != book.revision || !persist(next)) return false;
+    if (next->revision != book.revision) return false;
+    for (int i = 0; i < 8; i++)
+        if (memcmp(&book.rows[i], &next->rows[i], sizeof book.rows[i])) start_fresh(next, i);
+    if (!persist(next)) return false;
     for (int i = 0; i < 8; i++) {
         if (memcmp(&book.rows[i], &next->rows[i], sizeof book.rows[i]) ||
             strcmp(book.links[i].id, next->links[i].id)) {
@@ -124,14 +146,16 @@ int noctis_alarm_save(int slot, const noctis_alarm_t *a)
     return slot;
 }
 
-void noctis_alarm_remove(int slot)
+bool noctis_alarm_remove(int slot)
 {
     load();
-    if (slot < 0 || slot >= NOCTIS_ALARM_MAX) return;
+    if (slot < 0 || slot >= NOCTIS_ALARM_MAX) return false;
+    alarm_book_t next = book;
+    next.rows[slot].used = 0;
+    if (!alarm_replace(&next)) return false;          /* not stored: keep showing it, or it would be back after a restart */
     clear_skip(slot);
     early[slot] = 0;
-    alarms[slot].used = 0;
-    save_all();
+    return true;
 }
 
 /* ---------------------------------------------------------------- when */
@@ -197,6 +221,10 @@ bool noctis_alarm_skip(time_t now, int slot, time_t occurrence)
     if (now < 1735689600 || skip.when > now - 60 ||
         !noctis_alarm_next(now, &when, &next) || next != slot || when != occurrence ||
         !alarms[slot].days) return false;
+    if (skip.when && skip.slot >= 0 && skip.slot < 8 && skip.when > fired[skip.slot]) {
+        fired[skip.slot] = skip.when;                 /* the skip being replaced still counts for its own day */
+        save_all();
+    }
     skip.slot = slot;
     skip.when = when;
     if (!hal_settings_save("skip_v1", &skip, sizeof skip)) return false;
@@ -266,10 +294,10 @@ static int due(time_t now, int *seconds_to_ring, bool reserve)
     for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
         const noctis_alarm_t *a = &alarms[i];
         if (!a->used || !a->enabled) continue;
-        for (int k = -1; k <= 1; k++) {  /* midnight may fall inside the 60 s grace window */
+        for (int k = -1; k <= 1; k++) {  /* midnight may fall inside the late window */
             time_t t = ring_on(a, now, k);
             /* No sunrise light hardware on shipping NOCTIS: do not trigger phantom sunrise_min * 60 pre-ring window. */
-            if (!t || (skip.slot == i && skip.when == t) || fired[i] == t || (early[i] != t && now < t) || now >= t + 60) continue;
+            if (!t || (skip.slot == i && skip.when == t) || fired[i] == t || (early[i] != t && now < t) || now >= t + LATE_S) continue;
             if (early[i] == t || slot < 0 || (early[slot] != earliest && t < earliest)) { earliest = t; slot = i; }
         }
     }
@@ -278,6 +306,14 @@ static int due(time_t now, int *seconds_to_ring, bool reserve)
         if (reserve || !*seconds_to_ring) {
             fired[slot] = earliest;
             early[slot] = 0;
+            /* several missed together: one wake-up is enough */
+            for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
+                if (i == slot || !alarms[i].used || !alarms[i].enabled) continue;
+                for (int k = -1; k <= 0; k++) {
+                    time_t t = ring_on(&alarms[i], now, k);
+                    if (t && t + 60 <= now && now < t + LATE_S && t > fired[i]) fired[i] = t;
+                }
+            }
         }
     }
     return slot;
@@ -422,16 +458,18 @@ static lv_obj_t *e_caption, *e_h, *e_m, *e_on, *e_days[7];
 static uint8_t edit_light, edit_tone, edit_window;
 #ifdef NOCTIS_NX
 /* NOCTIS merge: share the same gallery with Defaults. */
-static const char *windows[] = {"Off", "10", "20", "30", "45", ""};
-static const int window_values[] = {0, 10, 20, 30, 45};
-static lv_obj_t *tone_panel, *tone_title, *light_title;
+static lv_obj_t *tone_title;
 #endif
+#ifndef NOCTIS_NX
 static const char *SUN_MAP[] = { "Off", "5 min", "10 min", "20 min", "" };
 static const uint8_t SUN_VAL[] = { 0, 5, 10, 20 };
+#endif
 
 static void show_list(ui_anim_t anim);
 
+#ifndef NOCTIS_NX
 static void list_back(lv_event_t *e) { (void)e; noctis_go_menu(); }
+#endif
 static void edit_back(lv_event_t *e) { (void)e; show_list(UI_RIGHT); }
 
 static noctis_alarm_t read_editor(void)
@@ -454,7 +492,7 @@ static void alarm_back(lv_event_t *e)
 #ifdef NOCTIS_NX
         edit_tone != noctis_tone(edit_slot) || edit_window != (edit_slot >= 0 ? book.links[edit_slot].window : 0) ||
 #endif
-        edit.sunrise_min != a.sunrise_min || edit.enabled != a.enabled)
+        edit.sunrise_min != a.sunrise_min || edit.enabled != a.enabled)   /* NX: sunrise_min is always 0 */
         ui_confirm_loss("Discard alarm changes?", "Discard changes", edit_back);
     else edit_back(e);
 }
@@ -489,8 +527,13 @@ static void edit_save(lv_event_t *e)
 static void edit_delete(lv_event_t *e)
 {
     (void)e;
-    noctis_alarm_remove(edit_slot);
+    bool gone = noctis_alarm_remove(edit_slot);
     show_list(UI_RIGHT);
+#ifdef NOCTIS_NX
+    if (!gone) lv_obj_align(ui_label(lv_screen_active(), f_small, C_PERI, "Could not delete, try again"), LV_ALIGN_BOTTOM_MID, 0, -86);
+#else
+    (void)gone;
+#endif
 }
 
 static void confirm_delete(lv_event_t *e)
@@ -507,7 +550,7 @@ static void day_style(lv_obj_t *b)
     /* also for the checked state: LVGL's theme has its own colour there (red), which won over the plain style */
     static const lv_style_selector_t SEL[] = { 0, LV_STATE_CHECKED, LV_STATE_CHECKED | LV_STATE_PRESSED };
     for (int i = 0; i < 3; i++) {
-        lv_obj_set_style_bg_color(b, on ? lv_color_hex(0xF5F5F7) : C_TEXT, SEL[i]);
+        lv_obj_set_style_bg_color(b, on ? C_TEXT : C_TEXT, SEL[i]);
         lv_obj_set_style_bg_opa(b, on ? LV_OPA_COVER : 22, SEL[i]);
     }
     lv_obj_set_style_text_color(lv_obj_get_child(b, 0), on ? C_NAVY : C_TEXT, 0);
@@ -536,18 +579,6 @@ static void day_clicked(lv_event_t *e)
 
 /* NOCTIS merge: keep the time wheels and unsaved days alive below the sheet. */
 #ifdef NOCTIS_NX
-static void tone_summary(void)
-{
-    lv_label_set_text(tone_title, noctis_sounds[edit_tone]);
-    if (edit_light) lv_label_set_text_fmt(light_title, "Sunrise  ·  %dm", edit_light);
-    else lv_label_set_text(light_title, "Sunrise  ·  Off");
-}
-static void tone_close(lv_event_t *e)
-{
-    noctis_preview_stop();
-    tone_summary();
-    lv_obj_delete(tone_panel);
-}
 static void tone_deleted(lv_event_t *e) { (void)e; noctis_preview_stop(); }
 static lv_obj_t *gallery, *tiles[NOCTIS_TONE_COUNT];
 static void (*gallery_pick)(int);
@@ -562,7 +593,7 @@ static void gallery_select(lv_event_t *e)
     if (e) selected = (int)(intptr_t)lv_event_get_user_data(e);
     for (int i=0; i<NOCTIS_TONE_COUNT; i++) {
         bool on = i == selected;
-        lv_obj_set_style_bg_color(tiles[i], on ? lv_color_hex(0xF5F5F7) : C_TILE, 0);
+        lv_obj_set_style_bg_color(tiles[i], on ? C_TEXT : C_TILE, 0);
         lv_obj_set_style_text_color(lv_obj_get_child(tiles[i],0), on ? C_NAVY : C_TEXT, 0);
     }
     if (e) {
@@ -593,57 +624,13 @@ void noctis_gallery(int current, void (*pick)(int))
     }
     gallery_select(NULL);
 }
-static lv_obj_t *gallery_label;
 static void edit_pick(int id) {
     edit_tone = id;
-    lv_label_set_text_fmt(gallery_label, "Sound  ·  %s", noctis_sounds[id]);
+    lv_label_set_text_fmt(tone_title, "Sound: %s", noctis_sounds[id]);
 }
 static void edit_gallery(lv_event_t *e) {
     (void)e;
     noctis_gallery(edit_tone, edit_pick);
-}
-static void option_select(lv_event_t *e)
-{
-    lv_obj_t *m = lv_event_get_target(e);
-    bool light = lv_event_get_user_data(e) != NULL;
-    for (int i = 0; i < (light ? 4 : 5); ++i) {
-        if (!lv_buttonmatrix_has_button_ctrl(m, i, LV_BUTTONMATRIX_CTRL_CHECKED)) continue;
-        if (light) edit_light = SUN_VAL[i];
-        else edit_window = window_values[i];
-    }
-}
-static void sound_panel(lv_event_t *e)
-{
-    (void)e;
-    lv_obj_t *s = tone_panel = lv_obj_create(lv_screen_active());
-    ui_plain(s);
-    lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(s, 480, 480);
-    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s, C_NIGHT, 0);
-    lv_obj_add_event_cb(s, tone_deleted, LV_EVENT_DELETE, NULL);
-    ui_header(s, "Wake-up", tone_close, NULL);
-    lv_obj_t *sound = ui_button(s, "", edit_gallery, NULL);
-    lv_obj_set_size(sound, 412, 66);
-    lv_obj_set_pos(sound, 34, 88);
-    gallery_label = lv_obj_get_child(sound, 0);
-    edit_pick(edit_tone);
-    lv_obj_align(ui_label(s, f_small, C_DIM, "Tap to browse all 13 sounds"), LV_ALIGN_TOP_MID, 0, 166);
-    int light = 0, window = 0;
-    for (int i=0;i<4;i++) if (SUN_VAL[i] == edit_light) light=i;
-    for (int i=0;i<5;i++) if (window_values[i] == edit_window) window=i;
-    lv_obj_set_pos(ui_label(s, f_small, C_DIM, "Sunrise before alarm"), 36, 216);
-    lv_obj_t *m = ui_segmented(s, SUN_MAP, light, 412);
-    lv_obj_set_pos(m, 34, 242);
-    lv_obj_add_event_cb(m, option_select, LV_EVENT_VALUE_CHANGED, s);
-    lv_obj_set_pos(ui_label(s, f_small, C_DIM, "Wake early if I stir  ·  minutes"), 36, 305);
-    m = ui_segmented(s, windows, window, 412);
-    lv_obj_set_pos(m, 34, 332);
-    lv_obj_add_event_cb(m, option_select, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_t *done = ui_button_main(s, "Done", tone_close, NULL);
-    lv_obj_set_style_bg_color(done, lv_color_hex(0xF5F5F7), 0);
-    lv_obj_set_size(done, 412, 60);
-    lv_obj_set_pos(done, 34, 402);
 }
 #else
 static lv_obj_t *e_sun;
@@ -672,6 +659,9 @@ static void show_edit(int slot)
     const noctis_alarm_t *a = noctis_alarm_at(slot);
     noctis_alarm_t blank = { 7, 0, 10, 0, 0, 0, 0, 1, 1, "" };
     edit = a ? *a : blank;
+#ifdef NOCTIS_NX
+    edit.sunrise_min = 0;
+#endif
     edit_light = edit.sunrise_min;
     edit_window = a ? book.links[slot].window : 0;
 #ifdef NOCTIS_NX
@@ -713,15 +703,11 @@ static void show_edit(int slot)
     lv_obj_set_style_text_color(e_caption, C_PERI, 0);
     update_caption();
 #ifdef NOCTIS_NX
-    for (int i = 0; i < 2; ++i) {
-        lv_obj_t *b = ui_button(scr, "", sound_panel, NULL);
-        lv_obj_set_size(b, 200, 54);
-        lv_obj_set_pos(b, 34 + 212*i, 344);
-        lv_obj_t *l = lv_obj_get_child(b, 0);
-        lv_obj_set_style_text_font(l, f_small, 0);
-        if (i) light_title = l; else tone_title = l;
-    }
-    tone_summary();
+    lv_obj_t *tone = ui_button(scr, "", edit_gallery, NULL);
+    lv_obj_set_size(tone, 412, 54);
+    lv_obj_set_pos(tone, 34, 344);
+    tone_title = lv_obj_get_child(tone, 0);
+    edit_pick(edit_tone);
 #else
     int sel = 2;
     for (int i = 0; i < 4; i++) if (SUN_VAL[i] == edit.sunrise_min) sel = i;
@@ -731,7 +717,7 @@ static void show_edit(int slot)
 #endif
 
     lv_obj_t *save = ui_button_main(scr, "Save", edit_save, NULL);
-    lv_obj_set_style_bg_color(save, lv_color_hex(0xF5F5F7), 0);
+    lv_obj_set_style_bg_color(save, C_TEXT, 0);
     if (a) {
         lv_obj_t *del = ui_button(scr, "Delete", confirm_delete, NULL);
         lv_obj_set_size(del, 140, 60);
@@ -745,8 +731,10 @@ static void show_edit(int slot)
     ui_load(scr, UI_LEFT);
 }
 
+#ifndef NOCTIS_NX
 static void row_clicked(lv_event_t *e) { show_edit((int)(intptr_t)lv_event_get_user_data(e)); }
 static void add_clicked(lv_event_t *e) { (void)e; show_edit(-1); }
+#endif
 
 #ifdef NOCTIS_NX
 /* Naps are ordinary one-off alarms. They survive a reset with a valid RTC and
@@ -772,7 +760,7 @@ static void nap_update(lv_event_t *e)
     if (noctis_alarm_next(now, &other, NULL) && other <= nap_target) {
         struct tm existing = *localtime(&other);
         lv_label_set_text_fmt(nap_note, "Alarm already set for %02d:%02d", existing.tm_hour, existing.tm_min);
-    } else lv_label_set_text(nap_note, "One alarm, no sunrise");
+    } else lv_label_set_text(nap_note, "Rings once");
 }
 
 static void nap_start(lv_event_t *e)
@@ -826,6 +814,10 @@ static void nap_page(lv_event_t *e)
 }
 #endif
 
+#ifdef NOCTIS_NX
+/* the NOCTIS UI has the one alarm list (swipe up): back to it */
+static void show_list(ui_anim_t anim) { (void)anim; noctis_alarms_page(); }
+#else
 static void show_list(ui_anim_t anim)
 {
     load();
@@ -833,21 +825,6 @@ static void show_list(ui_anim_t anim)
     ui_header(scr, "Alarms", list_back, NULL);
     int count = 0;
     for (int i = 0; i < NOCTIS_ALARM_MAX; i++) count += alarms[i].used;
-#ifdef NOCTIS_NX
-    struct tm now;
-    hal_get_time(&now);
-    int next_slot = -1;
-    time_t next_at;
-    if (now.tm_year >= 125) noctis_alarm_next(mktime(&now), &next_at, &next_slot);
-    if (now.tm_year < 125) {
-        lv_obj_t *notice = ui_label(scr, f_small, C_PERI, "Set time first");
-        lv_obj_align(notice, LV_ALIGN_TOP_RIGHT, -36, 34);
-    } else if (count < NOCTIS_ALARM_MAX) {
-        lv_obj_t *nap = ui_button(scr, "Quick nap", nap_page, NULL);
-        lv_obj_set_size(nap, 155, 54);
-        lv_obj_align(nap, LV_ALIGN_TOP_RIGHT, -34, 18);
-    }
-#endif
     lv_obj_t *list = ui_list(scr, 84, count < NOCTIS_ALARM_MAX ? 300 : 396);   /* a full list has no Add button under it */
     count = 0;
     for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
@@ -857,33 +834,9 @@ static void show_list(ui_anim_t anim)
         snprintf(hm, sizeof hm, "%02d:%02d%s%s", a->hour, a->minute, a->label[0] ? "  " : "", a->label);
         if (a->enabled) {
             noctis_alarm_describe(a, d, sizeof d);
-#ifdef NOCTIS_NX
-            int skipped_slot;
-            if (noctis_alarm_skipped(mktime(&now), &skipped_slot) && skipped_slot == i)
-                snprintf(d, sizeof d, "Next skipped");
-#endif
         }
         else snprintf(d, sizeof d, "Off");
-#ifdef NOCTIS_NX
-        lv_obj_t *row = ui_row(list, &icon_bell, "", i == next_slot ? "Next" : "",
-                               row_clicked, (void *)(intptr_t)i);
-        lv_obj_t *title = lv_obj_get_child(row, 1);
-        lv_obj_set_style_text_color(title, a->enabled ? C_TEXT : C_DIM, 0);
-        lv_label_set_text(title, hm);
-        lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-        lv_obj_set_size(title, 284, lv_font_get_line_height(f_body));
-        lv_obj_align(title, LV_ALIGN_LEFT_MID, 58, -13);
-        char subtitle[56];
-        snprintf(subtitle, sizeof subtitle, "%s  ·  %s", d, noctis_sounds[noctis_tone(i)]);
-        lv_obj_t *detail = ui_label(row, f_small, C_DIM, subtitle);
-        lv_label_set_long_mode(detail, LV_LABEL_LONG_DOT);
-        lv_obj_set_size(detail, 280, lv_font_get_line_height(f_small));
-        lv_obj_align(detail, LV_ALIGN_LEFT_MID, 58, 16);
-        lv_obj_set_style_text_color(ui_row_value(row), C_PERI, 0);
-        if (!a->enabled) lv_obj_set_style_image_recolor(lv_obj_get_child(row,0), C_FAINT, 0);
-#else
         ui_row(list, &icon_bell, hm, d, row_clicked, (void *)(intptr_t)i);
-#endif
         count++;
     }
     if (!count) {
@@ -899,6 +852,7 @@ static void show_list(ui_anim_t anim)
 }
 
 void noctis_alarms_page(void) { show_list(UI_LEFT); }
+#endif
 void noctis_alarm_edit_page(int slot) { show_edit(slot); }
 #ifdef NOCTIS_NX
 void noctis_nap_page(void) { nap_page(NULL); }

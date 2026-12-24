@@ -1,120 +1,98 @@
-// The home page. Four things move, and only these: the hero (the film fades up and closes into a window
-// as you scroll), the wake-up bars (they grow with the scroll, then NOCTIS speaks), the feature switcher
-// (films cross-fade, glass cards arrive) and the price (the amber glow and the 80 rise). Everything else is
-// simply on the page. All motion is on transform and opacity, from where it is, so it reverses cleanly.
-import { initNav } from './nav.js?v=2';
-import { initFx } from './fx.js?v=3';
+// The home page: scrolling moves one night forward. Copy scrolls natively; only the scene behind it is driven.
+import { canScene, loadScene, reduced } from './site.js?v=5';
+import { initChimeDemo } from './sound.js?v=3';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * t * (t * (t * 6 - 15) + 10);
+const root = document.documentElement, big = $('.big'), canvas = $('.stage'), tags = $('.tags');
+const phone = matchMedia('(max-width: 833px)');
+initChimeDemo($('.tone'));
 
-const root = document.documentElement;
-root.classList.remove('no-js'); root.classList.add('js');
-// ?still: no motion (for screenshots and the cautious)
-const still = /[?&]still\b/.test(location.search);
-if (still) root.classList.add('static');
-const reduce = still || matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const easeOut = t => 1 - Math.pow(1 - t, 3);
-const set = (el, k, v) => { const s = v.toFixed(4); if (el._v?.[k] !== s) { (el._v ||= {})[k] = s; el.style.setProperty(k, s); } };
-
-initNav();
-initFx({ reduce });
-
-// ---------- in-page links scroll natively (no smooth-scroll library)
-$$('a[href^="#"]').forEach(a => a.addEventListener('click', e => {
-  const id = a.getAttribute('href'); if (id.length < 2) return;
-  const t = $(id); if (!t) return;
-  e.preventDefault();
-  t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
-  history.replaceState(null, '', id);
-}));
-
-// ---------- NOCTIS's line in the wake-up section: the bubble arrives, then the words, as they are said
-{
-  const bubble = $('#bubble'), p = $('[data-speak]', bubble);
-  const words = p.textContent.trim().split(/\s+/);
-  p.setAttribute('aria-label', p.textContent.trim());
-  p.innerHTML = words.map((w, i) => `<span class="sw" aria-hidden="true" style="--wd:${(.35 + i * .07).toFixed(2)}s">${w}</span>`).join(' ');
-  if (reduce || !('IntersectionObserver' in window)) bubble.classList.add('in');
-  else {
-    root.classList.add('reveal');
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { bubble.classList.add('in'); io.disconnect(); } }, { rootMargin: '0px 0px -15% 0px' });
-    io.observe(bubble);
-  }
-}
-
-// ---------- what it does: four items; the open one's film plays and its glass cards arrive
-{
-  const ft = $('.ft'), tabs = $$('.ft-tab', ft), vids = $$('.ft-films video', ft), sets = $$('.ft-set', ft), stage = $('#ft-stage');
-  let cur = 0, seen = false;
-  sets.forEach(s => { s.hidden = false; if (!s.classList.contains('on')) s.inert = true; });
-  const playCur = () => vids.forEach((v, i) => {
-    if (i === cur && seen && !reduce) { if (v.preload === 'none') v.preload = 'auto'; v.play().catch(() => {}); }
-    else v.pause();
-  });
-  function show(i) {
-    cur = (i + tabs.length) % tabs.length;
-    tabs.forEach((t, k) => { const on = k === cur; t.classList.toggle('on', on); t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
-    sets.forEach((s, k) => { const on = k === cur; s.classList.toggle('on', on); s.inert = !on; });
-    vids.forEach((v, k) => v.classList.toggle('on', k === cur));
-    stage.setAttribute('aria-labelledby', tabs[cur].id);
-    const nx = vids[(cur + 1) % vids.length]; if (nx.preload === 'none') nx.preload = 'auto';
-    playCur();
-  }
-  // it moves on by itself (the line on the open item shows how long), until you pick one yourself
-  if (!reduce) ft.classList.add('auto');
-  ft.addEventListener('animationend', e => { if (e.animationName === 'ft-run' && ft.classList.contains('auto')) show(cur + 1); });
-  const takeOver = () => ft.classList.remove('auto');
-  tabs.forEach((t, i) => t.addEventListener('click', () => { takeOver(); show(i); }));
-  $('.ft-tabs', ft).addEventListener('keydown', e => {
-    const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-    if (!d) return;
-    e.preventDefault(); takeOver(); show(cur + d); tabs[cur].focus();
-  });
-  // hold still while the pointer rests on the stage, or while it is off screen
-  stage.addEventListener('pointerenter', () => ft.classList.add('hold'));
-  stage.addEventListener('pointerleave', () => ft.classList.remove('hold'));
-  if ('IntersectionObserver' in window) {
-    new IntersectionObserver(([e]) => { seen = e.isIntersecting; ft.classList.toggle('hold', !seen); playCur(); }, { threshold: .3 }).observe(stage);
-  } else {
-    seen = true;
-    playCur();
-  }
-}
-
-// ---------- the hero film pauses when it is out of sight
-{
-  const v = $('#heroVideo');
-  if (v && 'IntersectionObserver' in window) {
-    new IntersectionObserver(([e]) => { if (e.isIntersecting) { if (!reduce) v.play().catch(() => {}); } else v.pause(); }).observe(v);
-  }
-  if (v && reduce) v.pause();
-}
-
-// ---------- the scroll loop
-const hero = $('.hero'), gnav = $('#gnav'), dock = $('#dock'), alarm = $('.al-card'), close = $('#reserve');
-let lastY = scrollY;
+// time is minutes since the first midnight; keys are given at the start and end of each beat
+const K = {
+  hero: p => ({ min: lerp(1367, 1371, p), k: { az: -30, el: 7, dist: 3.35, sx: .22, sy: .03, dawn: 0, day: 0, lamp: 1, level: 1, sun: -60, explode: 0 }, s: ['idle'] }),
+  night: p => ({ min: lerp(1632, 1640, p), k: { az: lerp(14, 4, p), el: 4, dist: 2.95, sx: -.22, sy: .03, dawn: 0, day: 0, lamp: .07, level: .8, sun: -60, explode: 0 }, s: ['night', { time: '03:' + String(12 + Math.floor(p * 8)).padStart(2, '0') }] }),
+  wake: p => ({ min: Math.min(1860, lerp(1846, 1862, clamp(p * 1.4))), k: { az: lerp(-12, -34, p), el: lerp(6, 11, p), dist: 3.35, sx: .22, sy: .03, dawn: clamp(p * 1.25), day: 0, lamp: .07 * (1 - p), level: 1, sun: lerp(-95, -10, p), explode: 0, shake: p > .74 && p < 1.05 ? 1 : 0 }, s: p > .34 ? ['alarm'] : p > .12 ? ['idle'] : ['sleep'] }),
+  ask: p => ({ min: lerp(1864, 1868, p), k: { az: lerp(12, 2, p), el: 5, dist: 3.1, sx: -.22, sy: .03, dawn: 1, day: 1, lamp: 0, level: 1, sun: 10, explode: 0 }, s: ask.screen }),
+  made: p => ({ min: lerp(1900, 1910, p), k: { az: lerp(38, 56, p), el: 15, dist: 5.7, sx: -.01, sy: .14, dawn: 1, day: 1, lamp: 0, level: 1, sun: 25, explode: ease(clamp(p * 1.9)) }, s: ['idle'] }),
+  reserve: p => ({ min: -80, k: { az: lerp(-34, -22, p), el: 8, dist: 3.35, sx: .22, sy: .03, dawn: 1, day: 1, lamp: 0, level: 1, sun: 30, explode: 0 }, s: ['smile'] }),
+};
+const DIM = { ask: .5, made: 0 };
+const ask = { screen: ['greet'] };
+const beats = $$('[data-beat]').map(el => ({ el, name: el.dataset.beat, copy: el.querySelector('.copy') }));
+let gap = [0, 0], q = 0, stopped = false, away = false;
+let scene = null, active = 'hero', shown = '', first = true;
+const NUM = ['az', 'el', 'dist', 'sx', 'sy', 'dawn', 'day', 'lamp', 'level', 'sun', 'explode', 'shake'];
+const key = (b, p) => { const r = K[b.name](p); return { ...r, k: { shake: 0, ...r.k, ...(phone.matches ? b.fit : { dist: r.k.dist * Math.max(1, 1.58 / (innerWidth / innerHeight)) }) } }; };
+const stages = $$('.build li');
 
 function frame() {
-  const y = scrollY, vh = innerHeight;
-  // hero: the film drifts and the words lift away; the frame closes into a rounded window
-  set(hero, '--hp', clamp(y / (hero.offsetHeight || vh)));
-  // nav: glass once off the top, tucked away while you read downwards
-  gnav.classList.toggle('solid', y > 30);
-  const dy = y - lastY;
-  if (!root.classList.contains('menu-open') && Math.abs(dy) > 4) gnav.classList.toggle('tuck', dy > 0 && y > vh * .9);
-  lastY = y;
-  // the dock: after the hero, until the price comes up (it has its own buttons, and so does the footer)
-  const showDock = y > vh * .85 && close.getBoundingClientRect().top > vh * .6;
-  if (dock.classList.contains('show') !== showDock) { dock.classList.toggle('show', showDock); dock.setAttribute('aria-hidden', String(!showDock)); dock.querySelector('a').tabIndex = showDock ? 0 : -1; }
-  if (reduce) return;
-  // the wake-up bars grow from left to right as the card comes up the screen
-  { const r = alarm.getBoundingClientRect(); set(alarm, '--ap', clamp((vh * .95 - r.top) / (vh * .75))); }
-  // the glow comes up, the 80 rises and grows, and NOCTIS lifts into place
-  { const r = close.getBoundingClientRect(); set(close, '--rp', easeOut(clamp(1 - (r.top - vh * .1) / vh))); }
+  const vh = view.h, y = scrollY; let a = beats[0], b = null, t = 0, pa = 0;
+  for (const [i, x] of beats.entries()) {
+    const top = x.top, end = top + x.len - vh, p = clamp((y - top) / Math.max(1, end - top)); x.p = p;
+    if (y >= top - 1) { a = x; pa = p; const n = beats[i + 1]; b = null; t = 0; if (n && y > end) { b = n; t = clamp((y - end) / Math.max(1, n.top - end)); } }
+    const inn = i ? clamp((y - (top - vh * .42)) / (vh * .34)) : 1, out = clamp((end + vh * .4 - y) / (vh * .34)), o = Math.min(inn, out);
+    x.copy.style.setProperty('--o', o.toFixed(3)); if (!reduced) x.copy.style.setProperty('--y', ((1 - inn) * 60 - (1 - out) * 60).toFixed(1) + 'px'); x.copy.inert = o < .05;
+  }
+  const A = key(a, pa), B = b ? key(b, 0) : A, e = ease(t), to = {}; for (const n of NUM) to[n] = lerp(A.k[n], B.k[n], e);
+  const near = t > .5 ? b : a; active = near.name; const S = near === a ? A : B;
+  root.style.setProperty('--dawn', to.dawn.toFixed(3)); root.style.setProperty('--day-o', to.day.toFixed(3)); root.style.setProperty('--bx', phone.matches ? '0vw' : (-to.sx * 58).toFixed(2) + 'vw'); root.style.setProperty('--big-o', lerp(DIM[a.name] ?? 1, DIM[(b || a).name] ?? 1, e).toFixed(3));
+  const over = solid.find(s => y + 34 >= s.top && y + 34 < s.end); document.body.toggleAttribute('data-light', over ? !over.foot : to.day > .5); document.body.toggleAttribute('data-solid', !!over && !over.foot); document.body.toggleAttribute('data-past', y > vh * .6);
+  // the clock behind the clock
+  let txt; if (S.min < 0) txt = '€80'; else { const m = Math.floor(B === A ? A.min : lerp(A.min, B.min < 0 ? A.min : B.min, e)) % 1440; txt = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  if (txt !== shown) { big.textContent = shown = txt; }
+  if (active === 'wake') { const p = near === a ? pa : 0; stages.forEach((l, i) => l.classList.toggle('on', p >= [.3, .52, .74][i])); }
+  tags?.classList.toggle('on', !!scene && active === 'made' && to.explode > .85);
+  if (scene) {
+    const off = y > beats.at(-1).top + beats.at(-1).len + 40 || (y > gap[0] + 40 && y < gap[1] - 40); scene.show(!off);
+    if (!off) { scene.screen.set(...(active === 'wake' && stopped ? ['greet'] : S.s)); if (first || away) { scene.jump(to); first = away = false; } else scene.set(to); } else away = true;
+  }
 }
-if (!reduce) { set(alarm, '--ap', 0); set(close, '--rp', 0); }
-let queued = false;
-addEventListener('scroll', () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; frame(); }); }, { passive: true });
-addEventListener('resize', () => frame());
-frame();
+const view = { h: innerHeight, w: 0 }, solid = [];
+// All layout is read here, never while scrolling. On phones the clock is fitted into the space the copy leaves free.
+const measure = () => {
+  view.w = innerWidth; view.h = beats[0].el.firstElementChild.offsetHeight;
+  const H = canvas.clientHeight || view.h, W = view.w;
+  for (const x of beats) {
+    x.top = x.el.offsetTop; x.len = x.el.offsetHeight; const c = x.copy.offsetHeight, nav = 62, foot = 30;
+    if (x.name === 'made') { const a = 96 + c, h = view.h - a; x.fit = { dist: Math.max(6 * H / W, 2.9 * H / h), sx: 0, sy: (a + h * .46) / H - .5 }; }
+    else { const h = view.h - foot - c - nav, d = Math.max(2.32 * H / (h * .92), 2.62 * H / (W * .86)); x.fit = { dist: d, sx: 0, sy: (nav + h * .5) / H - .5 }; }
+  }
+  solid.length = 0; for (const s of $$('.sec,.foot')) solid.push({ top: s.offsetTop, end: s.offsetTop + s.offsetHeight, foot: s.matches('.foot') });
+  const s = $('.cover'); gap = [s.offsetTop, s.offsetTop + s.offsetHeight - view.h];
+};
+const queue = () => { q ||= requestAnimationFrame(() => { q = 0; frame(); }); };
+addEventListener('scroll', queue, { passive: true }); // the address bar sliding in and out fires resize on phones: only a new width matters there
+addEventListener('resize', () => { if (phone.matches && innerWidth === view.w) return; measure(); queue(); }); new ResizeObserver(() => { measure(); queue(); }).observe($('#main')); measure(); frame(); addEventListener('load', () => { measure(); queue(); });
+
+// ask NOCTIS: tap a question, or press and hold the clock itself
+const QA = [
+  ['What’s first today?', 'Maths at nine, then lunch with Sam at one.', 0],
+  ['Add dinner with Sam on Saturday at eight.', 'Done. Dinner with Sam, Saturday at eight.', 1],
+  ['Tell Maya I’m ten minutes late.', 'Shall I send that to Maya?', 0],
+];
+let timers = [], turn = 0; const live = $('#answer'), btns = $$('.ask');
+function run(i, hold = 0) {
+  timers.forEach(clearTimeout); turn = i + 1; btns.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+  ask.screen = ['listen', { text: QA[i][0] }]; queue();
+  timers = [setTimeout(() => { ask.screen = ['say', { text: QA[i][1], smile: QA[i][2] }]; live.textContent = 'NOCTIS says: ' + QA[i][1]; queue(); }, hold || 1500), setTimeout(() => btns.forEach(b => b.setAttribute('aria-pressed', 'false')), 3600)];
+}
+btns.forEach((b, i) => b.addEventListener('click', () => run(i)));
+
+// drag to turn, tap to say hello, tap the ringing alarm to stop it
+const free = e => !e.target.closest('a,button,input,summary,.sec,.nav,.foot,table');
+let down = 0, tap = null;
+// fingers scroll the page: on touch only a clean tap counts, never a drag
+addEventListener('pointerdown', e => { if (!scene || e.button || !free(e) || !scene.hit(e)) return; if (e.pointerType === 'touch') { tap = [e.clientX, e.clientY]; return; } down = performance.now(); if (active === 'ask') { run(turn % QA.length, 60000); return; } scene.startDrag(e); root.classList.add('grabbing'); });
+addEventListener('pointerup', e => { if (tap) { const near = Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 10; tap = null; if (near) { if (active === 'ask') run(turn % QA.length); else { scene.poke(); if (active === 'wake') { stopped = !stopped; queue(); } } } return; } if (!down) return; const moved = scene.endDrag(); root.classList.remove('grabbing'); if (active === 'ask') { const i = (turn - 1 + QA.length) % QA.length; run(i, 500); } else if (moved < 6) { scene.poke(); if (active === 'wake') { stopped = !stopped; queue(); } } down = 0; });
+addEventListener('pointercancel', () => { tap = null; if (down) { scene.endDrag(); root.classList.remove('grabbing'); down = 0; } });
+if (matchMedia('(pointer: fine)').matches) { let h = 0; addEventListener('pointermove', e => { if (h || !scene) return; h = requestAnimationFrame(() => { h = 0; document.body.classList.toggle('grab', free(e) && scene.hit(e)); }); }, { passive: true }); }
+
+if (canScene) (async () => {
+  try {
+    const { createNoctis } = await loadScene(); const spans = $$('.tags span');
+    scene = await createNoctis(canvas, { reduced, small: phone.matches, onFrame(c) {
+      if (scene && c.explode > .5) for (const s of spans) { const [x, y] = scene.project(s.dataset.part, [0, s.dataset.up ? .5 : -.47, 0]); s.style.transform = `translate(${x.toFixed(1)}px,${(y + (s.dataset.up ? -6 : 6)).toFixed(1)}px)`; }
+    } });
+    window.__noctis = scene; frame(); scene.render(); canvas.classList.add('on');
+  } catch (e) { console.warn('3D scene unavailable', e); root.classList.add('no3d'); }
+})(); else root.classList.add('no3d');
