@@ -43,7 +43,7 @@ added again in this repo's Settings, because secrets do not move with the code.
   them until you are sure nothing is needed from it.
 - **The old repos still exist and still deploy.** Vercel is connected to `Nickx777/offhours-website`, not to this folder.
   To deploy from here, set the Vercel project's Root Directory to `website`. Until then, changes here do not reach offhours.tech. Vercel
-  publishes only commits written by Nick, so he has to merge the pull request there himself (Create a merge commit).
+  blocks commits by Angelo's and Ben's GitHub accounts there; see Deploy in `website/README.md`.
 - Moving the folders changed the workflows: they were rewritten for `apps/ios` and `apps/android` and have not run
   here yet. The first push shows if one needs a fix.
 - Not in any repo (kept elsewhere): the Android and iPhone signing keys, team chat exports and the share certificate. (The full Cloud Worker source lives in `cloud/src/`.)
