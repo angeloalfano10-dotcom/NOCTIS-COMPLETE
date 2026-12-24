@@ -15,7 +15,7 @@ Write to us at **hello@offhours.tech**.
 
 ## The short version
 
-- Your phone never uses its microphone. On the device, there is **no wake word** — NOCTIS is never listening until you touch it (hold its face). During a tracked night it records numeric room sound levels, never audio.
+- Your phone never uses its microphone. On the clock there is **no wake word**: a conversation starts only when you touch it (hold its face). During a tracked night it records numeric room sound levels, never audio.
 - It never uses your camera, location or contacts. It sends one kind of notification, a bedtime reminder, and only if you turn it on. It reads your calendars only if you connect Apple Calendar.
 - It has no analytics, no ads and no tracking.
 - It sends what you set up to NOCTIS's online services only after you agree, and you can take that back any time in
@@ -38,7 +38,9 @@ Uninstalling the app removes all of this. The key is removed the next time the a
 
 ## Sleep tracking, and the microphone
 
-There is **no wake word**: NOCTIS never listens for voice until you hold its face. Tap **Start sleep** on the bedside device or start from Tonight on the phone to begin a night. For each 30-second interval, the bedside device keeps a relative sound level and a count of short bursts. It does not record or send audio for sleep tracking. Voice conversations are a separate feature.
+There is **no wake word**: a conversation starts when you hold NOCTIS's face, and it may keep listening for a follow-up until the conversation ends. We are still checking exactly when the microphone is on, using the finished clock.
+
+Tap **Start sleep** on the bedside device or start from Tonight on the phone to begin a night. For each 30-second interval, the bedside device keeps a relative sound level and a count of short bursts. It does not record or send audio for sleep tracking. Voice conversations are a separate feature.
 
 The device stops after 16 hours or when it receives the end request. It keeps the latest readings in volatile memory until another night starts or it restarts. When you end a night, NOCTIS's online service opens the numbers and seals them again for the owner's phone; it does not store them. The relay holds sealed messages for up to 12 hours. The service keeps one-way hashes of request IDs so a request can't be replayed.
 
@@ -78,13 +80,14 @@ and the network address they come from. It holds sealed messages in memory for u
 | NOCTIS's online service, run by offhours on Cloudflare (Cloudflare, Inc., hosting) | Everything in the list above | It is NOCTIS: it holds your settings, talks to the device and carries out what you ask. It also holds your Google connection, if you make one |
 | xiaozhi.me, an online voice and chat service run by another company | What you say to NOCTIS in a conversation; and, so it can answer as you asked: the name NOCTIS calls you, how it speaks and how long its answers are, what you told it about yourself, the first names of your people (not their email addresses), your calendar events when you ask about them, and who a note went to and its subject | The online voice and chat service NOCTIS talks through. It turns speech into text and back, and its answers are written by an AI service run by another company |
 | Google | Your sign-in, if you use Google; your calendar and the notes NOCTIS sends, if you connect them | Sign-in and the connection you chose. NOCTIS's own service talks to Google directly, with no other company in between. Google asks you before it shares anything |
-| Open-Meteo (open-meteo.com) | The town you search for, or the city in your phone's time zone until you choose one; the coordinates of that place; and the network address of your phone | The forecast for tomorrow morning. No account is involved |
+| Open-Meteo (open-meteo.com) | The town you search for, or the city in your phone's time zone until you choose one; the coordinates of that place; and the network address of your phone | The forecast for tomorrow morning. No account is involved. The clock itself also asks Open-Meteo for the weather |
+| ipwho.is | Your home's internet address, from the clock | A rough location (town and time zone), so the clock shows the right time and weather |
 | Apple | Your sign-in, if you use Sign in with Apple | Sign-in |
 
 None of them is given anything to advertise to you, and none of it is sold.
 
 **What NOCTIS does with sound.** For sleep tracking, NOCTIS keeps a sound level and a count of short sounds every 30
-seconds; no audio is recorded or sent. For a conversation (while you hold its face), NOCTIS sends
+seconds; no audio is recorded or sent. For a conversation, from when you hold its face until it ends, NOCTIS sends
 what you say to xiaozhi.me, which turns it into text, writes an answer and speaks it back. How long xiaozhi.me keeps the audio
 or the text of a conversation is set by that company, not by offhours, and we have not yet been able to confirm it. We
 will publish it here as soon as we can, and the website says the same. Until then, assume a conversation may be kept by it.

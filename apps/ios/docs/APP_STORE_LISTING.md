@@ -30,7 +30,7 @@ WITH THE APP YOU CAN
 • Set your wake time and your alarms. They are saved on NOCTIS itself, so they still ring when your phone is off.
 • Choose how it wakes you. It starts with a calm vibration, then soft sound that grows until you're up. Pick Chimes, Birds, Rain or Waves.
 • Let it plan your morning. Connect Google Calendar and Gmail, or the calendar on your iPhone, and NOCTIS tells you what's first and who is waiting on you.
-• Ask it things. Hold NOCTIS's face and speak. There is no wake word, so it only listens while you hold.
+• Ask it things. Hold NOCTIS's face and speak. There is no wake word: a conversation starts only when you touch it.
 • Choose who it may write to. NOCTIS reads each email back to you before it sends it.
 • See how your night went. NOCTIS measures how loud and busy the room is, and the app turns that into an estimate of when you slept, and how deeply. You can also compare it with sleep from Apple Health, if you choose to connect it.
 • Pick how NOCTIS talks to you: its voice, its personality and how long its answers are.
