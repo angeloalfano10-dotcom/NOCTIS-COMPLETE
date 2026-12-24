@@ -13,7 +13,7 @@ const toy={alarms:[{id:"school",time:"07:00",on:true,window:20,days:[1,2,3,4,5],
   {id:"exam",time:"06:30",on:false,window:0,days:[],date:"20261220",tone:0,light:5}],
   revision:11,volume:45,brightness:70,display:1,style:1,briefing:0,mode:0,uptime:93000,rssi:-61,build:devices[3].build,firmware:"2.0.0-rehearsal"};
 const bridge={
-  env:{RELEASE_TOKEN:"preview",NOCTIS_FLEET:JSON.stringify(devices)},
+  env:{RELEASE_TOKEN:"preview",ALLOW_UNSIGNED_OTA:"test-only",NOCTIS_FLEET:JSON.stringify(devices)},
   bedside:{board:board.name,topic:"Nightstand",key:devices[3].key,owner:await sha256hex("phone-a")},
   byName:new Map([[board.name,board]]),log(){},snap:new Map(),relay:{topics:new Map([["a",1],["b",1]])},
   lines:["12:00:01 [Nightstand] app: pulse","12:00:20 [Nightstand] app: alarms","12:01:02 [Nightstand] web console: control volume"],

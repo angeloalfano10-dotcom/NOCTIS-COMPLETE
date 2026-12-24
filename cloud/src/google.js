@@ -92,21 +92,33 @@ export class Google {
     if (!/^[a-f0-9]{32,64}$/.test(state)) throw new Error("This link has run out. Start again from the offhours app or NOCTIS.");
     const s = await this.store.get("gstate:" + state);
     await this.store.delete("gstate:" + state);
-    if (url.searchParams.get("error")) throw new Error(url.searchParams.get("error") === "access_denied" ? "You didn't allow access." : "Google said: " + url.searchParams.get("error"));
     if (!s || Date.now() - s.made > START_MINUTES * 60000) throw new Error("This link has run out. Start again from the offhours app or NOCTIS.");
+    if (url.searchParams.get("error")) {
+      const e = new Error(url.searchParams.get("error") === "access_denied" ? "You didn't allow access." : "Google couldn't finish the sign-in. Start again from the offhours app or NOCTIS.");
+      throw Object.assign(e, { user: s.user });
+    }
     if (request && s.nonce) {
       const cookieNonce = readCookie(request.headers.get("cookie"), OAUTH_COOKIE);
       if (!cookieNonce || !(await safeEqual(cookieNonce, s.nonce))) {
         throw new Error("Sign-in session did not match. Start again from the offhours app or NOCTIS.");
       }
     }
+    try { return await this.finishSignIn(url, s); }
+    catch (e) { e.user = s.user; throw e; }              // the link is used up: whoever shows it needs a new one
+  }
+
+  async finishSignIn(url, s) {
     const fields = { grant_type: "authorization_code", code: url.searchParams.get("code") || "", redirect_uri: this.redirect };
     if (s.verifier) fields.code_verifier = s.verifier;
     const tok = await this.token(fields);
     if (!tok.refresh_token) throw new Error("Google didn't give lasting access. Try again.");
+    // Google's page lets people untick a permission and still press Continue. That is not connected.
+    if (tok.scope && !String(tok.scope).split(/\s+/).includes(SCOPES[s.toolkit]))
+      throw new Error(`NOCTIS wasn't allowed to use ${TOOLKITS[s.toolkit]}. Start again and leave its box ticked on Google's page.`);
     const email = emailOf(tok.id_token);
     await this.store.put(this.key(s.user, s.toolkit), { refresh: tok.refresh_token, access: tok.access_token,
       exp: Date.now() + (tok.expires_in || 3600) * 1000, email, scope: tok.scope || "", at: Date.now() });
+    await this.dropStates(s.user, s.toolkit);
     return { user: s.user, toolkit: s.toolkit, email };
   }
 
@@ -220,6 +232,7 @@ export class Google {
     const lockKey = this.key(user, toolkit);
     this._revGen = this._revGen || new Map();
     this._revGen.set(lockKey, (this._revGen.get(lockKey) || 0) + 1);
+    await this.dropStates(user, toolkit);
     const r = await this.rec(user, toolkit);
     if (!r) return 0;
     try {
@@ -228,6 +241,14 @@ export class Google {
     } catch { /* forget it here anyway */ }
     await this.store.delete(lockKey);
     return 1;
+  }
+
+  // Sign-in links still open for this account: once it is connected or disconnected, an old one must not change it again.
+  async dropStates(user, toolkit) {
+    if (!this.store?.list) return;
+    const open = [...(await this.store.list({ prefix: "gstate:", limit: 1000 }))]
+      .filter(([, s]) => s && s.user === user && s.toolkit === toolkit).map(([k]) => k);
+    for (let i = 0; i < open.length; i += 100) await this.store.delete(open.slice(i, i + 100));
   }
 
   async pruneStates() {

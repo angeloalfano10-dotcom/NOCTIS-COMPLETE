@@ -1,17 +1,14 @@
 # NOCTIS bridge on Cloudflare Workers. Secrets are set with `npx wrangler secret put NAME`:
 #   STORAGE_ENCRYPTION_KEY (32-byte hex or base64 key for AES-256-GCM envelope encryption at rest),
 #   CONSOLE_TOKEN (scoped token for /admin/console/*), RELEASE_TOKEN (for /admin/releases/*),
-#   NOCTIS_OTA_PUBLIC_KEY (Ed25519 public key for verifying signed firmware manifests),
+#   NOCTIS_OTA_PUBLIC_KEY (only to replace the ECDSA P-256 public key built into src/fleet.js),
 #   FEED_AUTH_TOKEN (optional bearer token for calendar feed reads),
 #   AI_DAILY_BOARD_LIMIT / AI_DAILY_GLOBAL_LIMIT (Workers AI daily caps),
 #   COMPOSIO_API_KEY, XIAOZHI_CONSOLE_TOKEN, COMPOSIO_AUTH_CONFIG_GOOGLECALENDAR, COMPOSIO_AUTH_CONFIG_GMAIL,
-#   BOARDS_JSON (server/boards.json), ADMIN_TOKEN (long random string, for /admin/*),
+#   BOARDS_JSON (server/boards.json; more clocks in BOARDS_JSON_2 and _3), NOCTIS_FLEET (each further clock's topic and key), ADMIN_TOKEN (long random string, for /admin/*),
 #   SEED_APP_STATE and SEED_BEDSIDE (read once at first start).
 #
-# Sharding & DR strategy:
-#   Currently all boards share one Durable Object ("noctis"). Before exceeding ~80-100 active units,
-#   shard BRIDGE by board name / tenant ID (idFromName(board.name)). Use GET /admin/backup regularly
-#   to export redacted snapshots, and store encrypted offline backups of DO state.
+# All clocks share one Durable Object ("noctis"). What that holds, and how to add a clock: README.md.
 name = "noctis-bridge"
 main = "src/index.js"
 compatibility_date = "2026-12-01"

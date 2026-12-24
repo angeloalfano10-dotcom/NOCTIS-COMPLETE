@@ -75,7 +75,7 @@ export class Composio {
 
   async disconnectAll(user, toolkit) {
     const j = await this.api("GET", `/api/v3.1/connected_accounts?toolkit_slugs=${toolkit}&user_ids=${encodeURIComponent(user)}`);
-    let gone = 0;
+    let gone = 0, failed = null;
     for (const a of j.items || []) {
       try {
         await this.api("POST", `/api/v3.1/connected_accounts/${a.id}/revoke`, {});
@@ -83,8 +83,11 @@ export class Composio {
       try {
         await this.api("DELETE", `/api/v3.1/connected_accounts/${a.id}`);
         gone++;
-      } catch { /* already gone */ }
+      } catch (e) {
+        if (e.status !== 404 && e.status !== 410) failed = e;      // still connected there: never report it as gone
+      }
     }
+    if (failed) throw new Error("The account couldn't be disconnected right now. Try again in a minute.");
     this.sessions.delete(user);
     return gone;
   }

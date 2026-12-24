@@ -129,8 +129,8 @@ inner = json.loads(unseal(key, reply["box"], "pair:" + nonce))
 ch = inner["channel"]
 check("pair box opens", len(ch) == 32)
 st = admin("status")
-real_owner = next((l["linked"] for l in st["links"] if l["owner"]), None)
-mylink = [l for l in st["links"] if not l["owner"]][-1]["linked"]
+real_owner = next((l["linked"] for l in st["links"][:-1] if l["owner"]), None)
+mylink = st["links"][-1]["linked"]          # the newest; on a fresh bridge it is the owner already
 admin("owner", {"linked": mylink})
 up, dn = f"noctis-app-{ch}-up", f"noctis-app-{ch}-dn"
 

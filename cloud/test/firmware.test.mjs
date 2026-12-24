@@ -59,7 +59,7 @@ test("reject other boards and non-owners before any dispatch", async () => {
 test("preserve owner target, channel and request ID; use the new board snapshot", async () => {
   const b = { bedside: { board: board.name }, snap: new Map(), appState: async () => ({ name: "clock", fw: null, boardOffline: true }),
     bedRequest: async (...args) => {
-      assert.deepEqual(args, [true, "phone", "r", "fwinstall", { v: "1.1.0" }, board.timezone]);
+      assert.deepEqual(args, [true, "phone", "r", "fwinstall", { v: "1.1.0" }, board.timezone, board.name]);
       return { fw, alarms: [], revision: 0 };
     } };
   const out = await firmwareRequest(b, board, true, "phone", "r", "fwinstall", { v: "1.1.0" });

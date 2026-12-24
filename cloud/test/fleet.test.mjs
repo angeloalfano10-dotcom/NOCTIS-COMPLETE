@@ -8,7 +8,7 @@ import { consolePage } from "../src/release-page.js";
 new Function(consolePage.split("<script>")[1].split("</script>")[0]);
 const db=new Map(), key=randomHex(32), token=randomHex(32);
 const bridge={bedside:{board:"A",topic:"demo",key},byName:new Map([["A",{name:"A",timezone:"UTC"}]]),
-  env:{RELEASE_TOKEN:token,NOCTIS_FLEET:JSON.stringify([{name:"B",topic:"b",key:randomHex(32)}])},
+  env:{RELEASE_TOKEN:token,ALLOW_UNSIGNED_OTA:"test-only",NOCTIS_FLEET:JSON.stringify([{name:"B",topic:"b",key:randomHex(32)}])},
   store:{get:k=>structuredClone(db.get(k)),put:(k,v)=>Object.entries(typeof k==="string"?{[k]:v}:k).forEach(([n,r])=>db.set(n,structuredClone(r))),
     delete:k=>[k].flat().forEach(n=>db.delete(n))}};
 function call(path,body,auth=true) {

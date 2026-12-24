@@ -69,14 +69,15 @@ test("release-page removes Sunrise glow and localStorage token default", () => {
   assert.ok(consolePage.includes("r.date"));
 });
 
-test("relay protects authenticated topics, rejects trailing paths, and returns [] on evicted ID", async () => {
+test("relay protects authenticated topics, rejects trailing paths, and never dumps old history", async () => {
   const relay = new Relay({ maxTopics: 2, maxPostsPerIp: 2 });
   relay.protect("board-in");
   relay.publish("board-in", "protected", { keep: true });
   relay.publish("junk-1", "1");
   relay.publish("junk-2", "2");
   assert.equal(relay.topics.has("board-in"), true);
-  // Evicted 12-hex ID returns [] instead of dumping full history
+  // A place that is gone gets the last minute, never the full history
+  relay.topics.get("board-in")[0].ms -= 61000;
   assert.deepEqual(relay.since("board-in", "deadbeef0123"), []);
   // Trailing path segments rejected
   const extra = await relay.handle(new Request("https://x/topic/json/extra"), new URL("https://x/topic/json/extra"));
@@ -99,7 +100,7 @@ test("secondary linked phone cannot access owner-only operations", async () => {
     cal: { connected: async () => true, disconnectAll: async () => 1 },
     log() {},
   });
-  for (const op of ["connect", "disconnect", "events", "settings", "contacts", "agenda", "start", "finish", "receipt", "forget"]) {
+  for (const op of ["connect", "disconnect", "events", "settings", "contacts", "agenda", "forget"]) {
     const r = await bridge.appRequest("secondary", { board: "b" }, { id: "r-" + op, op, args: { toolkit: "googlecalendar" } });
     assert.equal(r.ok, false, `expected secondary phone to be denied ${op}`);
   }

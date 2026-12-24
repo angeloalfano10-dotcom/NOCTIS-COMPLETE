@@ -1,11 +1,13 @@
 import { b64, hex, randomHex, safeEqual, seal, streamReadLimited, unb64, unhex, unseal } from "./crypto.js";
+import { authFailed, authLocked, authPassed, clientIp } from "./net.js";
+import { bedOf, fleetRows } from "./beds.js";
 import { BOARD_WALL_DRIFT_S, wallSeconds } from "./time.js";
 import { consolePage } from "./release-page.js";
 
 const pageSize = 64000;
 const MAX_IMAGE_BYTES = 0x3f0000;
-const FAIL_WINDOW_MS = 60000;
-const FAIL_MAX = 10;
+// The public half of the update signing key, the same one every clock carries (firmware noctis_ota_key.h).
+const OTA_PUBLIC_KEY = "04ff0de64eaa1d36801b8074ccb7e646604a7845183ef6e7fc7380670bebfe2da5008f90b000cef9b3846d271a495b3d121c822c3d2d4ed7f799875242b7ed65fa";
 const FLEET_MARKER = new TextEncoder().encode("NOCTIS-FLEET-S3-4B-NVS-V1");
 const response = (data, status=200) => Response.json(data, {status, headers:{"cache-control":"no-store"}});
 const hash = async data => hex(await crypto.subtle.digest("SHA-256", data));
@@ -29,30 +31,10 @@ function findBytes(haystack, needle) {
   return -1;
 }
 
-function clientIp(request) {
-  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-}
-
-async function isAuthLocked(store, scope, ip, now = Date.now()) {
-  const key = `authfail:${scope}:${ip}`;
-  const list = ((await store?.get?.(key)) || []).filter((t) => typeof t === "number" && t > now - FAIL_WINDOW_MS);
-  return list.length >= FAIL_MAX;
-}
-
-async function recordAuthFail(store, scope, ip, now = Date.now()) {
-  const key = `authfail:${scope}:${ip}`;
-  const list = ((await store?.get?.(key)) || []).filter((t) => typeof t === "number" && t > now - FAIL_WINDOW_MS);
-  list.push(now);
-  await store?.put?.(key, list);
-}
-
-async function clearAuthFail(store, scope, ip) {
-  await store?.delete?.(`authfail:${scope}:${ip}`);
-}
-
 export async function verifyOtaManifestSignature(env, manifest, sigB64) {
-  const pubRaw = String(env?.NOCTIS_OTA_PUBLIC_KEY || "").trim();
-  if (!pubRaw) return { verified: false, required: false };
+  // Unsigned images are refused unless a test setup says otherwise in so many words.
+  const pubRaw = String(env?.NOCTIS_OTA_PUBLIC_KEY || OTA_PUBLIC_KEY).trim();
+  if (env?.ALLOW_UNSIGNED_OTA === "test-only" && !sigB64) return { verified: false, required: false };
   if (!sigB64 || typeof sigB64 !== "string") throw new Error("Missing ECDSA P-256 manifest signature.");
   let sigBytes;
   try { sigBytes = unb64(sigB64); } catch { throw new Error("Invalid ECDSA P-256 manifest signature encoding."); }
@@ -109,7 +91,7 @@ export async function inspectImage(bytes) {
   return {version:field(bytes,48,32), build, hash:await hash(bytes), size:bytes.length, model};
 }
 function members(bridge) {
-  const extra=JSON.parse(bridge.env.NOCTIS_FLEET || "[]");
+  const extra=fleetRows(bridge.env);
   const rows=[...extra];
   if (bridge.bedside && !rows.some(d=>d.topic===bridge.bedside.topic)) {
     const b=bridge.byName.get(bridge.bedside.board);
@@ -147,14 +129,14 @@ export async function releaseRoute(bridge, request, url) {
   const token=String(bridge.env.RELEASE_TOKEN || "").trim();
   if (!check) {
     const ip=clientIp(request);
-    if (await isAuthLocked(store,"release",ip)) return response({error:"Too many wrong tokens. Wait a minute."},429);
+    if (authLocked(bridge,"release",ip)) return response({error:"Too many wrong tokens. Wait a minute."},429);
     const given=(request.headers.get("authorization") || "").replace(/^Bearer /,"");
     const secure=url.protocol==="https:" || ["localhost","127.0.0.1"].includes(url.hostname);
     if (!token || !secure || !(await safeEqual(given,token))) {
-      await recordAuthFail(store,"release",ip);
+      authFailed(bridge,"release",ip);
       return response({error:"Sign in with the release token."},401);
     }
-    await clearAuthFail(store,"release",ip);
+    authPassed(bridge,"release",ip);
   }
   const roster=members(bridge);
   const record=async d=> (await store.get("unit:"+d.topic)) || {state:"unseen"};
@@ -264,18 +246,21 @@ export async function releaseRoute(bridge, request, url) {
       await store.put("fleet:prev",latest);
     }
     await store.put("fleet:release",release);
+    if(pauseFlag && !paused) await store.put("fleet:paused",true);   // "upload but hold": resume it on the releases page
     for (const [i,row] of rows.entries()) {
       if (row.build && row.build!==release.build) await save(roster[i],{...row,state:"available",target:null,percent:0});
       else if(row.build && row.target!==release.hash)
         await save(roster[i],{...row,state:"verifying",target:release.hash,began:Date.now(),percent:99});
     }
-    // Retain previous release ("fleet:prev") for rollback; only delete firmware older than prev.
-    if(prev && prev.hash!==release.hash && prev.hash!==latest?.hash)
+    // Retain previous release ("fleet:prev") for rollback; only delete firmware older than prev. Sending the same image
+    // twice leaves fleet:prev where it was, so its image has to stay too.
+    if(latest && latest.hash!==release.hash && prev && prev.hash!==release.hash && prev.hash!==latest?.hash)
       await store.delete(Array.from({length:Math.ceil(prev.size/pageSize)},(_,i)=>"os:"+prev.hash+":"+i*pageSize));
     return response({latest:release,previous:latest && latest.hash!==release.hash ? latest : prev || null});
   }
   if (path==="/admin/releases/rollback") {
-    if (rows.some(r=>active(r.state)||r.state==="queued")) throw Error("Finish or cancel pending work first.");
+    // A clock that is only waiting its turn (or is switched off) must not stand in the way of taking a bad version back.
+    if (rows.some(r=>active(r.state))) throw Error("Wait for the clock that is updating now, up to 10 minutes.");
     const prev=await store.get("fleet:prev");
     if (!prev || !prev.hash || !prev.size) return response({error:"No previous release available to roll back to."},404);
     if (!(await store.get("os:"+prev.hash+":0"))) return response({error:"Previous release image is missing."},404);
@@ -322,8 +307,9 @@ export function fleet(bridge, request, url) {
 // Only expose an admin-approved release to the linked owner. Staging alone is private.
 export function ownerRelease(bridge,board,retryHash) {
   const work=async()=>{
-    if(bridge.bedside?.board!==board) return;
-    const topic="unit:"+bridge.bedside.topic;
+    const bed=bedOf(bridge,board);
+    if(!bed) return;
+    const topic="unit:"+bed.topic;
     const row=await bridge.store.get(topic), latest=await bridge.store.get("fleet:release");
     if(!latest || row?.target!==latest.hash) return;
     const paused=!!await bridge.store.get("fleet:paused");

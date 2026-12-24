@@ -7,7 +7,7 @@ $releasesUrl = "https://noctis-bridge.noctis-bridge.workers.dev/releases"
 Write-Host ""
 Write-Host "NOCTIS release key reset" -ForegroundColor Cyan
 Write-Host "------------------------" -ForegroundColor DarkGray
-Write-Host "Type a new key you will remember, or press Enter to generate one."
+Write-Host "Press Enter to generate a strong key (recommended), or type your own of at least 20 characters."
 Write-Host ""
 
 $inputKey = Read-Host "New key"
@@ -19,6 +19,10 @@ if ([string]::IsNullOrWhiteSpace($inputKey)) {
     Write-Host "Generated a new key for you." -ForegroundColor Green
 } else {
     $newKey = $inputKey.Trim()
+    if ($newKey.Length -lt 20) {
+        Write-Host "That key is too short: it guards software updates. Use at least 20 characters, or press Enter next time." -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host ""
