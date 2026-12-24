@@ -17,12 +17,15 @@ static time_t early[8];       /* the ring time each slot last fired for */
 static bool loaded;
 /* Kept separate so existing alarm blobs stay readable across upgrades. */
 static struct { int64_t when; int32_t slot, reserved; } skip;
-static void clear_skip(int slot)
+/* Erased, not overwritten: that works even when the settings storage is full, so an undone skip can't come back after
+ * a restart and silence the alarm. */
+static bool clear_skip(int slot)
 {
     if (skip.when && skip.slot == slot) {
+        if (!hal_settings_erase("skip_v1")) return false;
         skip.when = 0;
-        hal_settings_save("skip_v1", &skip, sizeof skip);
     }
+    return true;
 }
 
 /* A power cut, a restart or a late clock must not lose a wake-up: an alarm missed by up to this long still rings.
@@ -210,8 +213,7 @@ time_t noctis_alarm_skipped(time_t now, int *slot)
 bool noctis_alarm_undo_skip(time_t now)
 {
     if (!noctis_alarm_skipped(now, NULL)) return false;
-    clear_skip(skip.slot);
-    return true;
+    return clear_skip(skip.slot);
 }
 
 bool noctis_alarm_skip(time_t now, int slot, time_t occurrence)
@@ -225,13 +227,15 @@ bool noctis_alarm_skip(time_t now, int slot, time_t occurrence)
         fired[skip.slot] = skip.when;                 /* the skip being replaced still counts for its own day */
         save_all();
     }
+    struct { int64_t when; int32_t slot, reserved; } check = {0};
+    int32_t old_slot = skip.slot;
+    int64_t old_when = skip.when;
     skip.slot = slot;
     skip.when = when;
-    if (!hal_settings_save("skip_v1", &skip, sizeof skip)) return false;
-    struct { int64_t when; int32_t slot, reserved; } check;
-    if (!hal_settings_load("skip_v1", &check, sizeof check) ||
+    if (!hal_settings_save("skip_v1", &skip, sizeof skip) || !hal_settings_load("skip_v1", &check, sizeof check) ||
         check.slot != skip.slot || check.when != skip.when) {
-        skip.when = 0;
+        skip.slot = old_slot;                         /* not stored: the owner is told so, and the alarm must ring */
+        skip.when = old_when;
         return false;
     }
     return true;

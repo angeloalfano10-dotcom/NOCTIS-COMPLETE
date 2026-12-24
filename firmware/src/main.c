@@ -442,7 +442,7 @@ int main(int argc, char **argv)
         a.enabled = 0; noctis_alarm_save(slot, &a); run_ms(2500);            /* switched off during the sunrise */
         r.tm_sec = 2; hal_set_time(&r); run_ms(3500);
         CHECK("switched off during its sunrise: no ring", strcmp(nx_os_mode_name(), "alarm") != 0);
-        ring -= r.tm_sec; r = *localtime(&ring); r.tm_sec = -30; hal_set_time(&r); run_ms(1500);   /* 30 s before */
+        ring -= ring % 60; r = *localtime(&ring); r.tm_sec = -30; hal_set_time(&r); run_ms(1500);   /* 30 s before */
         a.enabled = 1; noctis_alarm_save(slot, &a); run_ms(2500);
         CHECK("switched on again: waits for its time", strcmp(nx_os_mode_name(), "alarm") != 0);
         r = *localtime(&ring); r.tm_sec = 1; hal_set_time(&r); run_ms(3500);
@@ -502,6 +502,37 @@ int main(int argc, char **argv)
         CHECK("skipped alarm isn't treated as missed", noctis_alarm_poll(seven + 600, &left) < 0);
         CHECK("skip the next day too", noctis_alarm_skip(seven + 700, slot, seven + 86400));
         CHECK("today's skip still holds", noctis_alarm_poll(seven + 701, &left) < 0);
+        /* a full settings storage must never turn into a silent alarm */
+        {
+            extern bool hal_sim_storage_full;
+            for (int k = 0; k < 8; ++k) noctis_alarm_remove(k);
+            slot = noctis_alarm_save(-1, &a);
+            hal_sim_storage_full = true;
+            CHECK("storage full: a skip that can't be stored is refused", !noctis_alarm_skip(now, slot, seven));
+            CHECK("storage full: and that alarm still rings", !noctis_alarm_skipped(now, NULL) && noctis_alarm_poll(seven, &left) == slot);
+            noctis_alarm_t moved = a; moved.minute = 30;
+            CHECK("storage full: a changed alarm says it wasn't saved", noctis_alarm_save(slot, &moved) == NOCTIS_ALARM_UNCONFIRMED);
+            CHECK("storage full: the old time is still set", noctis_alarm_at(slot)->minute == 0);
+            CHECK("storage full: an alarm that can't be deleted stays in the list", !noctis_alarm_remove(slot) && noctis_alarm_at(slot));
+            hal_sim_storage_full = false;
+            noctis_alarm_remove(slot); slot = noctis_alarm_save(-1, &a);
+            CHECK("skip stored", noctis_alarm_skip(now, slot, seven));
+            hal_sim_storage_full = true;
+            struct { int64_t when; int32_t slot, reserved; } kept;
+            CHECK("storage full: undoing a skip works", noctis_alarm_undo_skip(now) && !noctis_alarm_skipped(now, NULL));
+            CHECK("storage full: the undone skip doesn't come back after a restart",
+                  !hal_settings_load("skip_v1", &kept, sizeof kept) || !kept.when);
+            CHECK("storage full: the alarm rings after the undo", noctis_alarm_poll(seven, &left) == slot);
+            hal_sim_storage_full = false;
+            noctis_alarm_remove(slot); slot = noctis_alarm_save(-1, &a);
+            nx_os_force("alarms"); run_ms(900);
+            hal_sim_storage_full = true;
+            tap(409, 100); run_ms(700);
+            CHECK("storage full: the switch on the alarm list goes back", noctis_alarm_at(slot)->enabled);
+            CHECK("storage full: and says so", strstr(nx_os_toast_text(), "save") != NULL);
+            hal_sim_storage_full = false;
+            nx_os_force("idle"); run_ms(300);
+        }
         /* a one-off stays stored until it is stopped, so a power cut while ringing or snoozed can't lose it */
         for (int k = 0; k < 8; ++k) noctis_alarm_remove(k);
         noctis_alarm_t once = { 7, 0, 0, 0, (uint16_t)(at.tm_year + 1900), (uint8_t)(at.tm_mon + 1), (uint8_t)at.tm_mday, 1, 1, "Flight" };

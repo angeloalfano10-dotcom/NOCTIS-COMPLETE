@@ -64,17 +64,29 @@ bool hal_settings_load(const char *key, void *buf, size_t len)
     return false;
 }
 
+bool hal_sim_storage_full;   /* tests: every save fails, like a full settings partition; erasing still works */
+
+bool hal_settings_erase(const char *key)
+{
+    for (size_t i = 0; i < sizeof store / sizeof store[0]; i++)
+        if (store[i].len && strcmp(store[i].key, key) == 0) { store[i].len = 0; store[i].key[0] = 0; }
+    return true;
+}
+
 bool hal_settings_save(const char *key, const void *buf, size_t len)
 {
+    if (hal_sim_storage_full) return false;
     if (len > sizeof store[0].data) return false;
-    for (size_t i = 0; i < sizeof store / sizeof store[0]; i++)
-        if (store[i].len == 0 || strcmp(store[i].key, key) == 0) {
-            snprintf(store[i].key, sizeof store[i].key, "%s", key);
-            memcpy(store[i].data, buf, len);
-            store[i].len = len;
-            return true;
-        }
-    return false;
+    int at = -1;
+    for (int i = 0; i < (int)(sizeof store / sizeof store[0]); i++) {
+        if (store[i].len && strcmp(store[i].key, key) == 0) { at = i; break; }
+        if (!store[i].len && at < 0) at = i;
+    }
+    if (at < 0) return false;
+    snprintf(store[at].key, sizeof store[at].key, "%s", key);
+    memcpy(store[at].data, buf, len);
+    store[at].len = len;
+    return true;
 }
 
 static void back(lv_event_t *e) { (void)e; noctis_go_menu(); }

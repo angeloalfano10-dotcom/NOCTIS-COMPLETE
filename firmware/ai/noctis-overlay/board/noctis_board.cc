@@ -805,13 +805,14 @@ public:
         // Reads the device-ID revision from NVS once and caches it (see NoctisIdRev in system_info.cc). It must happen
         // here, on the main task: later callers (events_task, the network tasks) have PSRAM stacks and may not read flash.
         (void)SystemInfo::GetMacAddress();
+        // Early, so a new version that hangs anywhere below is still thrown out by its recovery timer.
+        noctis_update_init();  // rollback bookkeeping and first-boot health watch
         bedside::init_creds();  // Eagerly load sync credentials on the internal-RAM main task (never from PSRAM events_task).
         reclaimLegacyAlarms();
         InitializeI2c();
         InitializeTca9554();
         pmic_ = new Pmic(i2c_bus_, 0x34);
         InitializeClock();
-        noctis_update_init();  // rollback bookkeeping and first-boot health watch
         InitializePanel();
         InitializeTouch();
         InitializeButtons();
@@ -925,7 +926,11 @@ void hal_wake_sound(uint8_t motif, uint8_t level) {
     // Distinct ambient asset fallbacks for Birds (First Light), Rain (River Lanterns), and Waves (Orbit)
     // when dedicated field recordings are not bundled in common/*.ogg.
     static const uint8_t ambient_track[4] = {0, 4, 11, 7};
-    if (!Application::GetInstance().GetAudioService().PlaybackReady()) return;
+    if (!Application::GetInstance().GetAudioService().PlaybackReady()) {
+        // No speaker right now (starting up, or an update check that hangs): never a completely silent alarm.
+        if (!strcmp(nx_os_mode_name(), "alarm")) hal_vibrate(600);
+        return;
+    }
     {
         std::lock_guard<std::mutex> guard(wake_mutex);
         check_wake_output = motif;
@@ -1084,6 +1089,17 @@ bool hal_settings_save(const char* key, const void* buf, size_t len) {
         return false;
     }
     return true;
+}
+
+bool hal_settings_erase(const char* key) {
+    nvs_handle_t h;
+    if (nvs_open("sleepos", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_erase_key(h, key);
+    if (err == ESP_OK) err = nvs_commit(h);
+    else if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    nvs_close(h);
+    if (err != ESP_OK) ESP_LOGE(TAG, "hal_settings_erase(%s) failed: %s", key, esp_err_to_name(err));
+    return err == ESP_OK;
 }
 
 // The board test (noctis_test.c) and its hardware helpers.
@@ -1972,7 +1988,7 @@ static void boots_start(void) {
     }
 #endif
     // Track uptime in RAM to avoid NVS flash wear (~262,800 writes/yr at 2 min).
-    // Persist only on boot (above), graceful shutdown, and hourly threshold crossings.
+    // Persist only on boot (above), graceful shutdown, after the first hour and then every 12 hours.
     esp_register_shutdown_handler([]() {
         s_boots[0].up_min = static_cast<uint16_t>(std::min<int64_t>(esp_timer_get_time() / 60000000, 65535));
         boots_save();
@@ -1982,7 +1998,8 @@ static void boots_start(void) {
         static uint16_t s_last_saved_min = 0;
         uint16_t cur_min = static_cast<uint16_t>(std::min<int64_t>(esp_timer_get_time() / 60000000, 65535));
         s_boots[0].up_min = cur_min;
-        if (cur_min - s_last_saved_min >= 60) {
+        // Once after an hour, then twice a day: each write to flash can make the picture jump.
+        if (cur_min - s_last_saved_min >= (s_last_saved_min ? 720 : 60)) {
             s_last_saved_min = cur_min;
             // Never block the shared esp_timer task with NVS I/O; flush on the internal-RAM LVGL task.
             s_boots_dirty.store(true, std::memory_order_release);

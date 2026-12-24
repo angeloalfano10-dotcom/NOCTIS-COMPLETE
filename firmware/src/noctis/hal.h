@@ -22,6 +22,7 @@ void hal_sound_stop(void);
 void hal_vibrate(uint16_t ms);              /* pulse the hub's vibration motor, if fitted */
 bool hal_settings_load(const char *key, void *buf, size_t len);
 bool hal_settings_save(const char *key, const void *buf, size_t len);
+bool hal_settings_erase(const char *key);        /* works even when the storage is full; true if the key is gone */
 void hal_open_test_app(void);               /* board self-test app */
 const char *hal_name(void);                 /* "board" or "simulator" */
 

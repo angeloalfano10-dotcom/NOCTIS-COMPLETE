@@ -1,0 +1,52 @@
+name: Firmware build
+
+# Only checks that the clock's software compiles, the way ai/setup.bat and ai/build.bat do it.
+# It uses no secrets, uploads nothing and releases nothing (that is ota-release.yml).
+on:
+  push:
+    branches: [main]
+    paths: ["firmware/ai/**", "firmware/nx/**", "firmware/src/**", ".github/workflows/firmware-build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [bench, fleet]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 78/xiaozhi-esp32
+          ref: 7e69845d818553ac045efbcde746b22bef6eecf6
+          path: firmware/ai/xiaozhi-esp32
+      - name: Apply the NOCTIS changes
+        shell: sh
+        run: |
+          set -eux
+          git config --global --add safe.directory '*'
+          cd firmware/ai/xiaozhi-esp32
+          for p in xiaozhi-changes ota-changes; do
+            git -c core.autocrlf=false apply --recount --whitespace=nowarn --ignore-whitespace ../noctis-overlay/$p.patch
+          done
+          mkdir -p main/boards/noctis && cp -r ../noctis-overlay/board/. main/boards/noctis/
+          cp ../noctis-overlay/chimes/*.ogg ../noctis-overlay/music/*.ogg main/assets/common/
+      - name: Build
+        shell: bash
+        run: |
+          set -eo pipefail
+          if [ "${{ matrix.kind }}" = fleet ]; then
+            export CFLAGS="-DNOCTIS_FLEET_BUILD=1" CXXFLAGS="-DNOCTIS_FLEET_BUILD=1"
+          fi
+          . "${IDF_PATH:-/opt/esp/idf}/export.sh"
+          cd firmware/ai/xiaozhi-esp32
+          idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;main/boards/noctis/sdkconfig.noctis" set-target esp32s3
+          idf.py build 2>&1 | tee /tmp/build.log
+          grep -E "noctis|nx_|src/noctis" /tmp/build.log | grep -E "warning:" || true

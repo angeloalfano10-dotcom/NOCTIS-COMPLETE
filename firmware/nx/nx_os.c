@@ -1245,6 +1245,7 @@ static void toast(const char *msg, nx_icon_kind ic) {
   after_any(2400, EV_TOAST_OFF, ++toast_id);
 }
 void nx_os_toast(const char *msg, int icon) { if (S.ready) toast(msg, (nx_icon_kind)icon); }
+const char *nx_os_toast_text(void) { return S.ready && island_a.t > .5f ? lv_label_get_text(island_txt) : ""; }
 
 /* ---- Wi-Fi helpers ---- */
 static int rssi_bars(int rssi) { return rssi > -55 ? 4 : rssi > -67 ? 3 : rssi > -78 ? 2 : 1; }
@@ -1782,7 +1783,7 @@ static void on_card_event(lv_event_t *e) {
     if (idx < al_list_count && S.m == M_CARDS) {
       bool on = lv_obj_has_state(al_row_sw[idx], LV_STATE_CHECKED);
       haptic(18);
-      if (S.hal.alarm_toggle_slot) S.hal.alarm_toggle_slot(al_row_slot[idx], on);
+      if (S.hal.alarm_toggle_slot) { if (!S.hal.alarm_toggle_slot(al_row_slot[idx], on)) toast("Couldn't save, try again", NX_IC_OFF); }
       else if (S.hal.alarm_switch) S.hal.alarm_switch(on);
       else { S.cfg.alarm_on = on; save_soon(); }
       cards_refresh();
