@@ -8,7 +8,9 @@ final class StoreScreenshotTests: XCTestCase {
         app.launchArguments = ["-NOCTIS_DEMO", scenario, "-NOCTIS_NO_BANNER", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "The app didn't start for \(scenario)")
-        Thread.sleep(forTimeInterval: settle)
+        // A slow Mac can take far longer than any fixed wait: let the page finish before its picture is taken.
+        XCTAssertTrue(app.staticTexts["Reading your nights"].waitForNonExistence(timeout: 60), "The nights were never read")
+        Thread.sleep(forTimeInterval: settle + 6)
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways

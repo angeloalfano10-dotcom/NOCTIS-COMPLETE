@@ -86,7 +86,7 @@ jobs:
     defaults:
       run:
         working-directory: apps/ios
-    timeout-minutes: 75
+    timeout-minutes: 150
     permissions:
       contents: write          # to publish the screenshots to the ci-screenshots branch
     env:
