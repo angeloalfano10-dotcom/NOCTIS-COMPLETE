@@ -69,7 +69,16 @@ enum Demo {
 
     /// The clock the demo keeps: 8:15 AM for morning scenario, 21:14 everywhere else, or the time asked for.
     static let clock: Date = {
-        let base = Date()
+        // `-NOCTIS_DATE 2026-12-15`: the day, for pictures that depend on it. A weekday alarm is days away on a Friday night.
+        var base = Date()
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-NOCTIS_DATE"), i + 1 < args.count {
+            let parts = args[i + 1].split(separator: "-").compactMap { Int($0) }
+            if parts.count == 3,
+               let day = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) {
+                base = day
+            }
+        }
         if let time {
             return Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: base) ?? base
         }
