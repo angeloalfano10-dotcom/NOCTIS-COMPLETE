@@ -39,6 +39,10 @@ data class DeviceAlarm(
         return if (clamped in WINDOWS) clamped else WINDOWS.minByOrNull { kotlin.math.abs(it - clamped) } ?: 0
     }
 
+    /** The same alarm, able to ring: NOCTIS refuses a whole list when a one-time alarm's date is over. */
+    fun movedOn(now: ZonedDateTime): DeviceAlarm =
+        if (on && days.isEmpty() && date != null && next(now) == null) copy(date = null, omit = null) else this
+
     fun json(): JSONObject {
         val o = jsonOf("id" to id, "time" to String.format(Locale.US, "%02d:%02d", hour, minute),
             "days" to JSONArray(days.sorted().distinct().filter { it in 1..7 }), "window" to normalizedWindow(), "on" to on)

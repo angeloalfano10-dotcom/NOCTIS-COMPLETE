@@ -135,7 +135,7 @@ class NtfyRelay(
                 failures++
                 if (failures >= 4) throw BridgeError.Offline
             } finally {
-                registration.dispose()
+                registration?.dispose()
             }
             if (!cleanClose) delay(retryDelayMs(failures))
         }

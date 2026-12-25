@@ -216,7 +216,8 @@ struct TonightTab: View {
             card(state, next: next, now: now)
             mainButton(state)
             VStack(spacing: 4) {
-                if model.linked && !preview.isOn {
+                // The card above already says it while "Ready for tonight" is up.
+                if model.linked && !preview.isOn && (readiness(next, now: now) == nil || model.isSavingAlarms) {
                     Label(status(state, next: next?.alarm), systemImage: statusIcon(state))
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Brand.soft)
@@ -248,9 +249,64 @@ struct TonightTab: View {
             }
             .buttonStyle(PressStyle(scale: 0.98))
             .accessibilityHint("Opens the Sleep page")
+        } else if let next, let ready = readiness(next, now: now) {
+            readyCard(ready, next: next, now: now)
         } else if hour >= 17 || hour < 4, let next, next.at.timeIntervalSince(now) < 18 * 3600 {
             idea(next, now: now)
         }
+    }
+
+    private func readiness(_ next: (alarm: DeviceAlarm, at: Date)?, now: Date) -> TonightReadiness? {
+        TonightReadiness.build(
+            now: now,
+            linked: model.linked,
+            reach: model.reach,
+            boardOffline: model.remote?.boardOffline == true,
+            isTracking: sleep.isTracking || model.remote?.tracking == true,
+            nextRing: next?.at,
+            confirmedAt: model.alarmsConfirmedAt,
+            unsentChanges: model.isSavingAlarms || model.local.pendingAlarms != nil || pending != nil
+        )
+    }
+
+    /// Before bed: whether NOCTIS really has the alarm, with the better wake time or tomorrow's first event under it.
+    private func readyCard(_ ready: TonightReadiness, next: (alarm: DeviceAlarm, at: Date), now: Date) -> some View {
+        let minutes = next.alarm.hour * 60 + next.alarm.minute
+        let easier = desk.insights.easierWake(before: minutes).flatMap { abs($0 - minutes) >= 5 ? $0 : nil }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(ready.ready ? "Ready for \(AlarmFace.clock(minutes: minutes))" : "Check before you sleep")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+            ForEach(ready.rows, id: \.text) { row in
+                Label {
+                    Text(row.text).foregroundStyle(.white)
+                } icon: {
+                    Image(systemName: row.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(row.ok ? Color.green : Color.orange)
+                }
+                .font(.footnote.weight(.medium))
+            }
+            if let easier, canSave, grab.minutes == nil, pending == nil {
+                HStack(spacing: 12) {
+                    Text("\(AlarmFace.clock(minutes: easier)) may fall between two sleep cycles")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SmallPill(title: "Set") {
+                        Haptics.selection()
+                        choose(easier, next: next.alarm, now: now)
+                    }
+                    .accessibilityLabel("Wake me at \(AlarmFace.clock(minutes: easier))")
+                }
+            } else if let event = event(now) {
+                Text("First up: " + event).font(.footnote).foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .stageGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder private func idea(_ next: (alarm: DeviceAlarm, at: Date), now: Date) -> some View {

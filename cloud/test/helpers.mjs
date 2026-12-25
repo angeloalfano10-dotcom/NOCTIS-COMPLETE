@@ -48,7 +48,7 @@ export function pretendClock(bridge, clock, rows) {
       self.handled.push(cmd);
       if (self.silent) continue;
       if (cmd.op === "alarms") { self.rows = cmd.rows; self.rev++; }
-      const reply = { seq: cmd.seq, rows: self.rows, rev: self.rev, volume: 40, brightness: 50 };
+      const reply = { seq: cmd.seq, rows: self.rows, rev: self.rev };     // what night_sync.inc snapshot() sends
       await http(bridge, clock.topic + "-out", { method: "POST", body: await C.seal(C.unhex(clock.key), JSON.stringify(reply), clock.topic + "-out") });
     }
   } };

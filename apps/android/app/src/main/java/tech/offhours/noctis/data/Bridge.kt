@@ -142,7 +142,7 @@ class SealedBridge(val link: Link, private val relay: RelayTransport) : BridgeAp
         } ?: throw BridgeError.NoAnswer
         if (!reply.bool("ok")) {
             val error = reply.str("error")
-            throw if (error == "unlinked") BridgeError.Forgotten else BridgeError.Refused(error)
+            throw BridgeError.answered(error)
         }
         return reply
     }

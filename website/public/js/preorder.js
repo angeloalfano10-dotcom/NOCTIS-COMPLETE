@@ -114,7 +114,7 @@ if (form) {
         + `Nothing has been charged. ${copy} We’ll email you to confirm your order, delivery and how to pay. `
         + 'Wrong address, or no email? Write to hello@offhours.tech.';
       form.hidden = true;
-      document.querySelectorAll('.po-price,.po-paynote').forEach(el => { el.hidden = true; });
+      document.querySelectorAll('.po-price,.po-paynote,.po-go').forEach(el => { el.hidden = true; });
       done.hidden = false; done.focus();
       updateDock(false);
     } catch (err) {
@@ -137,4 +137,5 @@ if (form) {
   // Don't expose a form until it can submit privately; the email fallback works without JS.
   $('#poFallback').hidden = true;
   form.hidden = false;
+  $('.po-go').hidden = false;
 }

@@ -135,11 +135,28 @@ class SleepAndAlarmsTest {
             val raw = DeviceAlarm("a1", 6, 30).json()
             if (id != null) raw.put("tone", id)
             val a = DeviceAlarm.from(raw)!!.copy(minute = 45)
-            assertNull(a.tone)
-            assertFalse(a.json().has("tone"))
+            assertEquals(id, a.tone)                       // a melody chosen on NOCTIS is sent back unchanged
+            assertEquals(id != null, a.json().has("tone"))
             assertEquals("06:45", a.json().getString("time"))
             assertEquals(0, a.copy(tone = 0).json().getInt("tone"))
         }
+    }
+
+    @Test fun aPastOneTimeAlarmMovesOnSoNoctisTakesIt() {
+        val now = java.time.ZonedDateTime.of(2027, 1, 10, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Nicosia"))
+        val rang = DeviceAlarm("a1", 8, 0, emptyList(), date = "20270110")
+        assertNull(rang.movedOn(now).date)
+        assertEquals("20270111", rang.copy(date = "20270111").movedOn(now).date)
+        assertEquals("20270110", rang.copy(on = false).movedOn(now).date)
+    }
+
+    @Test fun aBusyClockNeverDropsAQueuedAlarm() {
+        for (busy in listOf("NOCTIS hasn't confirmed. Check its screen and refresh before trying again.", "NOCTIS is syncing. Try again in a moment."))
+            assertTrue(tech.offhours.noctis.data.BridgeError.answered(busy).temporary)
+        fun refused(t: String) = tech.offhours.noctis.data.BridgeError.answered(t) as tech.offhours.noctis.data.BridgeError.Refused
+        assertFalse(refused("Close the screen on NOCTIS or dismiss the ringing alarm before saving.").dropsAlarmList)
+        assertFalse(refused("Check the clock and time zone on NOCTIS.").dropsAlarmList)
+        assertTrue(refused("NOCTIS could not validate or store these alarms.").dropsAlarmList)
     }
 
     @Test fun noAlarmsInTheStateMeansNoctisCantTakeThem() {

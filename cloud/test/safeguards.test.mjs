@@ -1,7 +1,7 @@
 // What happens when something is slow, breaks, restarts or is asked twice.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alarmRow, C, http, linkPhone, makeBridge, memoryStorage, pretendClock, settle } from "./helpers.mjs";
+import { alarmRow, C, http, linkPhone, makeBridge, memoryStorage, pretendClock, settle, T } from "./helpers.mjs";
 import { ipKey } from "../src/net.js";
 import { Relay } from "../src/relay.js";
 import { Google } from "../src/google.js";
@@ -182,7 +182,7 @@ test("old counters and used signatures are swept, today's stay", async () => {
   const { bridge, storage } = await makeBridge(["a"]);
   const today = new Date().toISOString().slice(0, 10), now = Math.floor(Date.now() / 1000);
   for (const [k, v] of [["authfail:x:1", [1]], ["ai_budget:2020-01-01", 3], ["ai_budget:2020-01-01:a", 3], ["ai_budget:" + today, 1], ["email_count:2020-01-01:a", 2],
-    ["email_count:" + today + ":a", 2], ["feedcmd_sig:a:old", now - 5000], ["feedcmd_sig:a:new", now], ["pairfail:a", [1]]]) storage.data.set(k, v);
+    ["email_count:" + today + ":a", 2], ["feedcmd_sig:a:old", now - 4 * 3600], ["feedcmd_sig:a:new", now], ["pairfail:a", [1]]]) storage.data.set(k, v);
   await bridge.sweepOld();
   assert.deepEqual([...storage.data.keys()].filter((k) => /^(authfail|ai_budget|email_count|feedcmd_sig|pairfail)/.test(k)).sort(),
     ["ai_budget:" + today, "email_count:" + today + ":a", "feedcmd_sig:a:new"]);
@@ -332,4 +332,32 @@ test("sending the same update twice keeps the one before it, going back works wi
   assert.equal((await call("")).paused, true);
   await call("/upload", two, { "x-ota-pause": "0" });
   assert.equal((await call("")).paused, true, "a later upload does not let go of a hold");
+});
+
+// The clock keeps local time as its clock time, and signs what it sends the bridge with it.
+test("a signed request from a clock outside UTC is accepted, and a stale one is not", async () => {
+  const { bridge, clocks, boards } = await makeBridge(["a"], { env: { FEED_AUTH_TOKEN: "reader" } });
+  const board = bridge.boards[0];
+  board.timezone = "Asia/Nicosia";
+  const key = C.unhex(clocks[0].key), feed = board.feed;
+  const read = async (ts) => bridge.authorizeRelayRead(feed, new Request("https://bridge.test/" + feed,
+    { headers: { "x-board-auth": `${ts}.${await C.hmacHex(key, `feed:${feed}:${ts}`)}` } }), new URL("https://bridge.test/" + feed));
+  const send = async (ts) => bridge.handleFeedCommand(board, { message: JSON.stringify(
+    { cmd: "calendar_disconnect", ts, sig: await C.hmacHex(key, `calendar_disconnect:${ts}`) }) });
+  const now = T.wallSeconds("Asia/Nicosia");
+  assert.equal(await read(now), true);
+  assert.equal(await read(now - 900), false);
+  assert.equal(await send(now - 900), false);
+  assert.notEqual(await send(now), false);
+});
+
+test("undo skip is reported as done with the reply the clock really sends", async () => {
+  const { bridge, clocks } = await makeBridge(["a"]);
+  const phone = await linkPhone(bridge, "a");
+  const clock = pretendClock(bridge, clocks[0], [alarmRow("one", 7)]);
+  const answer = phone.ask("control", { key: "exception", value: 0 });
+  for (let i = 0; i < 100 && !clock.handled.length; i++) { await settle(); await clock.poll(); }
+  const reply = await answer;
+  assert.equal(reply.ok, true, reply.error);
+  assert.equal(reply.state.alarms.length, 1);
 });

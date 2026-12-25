@@ -206,6 +206,7 @@ fieldset{border:0;padding:0;min-width:0}
 .form{display:grid;gap:30px;margin-top:30px}
 legend,.step-title{font:650 19px/1.3 var(--disp);letter-spacing:-.025em;margin-bottom:14px;padding:0}
 .opt{font-weight:400;color:var(--soft)}
+.po-go{display:none;margin-top:16px;background:var(--deep)}
 .po-qty{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .po-step{width:50px;height:50px;border-radius:50%;border:0;background:#dfe6f6;font:500 24px/1 var(--disp);cursor:pointer;transition:background .2s,scale .3s var(--ease)}
 .po-step:hover{background:#cdd8f3}.po-step:active{scale:.92}.po-step[disabled]{opacity:.4;cursor:default}
@@ -263,13 +264,15 @@ legend,.step-title{font:650 19px/1.3 var(--disp);letter-spacing:-.025em;margin-b
 .foot-note{max-width:80ch;margin:0 auto;text-align:center;font-size:14px;line-height:1.6;color:#b9b6c2}
 .foot-note+.foot-note{margin-top:8px}
 
+.hero .h1{font-size:clamp(44px,5.2vw,104px)}
+.hero .lead-long{font-size:clamp(16px,1.2vw,20px);max-width:52ch;margin-top:20px}
 .m-only{display:none}
 @media(max-width:1020px){.nav-links{display:none}.menu-btn{display:block}}
 @media(max-width:833px){
  .m-hide{display:none}.m-only{display:block}
  .pin{align-items:flex-end!important;padding:80px var(--gut) 30px!important}
  .home .nav-links,.menu-btn,.ask{backdrop-filter:none;-webkit-backdrop-filter:none}.home .nav:before{display:none}.menu-btn{background:var(--navb)}
- .home:not([data-light]) .nav .btn,.home:not([data-past]) .nav .btn{display:none}
+ .home:not([data-past]) .nav .btn{display:none}
  .home[data-solid] .nav{background:var(--day)}
  .copy,.hero .copy,.right .copy,.made .copy{width:100%}
  .h1{font-size:clamp(40px,11.6vw,64px)}.h2{font-size:clamp(34px,9.8vw,54px)}
@@ -292,3 +295,6 @@ legend,.step-title{font:650 19px/1.3 var(--disp);letter-spacing:-.025em;margin-b
 @media(max-width:460px){.po-two{grid-template-columns:1fr;gap:0}.reassure{grid-template-columns:1fr}.po-extra-ico{display:none}.po-extra-box{grid-template-columns:1fr auto 28px}}
 @media(max-height:700px) and (min-width:834px){.h1{font-size:clamp(44px,6vw,84px)}.build li{padding:9px 0 9px 30px}.build li:before{top:17px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition-duration:.01ms!important}}
+@media(max-width:833px){.hero .lead-long{font-size:15px;line-height:1.42;margin-top:10px}.hero .h1{font-size:clamp(34px,9.6vw,60px)}.hero .ctas{margin-top:14px}.hero .btn{min-height:50px}}
+/* preorder on phones: the price and the button fit on the first screen */
+@media(max-width:833px){.page:has(.shop){padding-top:64px}.shop .viewer{height:max(30svh,190px)}.shop .hint{display:none}.shop .po-panel{padding-top:20px}.po-title{font-size:40px}.po-price{margin-top:14px}.po-amount{font-size:52px}.po-go{display:flex}}

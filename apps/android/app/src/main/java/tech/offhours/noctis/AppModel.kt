@@ -333,7 +333,7 @@ class AppModel(
         if (refreshJob?.isActive == true) { refreshJob?.cancel(); refreshAgain = true }
         secrets.clearLink()
         upd { copy(link = null, remote = null, events = null, reach = Reach.Unlinked, reachNote = null) }
-        mutate { copy(aiRevision = aiSentRevision, contactsRevision = contactsSentRevision) }   // nothing waits for a NOCTIS that isn't linked
+        mutate { copy(aiRevision = aiSentRevision, contactsRevision = contactsSentRevision, pendingAlarms = null, pendingAlarmsBaseRevision = null) }   // nothing waits for a NOCTIS that isn't linked
     }
 
     private fun forget() {
@@ -454,7 +454,7 @@ class AppModel(
                 val state = try {
                     bridge.alarms(queued, baseRevision)
                 } catch (e: BridgeError) {
-                    if (e is BridgeError.Refused) {
+                    if (e is BridgeError.Refused && e.dropsAlarmList) {
                         mutate { copy(pendingAlarms = null, pendingAlarmsBaseRevision = null) }
                         if (isRevisionConflict(e)) {
                             throw BridgeError.Refused("Queued alarm changes conflicted with edits on NOCTIS and were cleared. Review your alarms.")
@@ -480,7 +480,7 @@ class AppModel(
     /** Takes NOCTIS's state. Settings changed by voice ("be calmer") come back to the app this way, unless the owner has changes
      *  of their own still on their way. */
     private fun adopt(state: RemoteState) {
-        upd { copy(remote = state, alarmsConfirmedAt = if (state.bedside) now() else alarmsConfirmedAt) }
+        upd { copy(remote = state, alarmsConfirmedAt = if (state.bedside && !state.boardOffline) now() else alarmsConfirmedAt) }
         mutate {
             var next = this
             if (!aiPending && state.settings != null) {
@@ -580,7 +580,8 @@ class AppModel(
             if (e == BridgeError.Forgotten) forget()
             else {
                 if (e.temporary || cur.reach == Reach.Offline) mutate { copy(pendingAlarms = list, pendingAlarmsBaseRevision = baseRevision) }
-                say(e.text)
+                // A list kept for later must say so: it will change the alarms when NOCTIS answers.
+                say(if (e.temporary) "${e.text} ${Say.SAVED_FOR_LATER}" else e.text)
                 val msg = e.text.lowercase()
                 if ("refresh" in msg || "validate" in msg || "syncing" in msg || "confirm" in msg) {
                     refresh(force = true)
@@ -694,6 +695,10 @@ class AppModel(
     /** Gives up on the night without a report (NOCTIS keeps its numbers until the next night starts). */
     fun leaveReport() {
         if (cur.sleep.syncing) return
+        // Remember this night, or the next look at NOCTIS would open it again.
+        val l = cur.link
+        val began = cur.sleep.started
+        if (l != null && began != null) mutate { copy(nightReceipt = receipt(l, began)) }
         saveProgress(null)
         upd { copy(sleep = SleepUi()) }
     }
