@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android 8 to 11 show while the app starts (12 and later use their own splash screen, set in values-v31).
+     Dark in Light and Dark alike, as the app's loading screen is, so the white eyes are always seen. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/night" />
+    <item android:drawable="@drawable/ic_eyes" android:width="192dp" android:height="192dp" android:gravity="center" />
+</layer-list>

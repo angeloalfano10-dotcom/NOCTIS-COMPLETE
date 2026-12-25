@@ -2,6 +2,7 @@ package tech.offhours.noctis
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,7 @@ import java.io.File
 
 /** Holds the real model, and the sample-data model while someone is looking around. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(app: Application) : AndroidViewModel(app) {
+class AppViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
     private val real = AppModel(viewModelScope, Account(app), DataStoreLocalStore(app), KeystoreSecretStore(app),
         FileNightStore(File(app.filesDir, "nights")), Weather, RelayBridgeProvider())
     private val current = MutableStateFlow(real)
@@ -34,7 +35,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val model: AppModel get() = current.value
     val ui: StateFlow<Ui> = current.flatMapLatest { it.ui }.stateIn(viewModelScope, SharingStarted.Eagerly, Ui())
 
-    init { real.start() }
+    init {
+        real.start()
+        // Android can end the app in the background: someone looking around comes back to the sample data.
+        if (saved.get<Boolean>(PREVIEW) == true) startPreview()
+    }
 
     fun startPreview() {
         if (model.preview) return
@@ -43,15 +48,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sample = Sample.model(scope)
         sample.start()
         current.value = sample
+        saved[PREVIEW] = true
     }
 
     fun leavePreview() {
         if (!model.preview) return
         current.value = real
+        saved[PREVIEW] = false
         previewScope?.cancel()
         previewScope = null
         real.refresh()
     }
 
     override fun onCleared() { previewScope?.cancel() }
+
+    private companion object { const val PREVIEW = "preview" }
 }

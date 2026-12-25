@@ -4,9 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.net.Uri
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,12 +18,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,16 +101,24 @@ fun NoctisRoot(vm: AppViewModel) {
         )
     }
 
+    // The loading, welcome and night screens are dark whatever the phone is set to, so their status bar icons stay light.
+    val screen = Screen.of(ui)
+    val darkBars = P.dark || !ui.loaded || screen == Screen.Welcome || screen == Screen.Tracking
+    SystemBars(darkStatus = darkBars, darkNavigation = darkBars)
+
     CompositionLocalProvider(LocalActions provides actions, LocalSheets provides { s: Sheet -> sheet = s }) {
         Box(Modifier.fillMaxSize().background(P.page)) {
             if (!ui.loaded) {
                 Box(Modifier.fillMaxSize().background(Night.Black), contentAlignment = Alignment.Center) { EyesLoader(width = 64.dp, color = androidx.compose.ui.graphics.Color.White) }
             } else {
-                AnimatedContent(targetState = Screen.of(ui), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
+                AnimatedContent(targetState = screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
                     when (screen) {
                         Screen.Welcome -> WelcomeScreen(ui, m)
                         Screen.Setup -> SetupScreen(ui, m)
-                        Screen.Main -> MainScreen(ui, m, tab, { tab = it; page = null }, page, { page = it }, onLeavePreview = { vm.leavePreview() })
+                        // The window draws behind the keyboard, so the tabs make room for it themselves (the other screens with fields do too).
+                        Screen.Main -> Box(Modifier.fillMaxSize().imePadding()) {
+                            MainScreen(ui, m, tab, { tab = it; page = null }, page, { page = it }, onLeavePreview = { vm.leavePreview() })
+                        }
                         Screen.Tracking -> SleepModeScreen(ui, m)
                         Screen.Morning -> MorningScreen(ui, m)
                     }
@@ -113,6 +127,20 @@ fun NoctisRoot(vm: AppViewModel) {
             }
             Toast(ui.toast, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         }
+    }
+}
+
+/** Status and navigation bar icons that can be read on what is drawn behind them. */
+@Composable
+private fun SystemBars(darkStatus: Boolean, darkNavigation: Boolean) {
+    val activity = LocalContext.current.findActivity() as? ComponentActivity ?: return
+    DisposableEffect(activity, darkStatus, darkNavigation) {
+        activity.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { darkStatus },
+            // the same see-through scrims Android uses by default behind three-button navigation
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.argb(0xe6, 0xFF, 0xFF, 0xFF), AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b)) { darkNavigation },
+        )
+        onDispose { }
     }
 }
 
@@ -129,7 +157,7 @@ enum class Screen {
 }
 
 fun openUrl(ctx: Context, url: String) {
-    val uri = Uri.parse(url)
+    val uri = url.toUri()
     try {
         CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, uri)
     } catch (e: Exception) {
