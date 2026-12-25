@@ -47,8 +47,10 @@ NOCTIS is made by offhours, a student company from Limassol, Cyprus. Questions? 
 
 ## Screenshots (1206 x 2622, no transparency)
 
-`store/3.0.0/`: welcome, tonight, sleep, night, NOCTIS. Taken on 23 Dec 2026 in the iPhone 17 Pro simulator with sample data
-(`Tools/shots`, "iOS quick pictures"; the last one from `StoreScreenshotTests`). Retake after any visible change.
+`store/3.0.0/`. Upload them in this order: `store-2-tonight`, `store-3-sleep`, `store-1-welcome`, `store-4-night`,
+`store-5-device`. The Tonight picture goes first because it shows the point of NOCTIS at a glance: the wake time, and the first
+thing on tomorrow. Taken on 24 Dec 2026 in the iPhone 17 Pro simulator with sample data (`StoreScreenshotTests`). Retake
+after any visible change.
 
 ## App Privacy answers
 
