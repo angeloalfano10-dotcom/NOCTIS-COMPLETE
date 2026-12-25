@@ -286,20 +286,30 @@ struct TonightTab: View {
                 }
                 .font(.footnote.weight(.medium))
             }
+            // One line only: the card must leave Start sleep clear of the tab bar.
             if let easier, canSave, grab.minutes == nil, pending == nil {
-                HStack(spacing: 12) {
-                    Text("\(AlarmFace.clock(minutes: easier)) may fall between two sleep cycles")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    SmallPill(title: "Set") {
-                        Haptics.selection()
-                        choose(easier, next: next.alarm, now: now)
+                Button {
+                    Haptics.selection()
+                    choose(easier, next: next.alarm, now: now)
+                } label: {
+                    HStack(spacing: 8) {
+                        Label("\(AlarmFace.clock(minutes: easier)) may be an easier wake-up", systemImage: "moon.zzz.fill")
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                        Text("Set").fontWeight(.bold).foregroundStyle(.white)
                     }
-                    .accessibilityLabel("Wake me at \(AlarmFace.clock(minutes: easier))")
+                    .font(.footnote.weight(.medium))
+                    .contentShape(Rectangle().inset(by: -10))
                 }
+                .buttonStyle(PressStyle(scale: 0.98))
+                .accessibilityLabel("Wake me at \(AlarmFace.clock(minutes: easier))")
             } else if let event = event(now) {
-                Text("First up: " + event).font(.footnote).foregroundStyle(.white.opacity(0.85))
+                Label("First up: " + event, systemImage: "calendar")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
