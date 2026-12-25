@@ -111,8 +111,11 @@ export class Relay {
     // Its place is gone (the bridge restarted, or half a day passed). Answering "nothing" for ever would leave the clock
     // deaf until its next restart, because it only moves on when it gets a message; the whole history would repeat old
     // commands. So: what came in during the last minute.
-    if (i < 0) return list.filter((m) => m.ms > Date.now() - CATCH_UP_MS).map(strip);
-    return list.slice(i + 1).map(strip);
+    const after = i < 0 ? list : list.slice(i + 1);
+    // A clock ("-in") drops anything older than a minute and takes four messages a poll, so after a Wi-Fi drop a backlog
+    // would keep the newest command from it for minutes.
+    if (i < 0 || topic.endsWith("-in")) return after.filter((m) => m.ms > Date.now() - CATCH_UP_MS).map(strip);
+    return after.map(strip);
   }
 
   tidy() {

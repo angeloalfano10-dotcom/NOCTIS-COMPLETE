@@ -3,6 +3,7 @@
 #include <esp_random.h>
 #include <cmath>
 #include "noctis_night_meter.h"
+#include "noctis_sync_id.h"
 
 namespace bedside {
 #ifdef NOCTIS_DEV_SYNC_HEADER
@@ -32,8 +33,17 @@ static void load_sync_creds() {
             if (nvs_get_blob(h, "sync_secret", s_nvs_secret, &slen) != ESP_OK || slen != sizeof s_nvs_secret) {
                 memset(s_nvs_secret, 0, sizeof s_nvs_secret);
             }
+            uint8_t any = 0;
+            for (uint8_t b : s_nvs_secret) any |= b;
+            if (!s_nvs_route[0] || !any) {       // set up before 21 Dec: read only, the settings storage is nearly full
+                uint8_t old[noctis_sync::kOldIdSize];
+                size_t olen = sizeof old;
+                if (nvs_get_blob(h, "fleet_id", old, &olen) == ESP_OK)
+                    noctis_sync::from_old_id(old, olen, s_nvs_route, sizeof s_nvs_route, s_nvs_secret);
+            }
             nvs_close(h);
         }
+        if (!s_nvs_route[0]) ESP_LOGW("noctis", "no cloud line saved on this clock: the app can't sync with it");
         s_creds_loaded.store(true, std::memory_order_release);
     });
 }

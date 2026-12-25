@@ -361,3 +361,19 @@ test("undo skip is reported as done with the reply the clock really sends", asyn
   assert.equal(reply.ok, true, reply.error);
   assert.equal(reply.state.alarms.length, 1);
 });
+
+test("a clock back from a Wi-Fi drop is not fed commands that are already too old", () => {
+  const relay = new Relay();
+  relay.publish("line-a-in", "handled", { quiet: true });
+  const seen = relay.since("line-a-in", "latest")[0].id;
+  for (let i = 0; i < 30; i++) relay.publish("line-a-in", "old-" + i, { quiet: true });
+  for (const m of relay.topics.get("line-a-in")) m.ms -= 5 * 60000;
+  relay.publish("line-a-in", "now", { quiet: true });
+  assert.deepEqual(relay.since("line-a-in", seen).map((m) => m.message), ["now"]);
+  // anyone else's messages still all arrive
+  relay.publish("noctis-app-x-dn", "first", { quiet: true });
+  const first = relay.since("noctis-app-x-dn", "latest")[0].id;
+  relay.publish("noctis-app-x-dn", "second", { quiet: true });
+  for (const m of relay.topics.get("noctis-app-x-dn")) m.ms -= 5 * 60000;
+  assert.deepEqual(relay.since("noctis-app-x-dn", first).map((m) => m.message), ["second"]);
+});
