@@ -1,5 +1,7 @@
 package tech.offhours.noctis.ui
 
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -106,26 +108,25 @@ fun WelcomeScreen(ui: Ui, m: AppModel) = ForceDark {
     var error by remember { mutableStateOf<String?>(null) }
     var email by remember { mutableStateOf(false) }
     val now = remember { m.clockNow() }
-    val room = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val short = room < 720                                   // a small phone: the headline must still clear the buttons
 
     val arrived = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { delay(120); arrived.animateTo(1f, Pace.page()) }
     val a = arrived.value
     NightBackdrop(hour = now.hour + now.minute / 60f) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = Margin).padding(bottom = 12.dp)) {
-          Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+          Column(Modifier.weight(1f)) {
             Box(Modifier.padding(top = 12.dp).graphicsLayer { alpha = a.coerceIn(0f, 1f) }) { OffhoursMark(Night.Text) }
-            Spacer(Modifier.height((room * 0.04f).dp))
-            Box(Modifier.fillMaxWidth().graphicsLayer { alpha = a.coerceIn(0f, 1f); val k = 0.9f + 0.1f * a; scaleX = k; scaleY = k; translationY = (1 - a) * 24.dp.toPx() },
+            // The clock takes whatever height the words leave, so the words are never cut off on a small phone or with large text.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = a.coerceIn(0f, 1f); val k = 0.9f + 0.1f * a; scaleX = k; scaleY = k; translationY = (1 - a) * 24.dp.toPx() },
                 contentAlignment = Alignment.Center) {
-                val w = (minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 150, (room * (if (short) 0.21f else 0.27f) / fontScale).toInt())).coerceIn(if (short || fontScale > 1.15f) 120 else 170, 280).dp
-                LampGlow(Modifier.size(w * if (short) 1.2f else 1.7f))     // the glow takes layout room, so less of it when there is little
-                NoctisDevice(Modifier.width(w), bloom = 0.6f, wakeUp = true)
+                val w = minOf(maxWidth - 102.dp, maxHeight * 0.72f, 280.dp)
+                if (w >= 72.dp) {
+                    LampGlow(Modifier.requiredSize(w * 1.6f))
+                    NoctisDevice(Modifier.width(w), bloom = 0.6f, wakeUp = true)
+                }
             }
-            Spacer(Modifier.height((room * 0.05f).dp))
-            Column(Modifier.fillMaxWidth().graphicsLayer { alpha = a.coerceIn(0f, 1f); translationY = (1 - a) * 10.dp.toPx() },
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).graphicsLayer { alpha = a.coerceIn(0f, 1f); translationY = (1 - a) * 10.dp.toPx() },
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     EyeDots(Color.White, 7.dp)

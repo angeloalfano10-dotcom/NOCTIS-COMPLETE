@@ -239,13 +239,13 @@ fun TabPage(title: String, avatar: (@Composable () -> Unit)?, onBack: (() -> Uni
     }
 }
 
-/** The bar at the top: see-through over the page until the large title scrolls under it, then frosted with a hairline. */
+/** The bar at the top: see-through over the page until the large title scrolls under it, then solid with a hairline (without a blur, words showed through). */
 @Composable
 private fun TopBar(title: String, shown: Float, onBack: (() -> Unit)?, backLabel: String, trailing: (@Composable () -> Unit)?) {
     val page = P.page
     val hair = P.hair
     Box(Modifier.fillMaxWidth().drawBehind {
-        drawRect(page.copy(alpha = 0.94f * shown))
+        drawRect(page.copy(alpha = shown))
         drawRect(hair.copy(alpha = hair.alpha * shown), topLeft = Offset(0f, size.height - 0.5.dp.toPx()), size = Size(size.width, 0.5.dp.toPx()))
     }.statusBarsPadding().height(BarHeight)) {
         Txt(title, T.Headline, P.primary, Modifier.align(Alignment.Center).padding(horizontal = 96.dp).graphicsLayer { alpha = shown }, maxLines = 1)

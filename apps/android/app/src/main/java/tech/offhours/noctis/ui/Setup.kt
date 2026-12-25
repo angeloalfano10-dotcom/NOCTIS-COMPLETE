@@ -78,9 +78,9 @@ fun SetupScreen(ui: Ui, m: AppModel) {
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 when (s) {
                     0 -> {
-                        // Smaller on a small phone, so the code boxes are on screen without scrolling as far.
-                        val short = LocalConfiguration.current.screenHeightDp < 720
-                        NightWindow { NoctisDevice(Modifier.width(if (short) 76.dp else 110.dp).padding(vertical = if (short) 8.dp else 14.dp).align(Alignment.Center), bloom = 0.55f) }
+                        // Left out on a small phone, so the code boxes are on screen without scrolling.
+                        if (LocalConfiguration.current.screenHeightDp >= 720)
+                            NightWindow { NoctisDevice(Modifier.width(110.dp).padding(vertical = 14.dp).align(Alignment.Center), bloom = 0.55f) }
                         LinkPanel(ui, m, onLinked = { go(1) }, headingStyle = T.Display, showsContinue = false)
                     }
                     1 -> {

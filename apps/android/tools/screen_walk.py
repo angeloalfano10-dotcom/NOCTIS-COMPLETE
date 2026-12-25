@@ -87,7 +87,7 @@ def shot(name):
         problems.append(f"crash or freeze dialog at {name}")
 
 
-def page(name, more=2):
+def page(name, more=2, sheet=False):
     """The top of a page, then up to `more` pictures further down, while there is more to see."""
     shot(name)
     last = [n[:4] for n in nodes()]
@@ -98,8 +98,14 @@ def page(name, more=2):
             break
         shot(f"{name}-{i + 2}")
         last = now
-    for _ in range(more):
-        swipe(up=False)
+    if not sheet:  # swiping down at the top of a sheet would close it
+        for _ in range(more):
+            swipe(up=False)
+
+
+def close_sheet():
+    if find("Close"):
+        tap("Close", scrolls=0, required=False)
 
 
 def back():
@@ -119,11 +125,11 @@ def walk(tag):
     shot(f"{tag}-01-welcome")
     tap("Continue with email")
     shot(f"{tag}-02-email-sheet")
-    tap("Email", required=False)
+    tap("you@example.com", required=False, scrolls=0)
     time.sleep(1)
     shot(f"{tag}-03-email-keyboard")
     back()
-    tap("Close", required=False, scrolls=0)
+    close_sheet()
     tap("Use without an account")
     shot(f"{tag}-04-setup")
     for step in range(5):
@@ -137,10 +143,6 @@ def walk(tag):
     tap("Tonight", lowest=True, scrolls=0)
     page(f"{tag}-10-tonight")
 
-    tap("Add another|Add an alarm")
-    page(f"{tag}-11-alarm-new")
-    tap("Close", scrolls=0)
-
     tap("Sleep", lowest=True, scrolls=0)
     page(f"{tag}-20-sleep", more=4)
     tap("How it works", required=False)
@@ -148,39 +150,49 @@ def walk(tag):
 
     tap("NOCTIS", lowest=True, scrolls=0)
     page(f"{tag}-30-noctis", more=3)
+    tap("Add another|Add an alarm")
+    page(f"{tag}-11-alarm-new", sheet=True)
+    close_sheet()
+    tap("NOCTIS", lowest=True, scrolls=0)
+    for _ in range(4):
+        swipe(up=False)
     tap("How it talks")
     page(f"{tag}-31-talk", more=3)
     back()
     tap("NOCTIS", lowest=True, scrolls=0)
     tap("Calendar, email and weather|Connect")
     page(f"{tag}-32-connections", more=3)
-    tap("Choose a place|Nicosia|Limassol", required=False)
+    tap("Limassol", required=False)
     shot(f"{tag}-33-weather")
-    tap("Close", required=False, scrolls=0)
+    close_sheet()
     back()
 
     tap("NOCTIS", lowest=True, scrolls=0)
     tap("Sharing")
-    page(f"{tag}-34-sharing")
+    page(f"{tag}-34-sharing", sheet=True)
     back()
     if not in_app():
         problems.append(f"{tag}: back on the Sharing sheet left the app")
 
     tap("Tonight", lowest=True, scrolls=0)
+    for _ in range(4):
+        swipe(up=False)
     tap("Profile", scrolls=0)
-    page(f"{tag}-40-profile", more=4)
-    tap("Licences|Licenses", required=False)
-    shot(f"{tag}-41-licences")
-    back()
-    tap("Close", required=False, scrolls=0)
+    page(f"{tag}-40-profile", more=4, sheet=True)
+    if tap("Licences", required=False, scrolls=0):
+        page(f"{tag}-41-licences", sheet=True)
+    close_sheet()
 
     tap("Tonight", lowest=True, scrolls=0)
+    for _ in range(4):
+        swipe(up=False)
     tap("Start sleep on NOCTIS")
     time.sleep(3)
     shot(f"{tag}-50-night")
-    if tap("I.m awake|Wake up|End sleep|I’m up|Stop.*", required=False):
+    if tap("I.m up.*", required=False, scrolls=0):
+        time.sleep(1)
         shot(f"{tag}-51-ending")
-        tap("End|Yes.*|Finish.*|Get.*report", required=False, scrolls=0)
+        tap("End|End.*night|Yes.*|Finish.*|I.m up", required=False, scrolls=0, lowest=True)
         time.sleep(4)
         shot(f"{tag}-52-morning")
 
@@ -194,6 +206,7 @@ def main():
     log = open(os.path.join(OUT, "walk.log"), "w", encoding="utf-8")
     adb("logcat", "-c")
     for tag, night, scale in (("light", "no", "1.0"), ("dark", "yes", "1.0"), ("bigtext", "no", "1.3")):
+        adb("shell", "settings", "put", "secure", "ui_night_mode", "2" if night == "yes" else "1")  # for Android 10
         adb("shell", "cmd", "uimode", "night", night)
         adb("shell", "settings", "put", "system", "font_scale", scale)
         try:
