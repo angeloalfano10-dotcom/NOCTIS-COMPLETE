@@ -3,18 +3,6 @@ import UIKit
 import WidgetKit
 import NoctisCore
 
-@main
-struct NoctisWidgetsBundle: WidgetBundle {
-    var body: some Widget {
-        NoctisTonightWidget()
-        NoctisWeatherWidget()
-        NoctisLastNightWidget()
-        if #available(iOS 18.0, *) {
-            StartSleepControl()
-        }
-    }
-}
-
 // MARK: - What the widgets read
 
 /// The app writes the widgets' words and pictures into the shared App Group; the widgets only read them.
@@ -199,19 +187,6 @@ struct NoctisLastNightWidget: Widget {
     }
 }
 
-@available(iOS 18.0, *)
-struct StartSleepControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "tech.offhours.noctis.start-sleep") {
-            ControlWidgetButton(action: StartSleepIntent()) {
-                Label("Start sleep", systemImage: "moon.zzz.fill")
-            }
-        }
-        .displayName("Start sleep")
-        .description("Opens NOCTIS and starts tonight’s sleep.")
-    }
-}
-
 // MARK: - Words
 
 enum WidgetText {
@@ -246,6 +221,16 @@ enum WidgetText {
 }
 
 // MARK: - The world behind the words
+
+/// The system alone says which size a widget is. The picture test (WidgetShotTests) draws them outside a widget, so it says it here.
+private struct ShotFamilyKey: EnvironmentKey { static let defaultValue: WidgetFamily? = nil }
+
+extension EnvironmentValues {
+    var shotFamily: WidgetFamily? {
+        get { self[ShotFamilyKey.self] }
+        set { self[ShotFamilyKey.self] = newValue }
+    }
+}
 
 extension WidgetFamily {
     var scene: WidgetScene.Size { self == .systemMedium ? .medium : self == .systemLarge ? .large : .small }
@@ -355,13 +340,15 @@ struct OnTheWorld<Content: View>: View {
     let entry: StageEntry
     let what: WorldPicture.What
     @ViewBuilder let words: () -> Content
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var systemFamily
+    @Environment(\.shotFamily) private var shotFamily
+    private var family: WidgetFamily { shotFamily ?? systemFamily }
     @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
         ZStack {
             // A tinted Home Screen takes the background away, so the picture comes to the front there.
-            if mode != .fullColor { WorldPicture(what: what, size: family.scene, entry: entry) }
+            if mode != .fullColor || shotFamily != nil { WorldPicture(what: what, size: family.scene, entry: entry) }
             words()
                 .padding(family == .systemLarge ? 20 : 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -483,7 +470,9 @@ struct LinkButton: View {
 
 struct TonightWidgetView: View {
     let entry: StageEntry
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var systemFamily
+    @Environment(\.shotFamily) private var shotFamily
+    private var family: WidgetFamily { shotFamily ?? systemFamily }
 
     private var m: WidgetMoment { entry.moment }
     private var alarm: Date? { m.action == .device ? nil : entry.alarm.date }
@@ -699,7 +688,9 @@ struct WeatherWidgetView: View {
 
 struct LastNightWidgetView: View {
     let entry: StageEntry
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var systemFamily
+    @Environment(\.shotFamily) private var shotFamily
+    private var family: WidgetFamily { shotFamily ?? systemFamily }
 
     private var night: WidgetNight? { entry.board?.lastNight }
     private var known: Bool { night.map { !$0.levels.isEmpty } ?? false }

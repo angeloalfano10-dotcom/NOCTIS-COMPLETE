@@ -112,6 +112,8 @@ targets:
     platform: iOS
     sources:
       - path: App/NOCTISTests
+      # The widgets' own views, so their pictures can be drawn in a test.
+      - path: App/Widgets/NoctisWidgets.swift
     dependencies:
       - target: NOCTIS
     settings:

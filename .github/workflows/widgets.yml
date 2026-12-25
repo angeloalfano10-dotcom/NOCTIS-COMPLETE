@@ -1,0 +1,112 @@
+name: Widget pictures
+
+# Draws every widget on a simulator and keeps the pictures: in the widgets/ folder of the ci-screenshots branch and as a
+# download. It has its own queue, so it never cancels an App run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/widgets.yml"
+      - "apps/ios/App/Widgets/**"
+      - "apps/ios/App/NOCTIS/Services/WidgetPublisher.swift"
+      - "apps/ios/App/NOCTISTests/WidgetShotTests.swift"
+  workflow_dispatch:
+
+concurrency:
+  group: widgets-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    name: Draw the widgets
+    runs-on: macos-26-intel
+    defaults:
+      run:
+        working-directory: apps/ios
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        timeout-minutes: 12
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          dirname "$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -1)" >> "$GITHUB_PATH"
+      - name: Generate the Xcode project
+        run: xcodegen generate
+      - name: Cache Swift packages
+        uses: actions/cache@v5
+        with:
+          path: apps/ios/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}
+      - name: Cache what was built last time
+        uses: actions/cache@v5
+        with:
+          path: build/DerivedData
+          key: derived-widgets-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            derived-widgets-${{ runner.os }}-
+            derived-${{ runner.os }}-
+      - name: Draw them
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test \
+            -project NOCTIS.xcodeproj -scheme NOCTIS \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build/DerivedData" -clonedSourcePackagesDirPath SourcePackages \
+            -only-testing:NOCTISTests/WidgetShotTests -parallel-testing-enabled NO \
+            -resultBundlePath build/widgets.xcresult 2>&1 | tee build/widgets.log \
+            | grep -E "Test Case|Executed|error:|\*\* " | tail -80 || { grep -E "error:|FAILED" build/widgets.log | head -60; exit 1; }
+      - name: Collect the pictures
+        if: always()
+        run: |
+          mkdir -p shots
+          [ -d build/widgets.xcresult ] || exit 0
+          xcrun xcresulttool export attachments --path build/widgets.xcresult --output-path build/attachments
+          python3 - <<'PY'
+          import json, re, shutil
+          for test in json.load(open("build/attachments/manifest.json")):
+              for a in test.get("attachments", []):
+                  name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                  name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}", "", name)
+                  if name.lower().endswith(".png"):
+                      shutil.copy("build/attachments/" + a["exportedFileName"], "shots/" + name)
+          PY
+          ls shots
+      - name: Keep them as a download
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: widget-pictures
+          path: apps/ios/shots
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Add them to the ci-screenshots branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$(ls -A shots)" ] || { echo "nothing to publish"; exit 0; }
+          url="https://github.com/${{ github.repository }}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          g() { git -c "http.https://github.com/.extraHeader=AUTHORIZATION: basic ${auth}" "$@"; }
+          for wait in 0 30 90 180; do
+            sleep "$wait"
+            rm -rf "$RUNNER_TEMP/pictures"
+            if g clone -q --depth 1 -b ci-screenshots "$url" "$RUNNER_TEMP/pictures"; then
+              rm -rf "$RUNNER_TEMP/pictures/widgets"
+              mkdir -p "$RUNNER_TEMP/pictures/widgets"
+              cp shots/*.png "$RUNNER_TEMP/pictures/widgets/"
+              cd "$RUNNER_TEMP/pictures"
+              git add -A widgets
+              git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" \
+                commit -q -m "Widget pictures from run ${{ github.run_id }} on ${{ github.sha }}" || exit 0
+              g push -q origin ci-screenshots && exit 0
+              cd "$GITHUB_WORKSPACE/apps/ios"
+            fi
+          done
+          exit 1
