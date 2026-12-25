@@ -226,7 +226,7 @@ struct SupportPage: View {
             LabeledSection("Diagnostics") {
                 VStack(alignment: .leading, spacing: 12) {
                     Tile(padding: 0) { facts }
-                    if let note = model.reachNote { Notice(text: note) }
+                    if let note = model.outNote ?? model.reachNote { Notice(text: note) }
                     if model.linked {
                         SmallPill(title: "Check connection", busy: model.isRefreshing) { model.refresh(force: true) }
                     }

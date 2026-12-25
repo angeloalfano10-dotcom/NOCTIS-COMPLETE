@@ -61,7 +61,7 @@ struct StatusLine: View {
 
 /// Whether the eyes should be asleep: when NOCTIS can't be reached or isn't linked.
 extension AppModel {
-    var eyesAsleep: Bool { reach == .offline || reach == .unlinked }
+    var eyesAsleep: Bool { outOfReach || reach == .unlinked }
 }
 
 /// "Saved on this phone" while changes wait for NOCTIS.

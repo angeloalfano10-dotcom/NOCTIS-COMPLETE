@@ -171,7 +171,9 @@ struct LinkPanel: View {
         VStack(alignment: .leading, spacing: 18) {
             if model.linked && !flow.celebrating {
                 PageHeading("Linked to \(model.boardName).", spec: headingSpec)
-                Text("This phone can change NOCTIS’s settings. You can unlink it any time in Settings.")
+                Text(model.clockSilent
+                     ? "This phone is linked, but NOCTIS isn’t answering yet. Check that it’s switched on and on Wi-Fi."
+                     : "This phone can change NOCTIS’s settings. You can unlink it any time in Settings.")
                     .noctis(.body, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {

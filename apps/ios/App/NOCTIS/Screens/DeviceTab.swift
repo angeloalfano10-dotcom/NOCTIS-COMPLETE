@@ -90,8 +90,6 @@ struct DeviceTab: View {
 
     // MARK: How it is
 
-    private var out: Bool { model.reach == .offline || model.remote?.boardOffline == true }
-
     @ViewBuilder private var clock: some View {
         VStack(alignment: .leading, spacing: 8) {
             SampleBanner(inline: true).padding(.bottom, 4)
@@ -99,15 +97,15 @@ struct DeviceTab: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             StatusLine(onNight: true)
-            if out {
-                if let note = model.reachNote {
+            if model.outOfReach {
+                if let note = model.outNote {
                     Text(note).noctis(.small, .nightSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 StageButton(title: "Reconnect", busy: model.isRefreshing) { model.refresh(force: true) }
                     .padding(.top, 6)
             }
         }
-        .animation(Pace.page, value: out)
+        .animation(Pace.page, value: model.outOfReach)
         AlarmsSection()
         VStack(alignment: .leading, spacing: 14) {
             if model.hasPendingChanges { PendingNote().transition(.opacity) }

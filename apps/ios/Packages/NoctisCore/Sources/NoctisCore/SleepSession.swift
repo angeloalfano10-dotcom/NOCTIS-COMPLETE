@@ -149,7 +149,8 @@ public final class SleepSession {
                 state = .tracking
                 device.refresh(force: true)
             } catch {
-                syncError = "Start wasn’t confirmed. Check NOCTIS and try again to resume."
+                if case .refused(let why) = error as? BridgeError { syncError = why }
+                else { syncError = "Start wasn’t confirmed. Check NOCTIS and try again to resume." }
             }
             return
         }
@@ -264,7 +265,8 @@ public final class SleepSession {
                     device.refresh(force: true)
                 } catch {
                     guard self.started == started, state == .tracking else { return }
-                    syncError = "No report yet. Check the clock and connection, then retry."
+                    if case .refused(let why) = error as? BridgeError { syncError = why }
+                    else { syncError = "No report yet. Check the clock and connection, then retry." }
                 }
             }
             return

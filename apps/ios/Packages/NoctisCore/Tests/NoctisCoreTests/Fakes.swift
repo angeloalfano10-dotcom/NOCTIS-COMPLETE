@@ -92,6 +92,8 @@ final class FakeNoctis: @unchecked Sendable {
     /// A NOCTIS whose software can take alarms from the phone. When false it behaves like today's bridge: no alarms in its
     /// state, and it doesn't know the two requests.
     var takesAlarms = true
+    /// The service answers, the clock never has.
+    var silentClock = false
     var ignoreAlarmWrite = false
     var confirmed: Double?
     var brightness: Int?
@@ -161,7 +163,8 @@ final class FakeNoctis: @unchecked Sendable {
             "now": "Saturday 12 December 2026, 21:14", "voice_console": .bool(voiceConsole)]
         if let confirmed { out["confirmed"] = .number(confirmed) }
         if let brightness { out["brightness"] = .number(Double(brightness)) }
-        if takesAlarms {
+        if silentClock { out["boardOffline"] = true }
+        if takesAlarms && !silentClock {
             out["alarms"] = .array(alarms.map(\.json))
             out["revision"] = .number(Double(revision))
             out["bedside"] = .bool(bedside)
