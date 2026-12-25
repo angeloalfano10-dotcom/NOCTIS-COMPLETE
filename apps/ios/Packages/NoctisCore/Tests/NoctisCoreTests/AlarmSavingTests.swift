@@ -7,6 +7,20 @@ import XCTest
 final class AlarmSavingTests: XCTestCase {
     private let unanswered = "NOCTIS hasn’t confirmed. Check its screen and refresh before trying again."
 
+    // MARK: A clock that stays quiet
+
+    func testAQuietClockIsNotCalledOnlineOrBlamedOnItsSoftware() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.silentClock = true
+        await h.start()
+        XCTAssertTrue(h.model.clockSilent)
+        XCTAssertTrue(h.model.outOfReach)
+        XCTAssertEqual(h.model.outNote, Say.noAnswer)
+        let outcome = await h.model.saveAlarmsWithOutcome([DeviceAlarm(id: "a")])
+        guard case .failed(let message, _) = outcome else { return XCTFail("nothing can be set, got \(outcome)") }
+        XCTAssertEqual(message, Say.noAnswer)
+    }
+
     // MARK: What counts as set
 
     func testAnAlarmIsSetWhenTheClockDropsItsLightAndFillsInItsDate() async throws {

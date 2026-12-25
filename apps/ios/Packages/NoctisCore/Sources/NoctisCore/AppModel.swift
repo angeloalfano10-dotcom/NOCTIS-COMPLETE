@@ -886,6 +886,14 @@ public final class AppModel {
 
     // MARK: Alarms on NOCTIS
 
+    /// NOCTIS's online service answers, but the clock itself has not asked it for anything lately: switched off, away from
+    /// Wi-Fi, or software that no longer talks to the service.
+    public var clockSilent: Bool { linked && remote?.boardOffline == true }
+    /// The phone or the clock can't be reached: nothing sent now gets to NOCTIS.
+    public var outOfReach: Bool { reach == .offline || clockSilent }
+    /// Why, in words for the screen. Nil while NOCTIS answers.
+    public var outNote: String? { reach == .offline ? reachNote : (clockSilent ? Say.noAnswer : nil) }
+
     /// The alarms set on NOCTIS. Nil when it can't be asked, or its software can't take alarms from the phone yet.
     public var alarms: [DeviceAlarm]? { remote?.alarms }
 
@@ -918,7 +926,8 @@ public final class AppModel {
             if actual != value { say("Check the setting on NOCTIS.") }
         } catch {
             guard self.link?.channel == link.channel else { return }
-            say("NOCTIS didn’t confirm the change. Check the clock.")
+            if case .refused(let why) = error as? BridgeError { say(why) }
+            else { say("NOCTIS didn’t confirm the change. Check the clock.") }
         }
     }
 
@@ -989,8 +998,9 @@ public final class AppModel {
             return .failed(message: BridgeError.notLinked.message, staleConnection: true)
         }
         guard alarms != nil else {
-            say(Say.alarmsNotYet)
-            return .failed(message: Say.alarmsNotYet, staleConnection: false)
+            let message = clockSilent ? Say.noAnswer : Say.alarmsNotYet
+            say(message)
+            return .failed(message: message, staleConnection: false)
         }
         guard !isSavingAlarms, list.count <= DeviceAlarm.limit else {
             return .failed(message: "Too many alarms or a save is already in progress.", staleConnection: false)

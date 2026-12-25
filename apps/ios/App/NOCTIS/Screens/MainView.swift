@@ -115,7 +115,8 @@ struct MainView: View {
             stage.update(place: place)
             follow()
         }
-        .onChange(of: model.reach, initial: true) { _, reach in World.shared.troubled = model.linked && reach == .offline; tellTime() }
+        .onChange(of: model.reach, initial: true) { _, _ in tellTime() }
+        .onChange(of: model.linked && model.outOfReach, initial: true) { _, out in World.shared.troubled = out }
         .onChange(of: reduceMotion, initial: true) { _, now in World.shared.still = now || OnboardingScene.still }
         .onChange(of: TestLab.shared.hourShift) { _, _ in follow(); tellTime() }
         .onChange(of: sheet) { _, now in if now != nil { Haptics.bloom() } }
