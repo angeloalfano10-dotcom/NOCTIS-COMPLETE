@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,11 +91,11 @@ fun rememberGrow(delayMs: Long = 150): Float {
 private fun is24(ctx: android.content.Context) = android.text.format.DateFormat.is24HourFormat(ctx)
 
 @Composable
-fun NightReport(night: SleepNight, m: AppModel) {
+fun NightReport(night: SleepNight, m: AppModel, title: String = "Your room overnight") {
     val ctx = LocalContext.current
     val zone = m.clockNow().zone
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        LabeledSection("Your room overnight") { NightSummary(night, zone, is24(ctx)) }
+        LabeledSection(title) { NightSummary(night, zone, is24(ctx)) }
         if (night.observedSeconds > 0) {
             LabeledSection("Room sound") { Tile { RoomActivity(night, zone, is24(ctx)) } }
         }
@@ -115,7 +116,7 @@ private fun NightSummary(night: SleepNight, zone: ZoneId, is24: Boolean) {
                 Txt("NOCTIS needs ten minutes of usable room readings to save a report.", T.Small, P.secondary)
             }
             Txt("Tracked ${Words.time(night.start, zone, is24)} to ${Words.time(night.end, zone, is24)} · ${roomDuration(night.trackedSeconds)}", T.Small, P.secondary)
-            Txt("${night.coveragePercent}% coverage · ${roomDuration(night.observedSeconds)} measured", T.Label)
+            Txt("${night.coveragePercent}% coverage · ${roomDuration(night.observedSeconds)} measured", T.Small)
             if (night.missingSeconds > 0) {
                 Txt("${roomDuration(night.missingSeconds)} without readings. Gaps don’t count as quiet.", T.Small, P.secondary)
             }
@@ -238,10 +239,7 @@ fun SleepTab(ui: Ui, m: AppModel, avatar: @Composable () -> Unit, onLeavePreview
     TabPage("Sleep", avatar, banner = if (ui.preview) ({ PreviewNote(onLeavePreview) }) else null) {
         val last = ui.latestNight
         if (last != null) {
-            Column(Modifier.rise(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt(last.title(now), T.Section, P.primary, Modifier.semantics { heading() })
-                NightReport(last, m)
-            }
+            Box(Modifier.rise()) { NightReport(last, m, last.title(now)) }
             val week = (6 downTo 0).map { back ->
                 val d = now.toLocalDate().minusDays(back.toLong())
                 d to ui.nights.firstOrNull { it.wakeDay(now.zone) == d }
@@ -354,45 +352,51 @@ fun SleepModeScreen(ui: Ui, m: AppModel) = ForceDark {
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); touches++ } }) {
         NightSky(Modifier.matchParentSize(), now.hour + now.minute / 60f, strength = 1.2f)
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().graphicsLayer { alpha = dim }.padding(bottom = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.padding(top = 12.dp).clip(PillShape).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 8.dp)
-                .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PulseDot()
-                Txt(if (elapsed >= 16 * 3600) "16 hours reached · Collect report" else "On NOCTIS · ${sleepDuration(elapsed)}", T.Small, Color.White)
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().graphicsLayer { alpha = dim }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.padding(top = 12.dp).clip(PillShape).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 8.dp)
+                    .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PulseDot()
+                    Txt(if (elapsed >= 16 * 3600) "16 hours reached · Collect report" else "On NOCTIS · ${sleepDuration(elapsed)}", T.Small, Color.White)
+                }
             }
-            Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
-            Txt(Words.clock(now.hour, now.minute, is24), TextStyle(fontFamily = Rounded, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 84.sp,
-                lineHeight = 92.sp, fontFeatureSettings = "tnum", letterSpacing = (-0.01).em), Color.White.copy(alpha = 0.92f), align = TextAlign.Center)
-            Txt(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.getDefault())), T.Body, Color.White.copy(alpha = 0.72f))
-            NoctisDevice(Modifier.padding(top = 28.dp).width(150.dp), mood = Mood.Sleep, bloom = 0.25f, interactive = false)
-            s.syncError?.let {
-                Txt(it, T.Small, Color.White, Modifier.padding(16.dp), align = TextAlign.Center)
-                PillButton("Leave without report", { m.leaveReport() }, kind = Kind.Quiet, onNight = true, modifier = Modifier.padding(horizontal = 32.dp))
-                Txt("NOCTIS stops automatically after 16 hours.", T.Footnote, Color.White.copy(alpha = 0.72f))
+            Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt(Words.clock(now.hour, now.minute, is24), TextStyle(fontFamily = Rounded, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 84.sp,
+                    lineHeight = 92.sp, fontFeatureSettings = "tnum", letterSpacing = (-0.01).em), Color.White.copy(alpha = 0.92f), align = TextAlign.Center)
+                Txt(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.getDefault())), T.Body, Color.White.copy(alpha = 0.72f))
+                NoctisDevice(Modifier.padding(top = 28.dp).width(150.dp), mood = Mood.Sleep, bloom = 0.25f, interactive = false)
+                s.syncError?.let {
+                    Txt(it, T.Small, Color.White, Modifier.padding(16.dp), align = TextAlign.Center)
+                    PillButton("Leave without report", { m.leaveReport() }, kind = Kind.Quiet, onNight = true, modifier = Modifier.padding(horizontal = 32.dp))
+                    Txt("NOCTIS stops automatically after 16 hours.", T.Footnote, Color.White.copy(alpha = 0.72f))
+                }
             }
-            Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
-            Row(Modifier.padding(horizontal = 32.dp).padding(bottom = 20.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (next != null) Glyph(Glyphs.Alarm, tint = Night.Lamp, size = 20.dp)
-                Txt(when {
-                    next == null -> "Check NOCTIS for your next alarm."
-                    next.first.window > 0 -> "NOCTIS may wake you between ${Words.time(next.second.minusMinutes(next.first.window.toLong()).toInstant().toEpochMilli(), zone, is24)} and ${Words.time(next.second.toInstant().toEpochMilli(), zone, is24)}."
-                    else -> "NOCTIS rings at ${Words.time(next.second.toInstant().toEpochMilli(), zone, is24)}."
-                }, T.Small, if (next == null) Color.White.copy(alpha = 0.72f) else Color.White)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.padding(horizontal = 32.dp).padding(bottom = 20.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (next != null) Glyph(Glyphs.Alarm, tint = Night.Lamp, size = 20.dp)
+                    Txt(when {
+                        next == null -> "Check NOCTIS for your next alarm."
+                        next.first.window > 0 -> "NOCTIS may wake you between ${Words.time(next.second.minusMinutes(next.first.window.toLong()).toInstant().toEpochMilli(), zone, is24)} and ${Words.time(next.second.toInstant().toEpochMilli(), zone, is24)}."
+                        else -> "NOCTIS rings at ${Words.time(next.second.toInstant().toEpochMilli(), zone, is24)}."
+                    }, T.Small, if (next == null) Color.White.copy(alpha = 0.72f) else Color.White)
+                }
+                Box(Modifier.padding(horizontal = 32.dp).padding(bottom = 12.dp)) {
+                    if (s.syncing) Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        EyesLoader(width = 46.dp, color = Night.Lamp); Spacer(Modifier.width(12.dp)); Txt("Bringing your night home", T.Body, Color.White.copy(alpha = 0.72f))
+                    } else HoldButton(
+                        if (s.syncError == null) "I’m up · Tap or hold" else "Retry · Tap or hold",
+                        "End the night and collect the report",
+                        onDone = { scope.launch { m.wakeUp() } },
+                        onTap = { confirmEnd = true }
+                    )
+                }
+                Txt("You can lock your phone. NOCTIS keeps the numbers for up to 16 hours.", T.Footnote, Color.White.copy(alpha = 0.72f),
+                    Modifier.padding(horizontal = 40.dp), align = TextAlign.Center)
             }
-            Box(Modifier.padding(horizontal = 32.dp).padding(bottom = 12.dp)) {
-                if (s.syncing) Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    EyesLoader(width = 46.dp, color = Night.Lamp); Spacer(Modifier.width(12.dp)); Txt("Bringing your night home", T.Body, Color.White.copy(alpha = 0.72f))
-                } else HoldButton(
-                    if (s.syncError == null) "I’m up · Tap or hold" else "Retry · Tap or hold",
-                    "End the night and collect the report",
-                    onDone = { scope.launch { m.wakeUp() } },
-                    onTap = { confirmEnd = true }
-                )
-            }
-            Txt("You can lock your phone. NOCTIS keeps the numbers for up to 16 hours.", T.Footnote, Color.White.copy(alpha = 0.72f),
-                Modifier.padding(horizontal = 40.dp), align = TextAlign.Center)
+        }
         }
     }
     if (confirmEnd) AlertDialog(
@@ -435,8 +439,8 @@ fun MorningScreen(ui: Ui, m: AppModel) {
                 drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE2B0).copy(alpha = 0.75f), Color.Transparent), center = Offset(size.width / 2, size.height), radius = r), r, Offset(size.width / 2, size.height))
             }
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                NoctisDevice(Modifier.width(120.dp), hopSignal = hop, bloom = 0.6f)
                 Txt(if (ui.name.isEmpty()) "Good morning." else "Good morning, ${ui.name}.", T.Hero, Night.Text, Modifier.fillMaxWidth().semantics { heading() })
+                NoctisDevice(Modifier.width(120.dp), hopSignal = hop, bloom = 0.6f)
             }
         }
         if (night != null) NightReport(night, m)

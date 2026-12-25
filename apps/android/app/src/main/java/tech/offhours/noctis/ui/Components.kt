@@ -134,6 +134,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -429,6 +430,12 @@ fun Segmented(items: List<String>, selected: Int, onSelect: (Int) -> Unit, title
         .semantics { contentDescription = title }) {
         val n = items.size.coerceAtLeast(1)
         val w = maxWidth / n
+        // With large text a label can outgrow its slot. All labels shrink together, so none is cut to "Chi…".
+        val style = T.Small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        val measurer = rememberTextMeasurer()
+        val room = with(LocalDensity.current) { (w - 8.dp).toPx() }
+        val widest = items.maxOfOrNull { measurer.measure(it, style, maxLines = 1).size.width } ?: 0
+        val fit = if (widest > room) room / widest * 0.95f else 1f   // a little spare: small type runs a touch wide
         val x by animateDpAsState(w * selected.coerceIn(0, n - 1), Pace.state(), label = "seg")
         Box(Modifier.offset(x = x).width(w).heightIn(min = 36.dp).shadow(2.dp, RoundedCornerShape(8.dp), ambientColor = Color.Black.copy(alpha = 0.08f))
             .clip(RoundedCornerShape(8.dp)).background(if (P.dark) Color(0xFF636366) else Color.White))
@@ -439,7 +446,7 @@ fun Segmented(items: List<String>, selected: Int, onSelect: (Int) -> Unit, title
                     interactionSource = remember { MutableInteractionSource() }, indication = null,
                     onClick = { if (!on) haptic(HapticFeedbackType.SegmentTick); onSelect(i) }).padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center) {
-                    Txt(label, T.Small.copy(fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+                    Txt(label, style.copy(fontSize = style.fontSize * fit, fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
                         P.primary, align = TextAlign.Center, maxLines = 1)
                 }
             }
@@ -684,7 +691,8 @@ fun FloatingTabBar(items: List<TabMark>, selected: Int, onSelect: (Int) -> Unit,
     val x = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) { x.animateTo(selected.toFloat(), spring(dampingRatio = 0.72f, stiffness = 420f)) }
     val travel = (x.value - selected).let { kotlin.math.abs(it) }.coerceAtMost(1f)
-    val bar = if (P.dark) Color(0xFF1C1C1E).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f)
+    // Solid: with no blur behind it, words showing through the bar look like a mistake.
+    val bar = if (P.dark) Color(0xFF1C1C1E) else Color.White
     Box(modifier.shadow(if (P.dark) 0.dp else 18.dp, PillShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.16f))
         .clip(PillShape).background(bar).border(0.5.dp, P.hair.copy(alpha = if (P.dark) 0.6f else 0.25f), PillShape).padding(4.dp).selectableGroup()) {
         // The lens: wider while it travels, like a drop of glass.

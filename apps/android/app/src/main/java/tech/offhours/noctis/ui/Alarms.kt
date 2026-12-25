@@ -48,6 +48,12 @@ import tech.offhours.noctis.data.DeviceAlarm
 
 private fun alarmTime(a: DeviceAlarm, is24: Boolean) = Words.clock(a.hour, a.minute, is24)
 
+/** NOCTIS keeps a one-time alarm's day as "20261228": shown as "Monday 28 December". */
+private fun plainDate(yyyymmdd: String): String = runCatching {
+    java.time.LocalDate.parse(yyyymmdd, java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+        .format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.getDefault()))
+}.getOrDefault(yyyymmdd)
+
 /** The alarms on NOCTIS. NOCTIS keeps and rings them; the app sets them. */
 @Composable
 fun AlarmsSection(ui: Ui, m: AppModel) {
@@ -127,7 +133,7 @@ private fun AlarmRow(a: DeviceAlarm, is24: Boolean, onEdit: () -> Unit, onToggle
                 Glyph(Glyphs.Speaker, tint = P.secondary, size = 16.dp)
                 Txt(a.tone?.let { DeviceAlarm.ALL_TONES.getOrNull(it) } ?: "Sound set on NOCTIS", T.Small, P.secondary)
             }
-            a.date?.takeIf { a.days.isEmpty() }?.let { Txt("On ${it.take(4)}-${it.drop(4).take(2)}-${it.takeLast(2)}", T.Small, P.secondary) }
+            a.date?.takeIf { a.days.isEmpty() }?.let { Txt("On ${plainDate(it)}", T.Small, P.secondary) }
             if (a.omit != null) Txt("Next occurrence skipped or already rung", T.Small, P.secondary)
             Txt(a.daysText + if (a.window > 0) ", wakes you up to ${a.window} min early" else "", T.Small, P.secondary)
         }
