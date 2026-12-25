@@ -53,7 +53,7 @@ final class ScreenshotTests: XCTestCase {
     func testTonight() { capture("tonight", pages: 3) }
     func testTonightFresh() { capture("tonightFresh") }
     /// A Tuesday evening, so the weekday alarm is tonight and the "Ready for tonight" card is up.
-    func testTonightReady() { capture("tonight", label: "-ready", extra: ["-NOCTIS_DATE", "2026-12-15"]) }
+    func testTonightReady() { capture("tonight", extra: ["-NOCTIS_DATE", "2026-12-15"], label: "-ready") }
     /// The moment after an alarm is saved: the time and the tick on NOCTIS's own screen.
     func testAlarmSet() { capture("tonight", settle: 4.5, extra: ["-NOCTIS_ALARMSET"], label: "-alarmset") }
     func testSleep() { capture("sleep", pages: 4, settle: 3.0) }
