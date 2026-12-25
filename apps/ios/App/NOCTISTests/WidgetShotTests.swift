@@ -27,6 +27,20 @@ final class WidgetShotTests: XCTestCase {
         let now = Demo.clock
         let snapshot = model.nextAlarmSnapshot()
         SharedSnapshotStore.save(snapshot)
+        // The pictures that ship with the widgets (App/Widgets/Fallback): an evening with no night behind it.
+        WidgetPictures.shared.erase()
+        for _ in 0..<60 where WidgetStore.picture(WidgetScene.hour(.large, 21)) == nil {
+            _ = await WidgetPictures.shared.draw(night: nil, latitude: 34.68, longitude: 33.04, now: now)
+            try await Task.sleep(for: .seconds(1))
+        }
+        for size in WidgetScene.Size.allCases {
+            if let picture = WidgetStore.picture(WidgetScene.hour(size, 21)) {
+                let attachment = XCTAttachment(data: try XCTUnwrap(picture.jpegData(compressionQuality: 0.82)), uniformTypeIdentifier: "public.jpeg")
+                attachment.name = "stand-in-\(size.rawValue).jpg"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
         WidgetPictures.shared.erase()
         await WidgetPublisher.publish(model: model, sleep: sleep, now: now, pictures: true)
         // Someone else may have been drawing: ask again until the last picture is there.

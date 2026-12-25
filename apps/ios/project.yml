@@ -114,6 +114,8 @@ targets:
       - path: App/NOCTISTests
       # The widgets' own views, so their pictures can be drawn in a test.
       - path: App/Widgets/NoctisWidgets.swift
+      - path: App/Widgets/Fallback
+        optional: true
     dependencies:
       - target: NOCTIS
     settings:

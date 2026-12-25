@@ -222,6 +222,9 @@ enum WidgetText {
 
 // MARK: - The world behind the words
 
+/// Finds the bundle these widgets were built into.
+private final class BundleToken {}
+
 /// The system alone says which size a widget is. The picture test (WidgetShotTests) draws them outside a widget, so it says it here.
 private struct ShotFamilyKey: EnvironmentKey { static let defaultValue: WidgetFamily? = nil }
 
@@ -256,18 +259,37 @@ struct WorldPicture: View {
         what == .night ? WidgetScene.night(size) : WidgetScene.hour(size, Calendar.current.component(.hour, from: entry.date))
     }
 
+    /// The app's picture of this hour or of last night, once it has drawn one.
+    private var own: UIImage? {
+        entry.sample || (what == .night && entry.board?.lastNight == nil) ? nil : WidgetStore.picture(name)
+    }
+
+    /// An evening by the lake that ships with the widgets, for the gallery and a phone that has not drawn its own yet.
+    static func standIn(_ size: WidgetScene.Size) -> UIImage? {
+        Bundle(for: BundleToken.self).url(forResource: "stand-in-\(size.rawValue)", withExtension: "jpg")
+            .flatMap { UIImage(contentsOfFile: $0.path) }
+    }
+
     var body: some View {
         ZStack {
             // A picture of a night is only for a night that is still there.
-            if !entry.sample, what == .lake || entry.board?.lastNight != nil, let image = WidgetStore.picture(name) {
+            if let image = own ?? Self.standIn(size) {
                 accented(Image(uiImage: image).resizable()).scaledToFill()
             } else {
-                PaintedLake(look: entry.look, levels: what == .night ? entry.board?.lastNight?.levels ?? [] : [], size: size)
+                Color.black
             }
             // The words always stand on something a little darker.
             LinearGradient(stops: [.init(color: .black.opacity(0.36), location: 0), .init(color: .clear, location: 0.45),
-                                   .init(color: .clear, location: 0.62), .init(color: .black.opacity(0.42), location: 1)],
+                                   .init(color: .clear, location: 0.6),
+                                   .init(color: .black.opacity(size == .large ? 0.78 : 0.42), location: size == .large ? 0.8 : 1),
+                                   .init(color: .black.opacity(size == .large ? 0.86 : 0.42), location: 1)],
                            startPoint: .top, endPoint: .bottom)
+            // In the wide widget the words stand on the right, over bright snow and the sun.
+            if size == .medium && what == .lake {
+                LinearGradient(stops: [.init(color: .clear, location: 0.36), .init(color: .black.opacity(0.55), location: 0.66),
+                                       .init(color: .black.opacity(0.55), location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
         }
         .id(name)
         .transition(.opacity)
@@ -305,33 +327,6 @@ struct Ridge: Shape {
             p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
             p.closeSubpath()
         }
-    }
-}
-
-private struct PaintedLake: View {
-    let look: SkyLook
-    let levels: [Double]
-    let size: WidgetScene.Size
-    private static let alps: [Double] = [0.35, 0.5, 0.42, 0.68, 0.9, 0.62, 0.7, 0.5, 0.58, 0.82, 1, 0.74, 0.55, 0.66, 0.44, 0.6, 0.8, 0.52, 0.4, 0.5, 0.3]
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height, shore = h * 0.7
-            ZStack(alignment: .topLeading) {
-                LinearGradient(colors: look.gradient.map { Color(.sRGB, red: $0.r, green: $0.g, blue: $0.b, opacity: 1) }, startPoint: .top, endPoint: .bottom)
-                range(Self.alps, 0.3).frame(width: w, height: h * 0.26).offset(y: shore - h * 0.26)
-                if !levels.isEmpty {
-                    range(levels, 0.62).frame(width: size == .medium ? w * 0.48 : w * 0.8, height: h * 0.4)
-                        .offset(x: size == .medium ? w * 0.48 : w * 0.1, y: shore - h * 0.4)
-                }
-                LinearGradient(colors: [Color(white: 0.09), .black], startPoint: .top, endPoint: .bottom)
-                    .frame(width: w, height: h - shore).offset(y: shore)
-            }
-        }
-    }
-
-    private func range(_ levels: [Double], _ light: Double) -> some View {
-        Ridge(levels: levels).fill(LinearGradient(colors: [Color(white: light), Color(white: light * 0.3)], startPoint: .topTrailing, endPoint: .bottomLeading))
     }
 }
 
@@ -402,7 +397,7 @@ struct BigLength: View {
         let hours: Text = Text(verbatim: String(minutes / 60)), rest: Text = Text(verbatim: String(minutes % 60))
         let first: Text = hours + h
         let second: Text = rest + m
-        return first + second
+        return minutes % 60 == 0 ? hours + Text(verbatim: " h").font(small) : first + second
     }
 
     var body: some View {
@@ -427,7 +422,7 @@ struct Lead: View {
             Text(text)
         }
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(.white.opacity(0.88))
+        .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
@@ -441,7 +436,7 @@ struct Words: View {
     var body: some View {
         Text(text)
             .font(.footnote.weight(strong ? .semibold : .regular))
-            .foregroundStyle(.white.opacity(strong ? 1 : 0.82))
+            .foregroundStyle(.white)
             .lineLimit(lines)
             .minimumScaleFactor(0.8)
             .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
@@ -526,7 +521,7 @@ struct TonightWidgetView: View {
                 Spacer(minLength: 0)
                 countdown
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white)
                     .lineLimit(3)
                     .minimumScaleFactor(0.75)
                     .frame(width: 58, alignment: .leading)
@@ -560,7 +555,7 @@ struct TonightWidgetView: View {
             VStack(spacing: 0) {
                 Lead(text: label)
                 number(68)
-                countdown.font(.subheadline).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.center)
+                countdown.font(.subheadline).foregroundStyle(.white).multilineTextAlignment(.center)
                     .shadow(color: .black.opacity(0.4), radius: 4)
                 Spacer(minLength: 0)
                 VStack(spacing: 12) {
@@ -571,7 +566,7 @@ struct TonightWidgetView: View {
                                     .frame(width: 96, height: 32)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text("You slept about \(WidgetText.length(night.rest))").font(.subheadline.weight(.semibold))
-                                    if let headline = night.headline { Text(headline).font(.footnote).foregroundStyle(.white.opacity(0.8)) }
+                                    if let headline = night.headline { Text(headline).font(.footnote).foregroundStyle(.white) }
                                 }
                                 .lineLimit(1).minimumScaleFactor(0.8)
                                 Spacer(minLength: 0)
@@ -602,7 +597,7 @@ struct TonightWidgetView: View {
         VStack(alignment: .leading, spacing: -1) {
             HStack(spacing: 5) {
                 EyesMark(closed: asleep)
-                Text(m.action != .refresh ? "Wake up" : alarm == nil ? "NOCTIS" : "Last known alarm").font(.footnote.weight(.semibold))
+                Text(alarm == nil ? "NOCTIS" : m.action == .refresh ? "Last known alarm" : "Wake up").font(.footnote.weight(.semibold))
             }
             .widgetAccentable()
             if let alarm {
@@ -612,7 +607,7 @@ struct TonightWidgetView: View {
                     if let unit = parts.1 { Text(unit).font(.subheadline.weight(.semibold)) }
                 }
                 .contentTransition(.numericText())
-                countdown.font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                countdown.font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
             } else {
                 Text(m.strong).font(.subheadline.weight(.semibold)).lineLimit(2)
             }
@@ -671,10 +666,13 @@ struct WeatherWidgetView: View {
         OnTheWorld(entry: entry, what: .lake) {
             VStack(alignment: .leading, spacing: 0) {
                 Lead(text: place ?? "Add your place", icon: w == nil && place != nil ? nil : WidgetText.symbol(w?.condition, day: entry.look.isDay))
-                BigNumber(text: w.map { "\($0.temperature)°" } ?? "–", size: 44)
+                if let w {
+                    BigNumber(text: "\(w.temperature)°", size: 44)
+                }
                 Spacer(minLength: 0)
-                Words(text: w?.sunLine(at: entry.date, time: WidgetText.time) ?? w?.advice
-                      ?? (place == nil ? "Open NOCTIS to add it" : "Open NOCTIS to update"), lines: 3)
+                // The sun's times hold all day, so they outlast the temperature.
+                Words(text: entry.board?.weather?.sunLine(at: entry.date, time: WidgetText.time) ?? w?.advice
+                      ?? (place == nil ? "Open to add" : "Open to update"), strong: true, lines: 3)
                     .frame(width: 66, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
@@ -722,6 +720,9 @@ struct LastNightWidgetView: View {
                 length(family == .systemMedium ? 44 : 34)
                 Spacer(minLength: 0)
                 Words(text: words, strong: true)
+                if family == .systemMedium, let deep = night?.deep {
+                    Words(text: "Deep sleep about \(WidgetText.length(deep))")
+                }
                 if family == .systemMedium, let usual = night?.weekAverage { Words(text: "Usually \(WidgetText.length(usual))") }
             }
             .frame(width: family == .systemMedium ? 160 : nil, alignment: .leading)
@@ -748,7 +749,7 @@ struct LastNightWidgetView: View {
     @ViewBuilder private func fact(_ name: String, _ value: String?) -> some View {
         if let value {
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.footnote).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(name).font(.footnote).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                 Text(value).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -764,7 +765,7 @@ struct LastNightWidgetView: View {
 
     private var words: String {
         guard let night else { return "Start sleep tonight" }
-        return night.headline ?? "Not enough to read"
+        return night.headline ?? (known ? "From room sound" : "Not enough to read")
     }
 
     /// "7:12".
@@ -779,7 +780,7 @@ struct LastNightWidgetView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(night.map { (known ? "About " : "") + WidgetText.length($0.rest) } ?? "No nights yet").font(.headline).monospacedDigit()
-                Text(night == nil ? "" : known ? "asleep" : "in bed").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                Text(night == nil ? "" : known ? "asleep" : "in bed").font(.footnote.weight(.medium)).foregroundStyle(.primary)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
@@ -791,7 +792,7 @@ struct LastNightWidgetView: View {
                 .widgetAccentable()
                 .accessibilityHidden(true)
             } else {
-                Text(night == nil ? "Start sleep tonight" : "Not enough to read").font(.footnote).foregroundStyle(.secondary)
+                Text(night == nil ? "Start sleep tonight" : "Not enough to read").font(.footnote).foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
         }

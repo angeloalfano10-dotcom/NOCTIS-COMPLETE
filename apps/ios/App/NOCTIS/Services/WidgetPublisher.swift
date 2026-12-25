@@ -42,7 +42,7 @@ enum WidgetPublisher {
             night = WidgetNight(start: last.start, end: last.end, rest: known ? read.estimate.asleep * 60 : last.inBed,
                                 weekAverage: known && read.estimate.isWhole && others.count >= 3 ? others.reduce(0, +) / Double(others.count) : nil,
                                 levels: known ? WidgetNight.ridge(read.estimate.stages) : [],
-                                headline: known ? desk.insights.reading(of: read).headline : nil,
+                                headline: known ? Self.headline(desk.insights.reading(of: read).headline) : nil,
                                 deep: known ? read.estimate.minutes(.deep) * 60 : nil)
             shown = read
         }
@@ -60,6 +60,9 @@ enum WidgetPublisher {
         reload()
         if pictures, await WidgetPictures.shared.draw(night: shown, latitude: place?.lat, longitude: place?.lon, now: now) { reload() }
     }
+
+    /// "Your night" is the Sleep page's title for a night it can't compare yet; on a widget it says nothing.
+    private static func headline(_ words: String) -> String? { words == "Your night" ? nil : words }
 
     /// Takes the nights off the widgets at once: the pictures drawn from them, and everything the app wrote for the widgets to say.
     static func erase() {
@@ -111,7 +114,7 @@ private final class BackgroundAsk {
 @MainActor
 final class WidgetPictures {
     static let shared = WidgetPictures()
-    private static let hoursKey = "noctis.widgets.hours", nightKey = "noctis.widgets.night", version = 2
+    private static let hoursKey = "noctis.widgets.hours", nightKey = "noctis.widgets.night", version = 3
     private var busy = false
     /// Goes up with every erase, so a picture that was being drawn then is not kept.
     private var erased = 0
@@ -128,7 +131,7 @@ final class WidgetPictures {
         switch size {
         case .small: return Shot(page: 460, k: 13, horizon: 226, y: 234)
         case .medium: return Shot(page: 1060, k: 21, horizon: 196, y: 210, fromRight: true)
-        case .large: return Shot(page: 728, k: 27, horizon: 452, y: 474)
+        case .large: return Shot(page: 728, k: 22, horizon: 428, y: 446)
         }
     }
 

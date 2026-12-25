@@ -72,7 +72,7 @@ jobs:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
                   name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}", "", name)
-                  if name.lower().endswith(".png"):
+                  if name.lower().endswith((".png", ".jpg")):
                       shutil.copy("build/attachments/" + a["exportedFileName"], "shots/" + name)
           PY
           ls shots
@@ -100,7 +100,7 @@ jobs:
             if g clone -q --depth 1 -b ci-screenshots "$url" "$RUNNER_TEMP/pictures"; then
               rm -rf "$RUNNER_TEMP/pictures/widgets"
               mkdir -p "$RUNNER_TEMP/pictures/widgets"
-              cp shots/*.png "$RUNNER_TEMP/pictures/widgets/"
+              cp shots/* "$RUNNER_TEMP/pictures/widgets/"
               cd "$RUNNER_TEMP/pictures"
               git add -A widgets
               git -c user.name="github-actions" -c user.email="actions@users.noreply.github.com" \
