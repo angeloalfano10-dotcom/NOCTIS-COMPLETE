@@ -285,7 +285,7 @@ struct WorldPicture: View {
                                    .init(color: .black.opacity(size == .large ? 0.86 : 0.42), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             // In the wide widget the words stand on the right, over bright snow and the sun.
-            if size == .medium && what == .lake {
+            if size == .medium && (what == .lake || entry.board?.lastNight == nil) {
                 LinearGradient(stops: [.init(color: .clear, location: 0.36), .init(color: .black.opacity(0.55), location: 0.66),
                                        .init(color: .black.opacity(0.55), location: 1)],
                                startPoint: .leading, endPoint: .trailing)
@@ -725,7 +725,9 @@ struct LastNightWidgetView: View {
                 }
                 if family == .systemMedium, let usual = night?.weekAverage { Words(text: "Usually \(WidgetText.length(usual))") }
             }
-            .frame(width: family == .systemMedium ? 160 : nil, alignment: .leading)
+            .frame(width: family == .systemMedium ? (night == nil ? 160 : 210) : nil, alignment: .leading)
+            // With no night yet the picture is the lake with NOCTIS on the left, so the words stand on the right.
+            .frame(maxWidth: .infinity, alignment: family == .systemMedium && night == nil ? .trailing : .leading)
             .accessibilityElement(children: .combine)
         }
     }

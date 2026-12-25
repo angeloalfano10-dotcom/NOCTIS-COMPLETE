@@ -49,6 +49,9 @@ jobs:
           restore-keys: |
             derived-widgets-${{ runner.os }}-
             derived-${{ runner.os }}-
+      # Some runner images come without the compiler for the app's own shaders.
+      - name: Make sure the Metal compiler is there
+        run: xcrun metal -v >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - name: Draw them
         run: |
           set -o pipefail
