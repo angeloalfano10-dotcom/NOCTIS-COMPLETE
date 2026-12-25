@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -106,6 +107,8 @@ fun WelcomeScreen(ui: Ui, m: AppModel) = ForceDark {
     var email by remember { mutableStateOf(false) }
     val now = remember { m.clockNow() }
     val room = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val short = room < 720                                   // a small phone: the headline must still clear the buttons
 
     val arrived = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { delay(120); arrived.animateTo(1f, Pace.page()) }
@@ -117,8 +120,8 @@ fun WelcomeScreen(ui: Ui, m: AppModel) = ForceDark {
             Spacer(Modifier.height((room * 0.04f).dp))
             Box(Modifier.fillMaxWidth().graphicsLayer { alpha = a.coerceIn(0f, 1f); val k = 0.9f + 0.1f * a; scaleX = k; scaleY = k; translationY = (1 - a) * 24.dp.toPx() },
                 contentAlignment = Alignment.Center) {
-                val w = (minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 150, (room * 0.27f).toInt())).coerceIn(170, 280).dp
-                LampGlow(Modifier.size(w * 1.7f))
+                val w = (minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 150, (room * (if (short) 0.21f else 0.27f) / fontScale).toInt())).coerceIn(if (short || fontScale > 1.15f) 120 else 170, 280).dp
+                LampGlow(Modifier.size(w * if (short) 1.2f else 1.7f))     // the glow takes layout room, so less of it when there is little
                 NoctisDevice(Modifier.width(w), bloom = 0.6f, wakeUp = true)
             }
             Spacer(Modifier.height((room * 0.05f).dp))
@@ -128,8 +131,8 @@ fun WelcomeScreen(ui: Ui, m: AppModel) = ForceDark {
                     EyeDots(Color.White, 7.dp)
                     Txt(Words.nowLine(now), T.Small, Color.White.copy(alpha = 0.72f))
                 }
-                Txt("Own your off hours.", T.Display, Color.White, Modifier.semantics { heading() })
-                Txt("Set your alarm on the clock and put your phone away.", T.Body, Color.White.copy(alpha = 0.72f))
+                Txt("Own your off hours.", T.Display.copy(lineBreak = LineBreak.Heading), Color.White, Modifier.semantics { heading() })
+                Txt("Set your alarm on the clock and put your phone away.", T.Body.copy(lineBreak = LineBreak.Heading), Color.White.copy(alpha = 0.72f))
             }
           }
             Column(Modifier.fillMaxWidth().padding(top = 20.dp).graphicsLayer { alpha = a.coerceIn(0f, 1f) }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -147,7 +150,11 @@ fun WelcomeScreen(ui: Ui, m: AppModel) = ForceDark {
                     }
                 }
                 PillButton("Continue with email", { error = null; email = true }, kind = Kind.Secondary, icon = Glyphs.Mail, enabled = !busy, onNight = true)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                // Side by side while they fit; with large text each link gets its own line, so no word is cut in two.
+                if (fontScale > 1.15f) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    QuietLink("Use without an account", enabled = !busy) { m.continueAsGuest() }
+                    QuietLink("Privacy") { LocalActionsOpen(ctx, Legal.PRIVACY) }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     QuietLink("Use without an account", enabled = !busy) { m.continueAsGuest() }
                     Txt("·", T.Small, Color.White.copy(alpha = 0.5f))
                     QuietLink("Privacy") { LocalActionsOpen(ctx, Legal.PRIVACY) }

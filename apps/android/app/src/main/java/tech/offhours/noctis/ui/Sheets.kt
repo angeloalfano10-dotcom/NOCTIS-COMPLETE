@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -266,9 +267,9 @@ private fun TapRow(glyph: androidx.compose.ui.graphics.vector.ImageVector, title
                    chevron: Boolean = false, busy: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !busy, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Glyph(glyph, tint = if (danger) P.error else P.accent, size = 24.dp)
+            Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) { Glyph(glyph, tint = if (danger) P.error else P.accent, size = 23.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Txt(title, T.Label, if (danger) P.error else P.primary)
                 if (detail != null) Txt(detail, T.Small, P.secondary)
@@ -390,7 +391,7 @@ fun PeopleSheet(ui: Ui, m: AppModel, close: () -> Unit) {
                         }
                         Column(Modifier.weight(1f)) {
                             Txt(c.name, T.Label)
-                            Txt(c.email, T.Small, P.secondary, maxLines = 1)
+                            Txt(c.email, T.Small, P.secondary, maxLines = 2)
                         }
                         IconTap(Glyphs.Trash, "Remove ${c.name}", { list = list.filter { it != c } }, tint = P.secondary)
                     }
@@ -443,7 +444,7 @@ fun LicencesSheet(close: () -> Unit) {
         val on = id in open
         Tile(padding = 0.dp) {
             DropdownRow(title, null, on, { open = if (on) open - id else open + id }) {
-                Txt(remember(name) { asset(ctx, name) }, T.Footnote, P.secondary, Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+                Txt(remember(name) { asset(ctx, name) }, T.Footnote, P.secondary, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
         }
         Txt(detail, T.Footnote, P.secondary, Modifier.padding(horizontal = 4.dp))
@@ -454,7 +455,7 @@ fun LicencesSheet(close: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Tile(padding = 0.dp) {
                     Software.forEachIndexed { i, p ->
-                        if (i > 0) Hairline(18.dp)
+                        if (i > 0) Hairline()
                         RowItem(null, p.name, "${p.by} · ${p.licence}")
                     }
                 }

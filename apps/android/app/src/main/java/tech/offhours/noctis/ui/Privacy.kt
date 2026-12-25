@@ -89,7 +89,7 @@ fun PrivacyDropdowns() {
         PrivacyPart.entries.forEachIndexed { i, part ->
             if (i > 0) Hairline()
             DropdownRow(part.title, open = part in open, onToggle = { open = if (part in open) open - part else open + part }) {
-                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     part.lines.forEach { line ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Txt(line.title, T.Label); Txt(line.detail, T.Small, P.secondary) }
                     }

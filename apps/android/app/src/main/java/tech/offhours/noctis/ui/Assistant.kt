@@ -1,6 +1,7 @@
 package tech.offhours.noctis.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -45,8 +49,18 @@ fun AssistantPage(ui: Ui, m: AppModel, onBack: () -> Unit) {
         }
 
         LabeledSection("Answers") {
-            Segmented(AiSettings.LENGTHS.map { AiSettings.lengthTitle(it) }, AiSettings.LENGTHS.indexOf(ai.length).coerceAtLeast(0),
-                { i -> m.saveAi(ai.copy(length = AiSettings.LENGTHS[i])) }, "Answer length")
+            val chosen = AiSettings.LENGTHS.indexOf(ai.length).coerceAtLeast(0)
+            val pick = { i: Int -> m.saveAi(ai.copy(length = AiSettings.LENGTHS[i])); Unit }
+            // Three across cuts the words off with large text, so there they become a list with a tick.
+            if (LocalDensity.current.fontScale > 1.15f) Tile(padding = 0.dp) {
+                AiSettings.LENGTHS.forEachIndexed { i, length ->
+                    if (i > 0) Hairline()
+                    Box(Modifier.semantics { selected = i == chosen }) {
+                        RowItem(null, AiSettings.lengthTitle(length), onClick = { pick(i) },
+                            trailing = { if (i == chosen) Glyph(Glyphs.Check, tint = P.accent, size = 20.dp) })
+                    }
+                }
+            } else Segmented(AiSettings.LENGTHS.map { AiSettings.lengthTitle(it) }, chosen, pick, "Answer length")
             Footnote(when (ai.length) {
                 "brief" -> "One sentence, unless you ask for more. Best at bedtime."
                 "short" -> "Two or three sentences."
@@ -63,7 +77,7 @@ fun AssistantPage(ui: Ui, m: AppModel, onBack: () -> Unit) {
         }
 
         LabeledSection("About you") {
-            NoctisField("About you", about, { about = it.take(AiSettings.ABOUT_LIMIT) }, singleLine = false, minLines = 4, ime = ImeAction.Default,
+            NoctisField("Things worth knowing", about, { about = it.take(AiSettings.ABOUT_LIMIT) }, singleLine = false, minLines = 4, ime = ImeAction.Default,
                 prompt = "For example: I start work at 8 on weekdays. I’m vegetarian. My partner is Sam.",
                 supporting = "${about.length} of ${AiSettings.ABOUT_LIMIT}")
             if (aboutChanged && !fits) Notice(WireBudget.TOO_MUCH, NoticeKind.Error)

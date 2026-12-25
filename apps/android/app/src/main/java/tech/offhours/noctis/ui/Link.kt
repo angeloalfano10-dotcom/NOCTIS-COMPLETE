@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.widthIn
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import tech.offhours.noctis.AppModel
 import tech.offhours.noctis.Pairing
@@ -117,7 +119,9 @@ fun CodeInput(code: String, onChange: (String) -> Unit, onDone: () -> Unit, modi
 
 /** How to link NOCTIS: the two steps, the six boxes, the button. Used in setup and in the NOCTIS tab. */
 @Composable
-fun LinkPanel(ui: Ui, m: AppModel, onLinked: () -> Unit, showsHeading: Boolean = true, headingStyle: TextStyle = T.Title) {
+fun LinkPanel(ui: Ui, m: AppModel, onLinked: () -> Unit, showsHeading: Boolean = true, headingStyle: TextStyle = T.Title,
+              showsContinue: Boolean = true) {
+    val heading = headingStyle.copy(lineBreak = LineBreak.Heading)
     val actions = LocalActions.current
     var code by remember { mutableStateOf("") }
     var local by remember { mutableStateOf<String?>(null) }
@@ -134,11 +138,11 @@ fun LinkPanel(ui: Ui, m: AppModel, onLinked: () -> Unit, showsHeading: Boolean =
 
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (ui.linked) {
-            Txt("Linked to ${ui.boardName}.", headingStyle, P.primary)
+            Txt("Linked to ${ui.boardName}.", heading, P.primary)
             Txt("This phone can change NOCTIS’s settings. You can unlink it any time in the NOCTIS tab.", T.Body, P.secondary)
-            PillButton("Continue", onLinked)
+            if (showsContinue) PillButton("Continue", onLinked)
         } else {
-            if (showsHeading) Txt("Link your NOCTIS.", headingStyle, P.primary, Modifier.semantics { heading() })
+            if (showsHeading) Txt("Link your NOCTIS.", heading, P.primary, Modifier.semantics { heading() })
             Tile {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Step(1, "Hold NOCTIS’s face and say “Link my phone.”", "No wake word. It only listens while you hold it.")
@@ -153,7 +157,9 @@ fun LinkPanel(ui: Ui, m: AppModel, onLinked: () -> Unit, showsHeading: Boolean =
     }
     if (!ui.linked) {
         Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
-            SmallPill("Look around with sample data", actions.preview)
+            // The small capsule holds one line only; with large text the full-width button can wrap instead of cutting off.
+            if (LocalDensity.current.fontScale > 1.15f) PillButton("Look around with sample data", actions.preview, kind = Kind.Secondary)
+            else SmallPill("Look around with sample data", actions.preview)
         }
     }
 }
@@ -164,6 +170,6 @@ private fun Step(n: Int, title: String, detail: String) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(P.accent), contentAlignment = Alignment.Center) {
             Txt("$n", T.Eyebrow.copy(fontFamily = Rounded, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold), P.onAccent)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Txt(title, T.Label, P.primary); Txt(detail, T.Small, P.secondary) }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Txt(title, T.Label.copy(lineBreak = LineBreak.Heading), P.primary); Txt(detail, T.Small.copy(lineBreak = LineBreak.Paragraph), P.secondary) }
     }
 }

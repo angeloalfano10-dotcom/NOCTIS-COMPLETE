@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,8 @@ fun AccountCard(ui: Ui, m: AppModel, toolkit: Toolkit, why: String, glyph: Image
     var error by remember { mutableStateOf<String?>(null) }
     val conn = ui.remote?.conn(toolkit)
     val linked = conn?.linked == true
+    // Beside a large-text name the button left no room, and addresses broke mid-word.
+    val stacked = LocalDensity.current.fontScale > 1.15f || LocalConfiguration.current.screenWidthDp < 380
 
     val disconnect = {
         busy = true; error = null
@@ -69,8 +74,9 @@ fun AccountCard(ui: Ui, m: AppModel, toolkit: Toolkit, why: String, glyph: Image
                         else -> "Not connected"
                     }, T.Small, P.secondary)
                 }
-                if (linked) SmallPill("Disconnect", disconnect, busy = busy)
+                if (linked && !stacked) SmallPill("Disconnect", disconnect, busy = busy)
             }
+            if (linked && stacked) SmallPill("Disconnect", disconnect, busy = busy)
             Txt(when {
                 !ui.linked -> "Link NOCTIS first. The connection lives with NOCTIS, not on this phone."
                 conn?.available == false && ui.remote != null && !linked -> "Not available from NOCTIS’s service right now."
@@ -195,16 +201,27 @@ private fun PeopleRow(ui: Ui) {
         in 1..3 -> names.joinToString(", ")
         else -> names.take(2).joinToString(", ") + " and ${names.size - 2} more"
     } + if (ui.local.contactsPending && names.isNotEmpty()) ". Waiting to reach NOCTIS." else ""
-    Row(Modifier.fillMaxWidth().then(Modifier).let { it }, verticalAlignment = Alignment.CenterVertically) {
-        Tile(padding = 0.dp, onClick = { sheet(Sheet.People) }) {
-            RowItem(Glyphs.People, "People NOCTIS can email", line, trailing = { Chevron() })
+    Column {
+        Hairline(0.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable({ sheet(Sheet.People) }, scale = 1f, dim = 0.55f).padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Glyph(Glyphs.People, tint = P.accent, size = 23.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Txt("People NOCTIS can email", T.Label)
+                Txt(line, T.Small, P.secondary)
+            }
+            Chevron()
         }
     }
 }
 
 @Composable
 private fun NoteRow(note: Note) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // With large text the time goes underneath, so the subject keeps the full width.
+    if (LocalDensity.current.fontScale > 1.15f) Column {
+        Txt("To ${note.to}: ${note.subject}", T.Small)
+        Txt(note.at, T.Small, P.secondary)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Txt("To ${note.to}: ${note.subject}", T.Small, modifier = Modifier.weight(1f))
         Txt(note.at, T.Small, P.secondary)
     }

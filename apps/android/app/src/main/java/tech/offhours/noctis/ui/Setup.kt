@@ -32,11 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import tech.offhours.noctis.AppModel
 import tech.offhours.noctis.Ui
@@ -75,11 +77,13 @@ fun SetupScreen(ui: Ui, m: AppModel) {
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 when (s) {
                     0 -> {
-                        NightWindow { NoctisDevice(Modifier.width(110.dp).padding(vertical = 14.dp).align(Alignment.Center), bloom = 0.55f) }
-                        LinkPanel(ui, m, onLinked = { go(1) }, headingStyle = T.Display)
+                        // Smaller on a small phone, so the code boxes are on screen without scrolling as far.
+                        val short = LocalConfiguration.current.screenHeightDp < 720
+                        NightWindow { NoctisDevice(Modifier.width(if (short) 76.dp else 110.dp).padding(vertical = if (short) 8.dp else 14.dp).align(Alignment.Center), bloom = 0.55f) }
+                        LinkPanel(ui, m, onLinked = { go(1) }, headingStyle = T.Display, showsContinue = false)
                     }
                     1 -> {
-                        Txt("How should it talk to you?", T.Display, P.primary, Modifier.semantics { heading() })
+                        Txt("How should it talk to you?", T.Display.copy(lineBreak = LineBreak.Heading), P.primary, Modifier.semantics { heading() })
                         Txt("You can change this any time, or just ask NOCTIS to be calmer.", T.Body, P.secondary)
                         NoctisField("What should NOCTIS call you?", name, { name = it }, prompt = "Your first name", caps = KeyboardCapitalization.Words,
                             ime = ImeAction.Done)
@@ -87,7 +91,7 @@ fun SetupScreen(ui: Ui, m: AppModel) {
                         LabeledSection("Voice") { VoicePicker(ui.local.ai.voice) { v -> m.saveAi(ui.local.ai.copy(voice = v), confirm = null) } }
                     }
                     2 -> {
-                        Txt("Your room overnight.", T.Display, P.primary, Modifier.semantics { heading() })
+                        Txt("Your room overnight.", T.Display.copy(lineBreak = LineBreak.Heading), P.primary, Modifier.semantics { heading() })
                         Txt("Leave your phone outside the bedroom. Swipe down on NOCTIS and tap Start sleep. Come back for the report in the morning.", T.Body, P.secondary)
                         Tile(padding = 0.dp) {
                             RowItem(Glyphs.Moon, "Quiet and active periods", "See when your room was quiet, when it was active and when readings were missing.")
@@ -99,7 +103,7 @@ fun SetupScreen(ui: Ui, m: AppModel) {
                         Footnote("Your phone never needs microphone access. Room sound can’t tell whether you were asleep.")
                     }
                     else -> {
-                        Txt("Your day, out loud.", T.Display, P.primary, Modifier.semantics { heading() })
+                        Txt("Your day, out loud.", T.Display.copy(lineBreak = LineBreak.Heading), P.primary, Modifier.semantics { heading() })
                         Txt("Connect your calendar and email so NOCTIS can tell you what’s first and send a quick note when you ask.", T.Body, P.secondary)
                         AccountCard(ui, m, Toolkit.Calendar, "What’s first in the morning, and plans added by voice.", Glyphs.Calendar)
                         AccountCard(ui, m, Toolkit.Gmail, "Short notes to people you choose, read back before sending.", Glyphs.Mail)
