@@ -98,7 +98,7 @@ fun AlarmsSection(ui: Ui, m: AppModel) {
                     list.forEachIndexed { i, a ->
                         if (i > 0) Hairline()
                         AlarmRow(a, is24, onEdit = { actions.editAlarm(a) }, onToggle = { on ->
-                            val next = list.map { if (it.id == a.id) it.copy(on = on) else it }
+                            val next = list.map { if (it.id == a.id) it.copy(on = on).movedOn(m.clockNow()) else it }
                             // The switch moves at once. The save waits for the owner to stop flipping.
                             draft = next
                             saveJob?.cancel()
@@ -156,7 +156,7 @@ fun AlarmSheet(m: AppModel, ui: Ui, alarm: DeviceAlarm?, onClose: () -> Unit) {
     }
     fun current(): List<DeviceAlarm> = ui.alarms.orEmpty()
     fun save() = scope.launch {
-        val edited = a
+        val edited = a.movedOn(m.clockNow())
         val next = if (current().any { it.id == edited.id }) current().map { if (it.id == edited.id) edited else it } else current() + edited
         commit(next.sortedWith(compareBy({ it.hour }, { it.minute })))
     }
