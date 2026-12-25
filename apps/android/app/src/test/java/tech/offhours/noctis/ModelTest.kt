@@ -170,4 +170,48 @@ class ModelTest {
         assertEquals("Sammy", m.ui.value.local.ai.nickname)
         assertFalse(m.ui.value.hasPendingChanges)
     }
+
+    /** The service answers, the clock doesn't; and a phone that may not change settings must still get its alarms through. */
+    private class Stubbed(private val inner: BridgeApi) : BridgeApi by inner {
+        var silent = false
+        var refuseSettings = false
+        var sentAlarms: List<DeviceAlarm>? = null
+        override suspend fun hello(who: Person?) = if (silent) RemoteState(boardOffline = true) else inner.hello(who)
+        override suspend fun helloFresh(who: Person?) = hello(who)
+        override suspend fun settings(settings: AiSettings) =
+            if (refuseSettings) throw BridgeError.Refused("Owner access required.") else inner.settings(settings)
+        override suspend fun alarms(list: List<DeviceAlarm>, revision: Int?): RemoteState { sentAlarms = list; return inner.alarms(list, revision) }
+    }
+
+    private fun TestScope.stubbed(local: LocalData, set: Stubbed.() -> Unit): Pair<AppModel, Stubbed> {
+        val bridge = Stubbed(SampleBridge({ noon }, zone)).apply(set)
+        val provider = object : BridgeProvider {
+            override suspend fun pair(code: String) = Sample.link
+            override fun bridge(link: Link): BridgeApi = bridge
+        }
+        val m = AppModel(appScope(), SampleAccount, MemoryLocalStore(local), MemorySecretStore(Sample.link), MemoryNightStore(),
+            SampleWeather, provider, { noon }, { zone })
+        m.start(); advanceUntilIdle()
+        return m to bridge
+    }
+
+    @Test fun aSilentClockIsNotShownAsOnline() = runTest {
+        val (m, _) = stubbed(LocalData(guest = true, onboarded = true, sharingAllowedAt = noon)) { silent = true }
+        val ui = m.ui.value
+        assertTrue(ui.clockSilent); assertTrue(ui.eyesAsleep); assertFalse(ui.canStartSleep)
+        var ok = true
+        val job = launch { ok = m.saveAlarms(listOf(DeviceAlarm("a1", 7, 0, emptyList(), 0, true))) }
+        testScheduler.runCurrent()
+        assertFalse(ok); assertEquals(Say.NO_ANSWER, m.ui.value.toast)
+        job.cancel()
+    }
+
+    @Test fun aRefusedSettingDoesNotHoldBackAQueuedAlarm() = runTest {
+        val alarm = DeviceAlarm("a1", 7, 0, emptyList(), 0, true)
+        val (m, bridge) = stubbed(LocalData(guest = true, onboarded = true, sharingAllowedAt = noon, aiRevision = 2,
+            pendingAlarms = listOf(alarm), pendingAlarmsBaseRevision = 1)) { refuseSettings = true }
+        assertEquals(listOf(alarm), bridge.sentAlarms)
+        assertNull(m.ui.value.local.pendingAlarms)
+        assertFalse(m.ui.value.hasPendingChanges)
+    }
 }

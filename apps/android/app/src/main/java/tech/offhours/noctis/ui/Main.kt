@@ -137,18 +137,19 @@ fun StatusLine(ui: Ui, centered: Boolean = false, onNight: Boolean = false) {
     }
     val reach = if (ui.reach == Reach.Checking) shown else ui.reach
     val resting = ui.remote?.assistant == false
-    val text = when (reach ?: Reach.Checking) {
+    val silent = ui.clockSilent
+    val text = if (silent) "NOCTIS isn’t answering" else when (reach ?: Reach.Checking) {
         Reach.Online -> if (resting) "Online, assistant resting" else "Online"
         Reach.Checking -> "Checking"
         Reach.Offline -> "Not reachable"
         Reach.Unlinked -> "Not linked"
     }
-    val dot = when (reach ?: Reach.Checking) {
+    val dot = if (silent) (if (onNight) Night.Muted else P.tertiary) else when (reach ?: Reach.Checking) {
         Reach.Online -> if (resting) (if (onNight) Night.Lamp else P.accent) else (if (onNight) Color(0xFF7DDC9A) else P.ok)
         Reach.Checking -> if (onNight) Night.Lamp else P.accent
         else -> if (onNight) Night.Muted else P.tertiary
     }
-    val lit = reach == Reach.Online
+    val lit = reach == Reach.Online && !silent
     Row(Modifier.then(if (centered) Modifier.fillMaxWidth() else Modifier).semantics(mergeDescendants = true) { contentDescription = "NOCTIS: $text" },
         horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
         StatusDot(dot)
@@ -228,6 +229,7 @@ private fun Bedtime(ui: Ui, m: AppModel, now: ZonedDateTime, is24: Boolean) {
             if (next.first.window > 0) "NOCTIS wakes you by $at" else "NOCTIS rings at $at"
         }
         !ui.linked -> "Track the room tonight"
+        ui.alarms == null && ui.clockSilent -> "NOCTIS isn’t answering"
         ui.alarms == null -> "Alarms haven’t synced"
         else -> "No alarm on NOCTIS"
     }
@@ -255,7 +257,7 @@ private fun Bedtime(ui: Ui, m: AppModel, now: ZonedDateTime, is24: Boolean) {
             if (confirmed != null && ui.remote?.bedside == true) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClickLabel = "Check the alarms on NOCTIS again") { m.refresh(force = true) },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Glyph(if (ui.reach == Reach.Offline) Glyphs.Wifi else Glyphs.Check, tint = P.secondary, size = 18.dp)
+                    Glyph(if (ui.reach == Reach.Offline || ui.clockSilent) Glyphs.Wifi else Glyphs.Check, tint = P.secondary, size = 18.dp)
                     Txt("Last confirmed " + Words.ago(confirmed, m.clockNow().toInstant().toEpochMilli(), is24, now.zone), T.Small, P.secondary, Modifier.weight(1f))
                     Glyph(Glyphs.Refresh, tint = P.secondary, size = 18.dp)
                 }
@@ -474,7 +476,7 @@ private fun DeviceHome(ui: Ui, m: AppModel, onPage: (DevicePage?) -> Unit, avata
                         Hairline(RowInset)
                         RowItem(Glyphs.Link, "Linked to this phone", ui.link?.let { linkedOn(it.linkedAt, now.zone) } ?: "")
                     }
-                    if (ui.reach == Reach.Offline) Notice(Say.NO_ANSWER, NoticeKind.Info)
+                    if (ui.reach == Reach.Offline || ui.clockSilent) Notice(Say.NO_ANSWER, NoticeKind.Info)
                     if (ui.hasPendingChanges) PendingNote()
                     SmallPill("Check again", { m.refresh(force = true) }, Modifier.align(Alignment.CenterHorizontally),
                         busy = ui.reach == Reach.Checking && ui.refreshing)

@@ -80,6 +80,9 @@ data class Ui(
     val sleep: SleepUi = SleepUi(),
     val signInReady: Boolean = false,
     val preview: Boolean = false,
+    /** Edits NOCTIS's service said no to from this phone. They stay here and aren't promised to arrive later. */
+    val refusedAi: Int? = null,
+    val refusedContacts: Int? = null,
 ) {
     /** Signed-out users return to [Gate.Welcome] without clearing their device [link] or [LocalData.onboarded] flag,
      *  so signing back in resumes straight to [Gate.Main] without re-pairing. */
@@ -87,15 +90,18 @@ data class Ui(
     val linked get() = link != null
     val name get() = local.ai.nickname.trim().ifEmpty { person?.firstName ?: "" }
     val boardName get() = link?.board?.trim().orEmpty().ifEmpty { "NOCTIS" }
-    val hasPendingChanges get() = linked && (local.aiPending || local.contactsPending || local.pendingAlarms != null)
+    val hasPendingChanges get() = linked && ((local.aiPending && local.aiRevision != refusedAi) ||
+        (local.contactsPending && local.contactsRevision != refusedContacts) || local.pendingAlarms != null)
+    /** The service answers but the clock itself doesn't: linked and "online" says nothing about NOCTIS then. */
+    val clockSilent get() = linked && reach == Reach.Online && remote?.boardOffline == true
     val sharingAllowed get() = local.sharingAllowedAt != null
     val alarms get() = remote?.alarms
-    val eyesAsleep get() = reach == Reach.Offline || reach == Reach.Unlinked
+    val eyesAsleep get() = reach == Reach.Offline || reach == Reach.Unlinked || clockSilent
     val latestNight get() = nights.firstOrNull()
 
     /** The alarm on NOCTIS that rings next, and when. */
     fun nextAlarm(at: ZonedDateTime) = alarms?.let { DeviceAlarm.nextRing(it, at) }
-    val canStartSleep get() = remote?.bedside == true
+    val canStartSleep get() = remote?.bedside == true && remote.boardOffline != true
 }
 
 /** Everything the screens show and do. The slow work (talking to NOCTIS, the forecast) happens in jobs the model owns, never in a
@@ -438,13 +444,19 @@ class AppModel(
         while (rounds < 5 && cur.link?.channel == channel) {
             rounds++
             val local = cur.local
-            if (local.aiPending) {
-                val state = bridge.settings(local.ai)
+            if (local.aiPending && local.aiRevision != cur.refusedAi) {
+                val state = try { bridge.settings(local.ai) } catch (e: BridgeError) {
+                    if (e !is BridgeError.Refused) throw e
+                    upd { copy(refusedAi = local.aiRevision) }; say(e.text); pendingToast = null; continue
+                }
                 if (cur.link?.channel != channel) return
                 mutate { copy(aiSentRevision = local.aiRevision) }
                 adopt(state)
-            } else if (local.contactsPending) {
-                val state = bridge.contacts(local.contacts)
+            } else if (local.contactsPending && local.contactsRevision != cur.refusedContacts) {
+                val state = try { bridge.contacts(local.contacts) } catch (e: BridgeError) {
+                    if (e !is BridgeError.Refused) throw e
+                    upd { copy(refusedContacts = local.contactsRevision) }; say(e.text); pendingToast = null; continue
+                }
                 if (cur.link?.channel != channel) return
                 mutate { copy(contactsSentRevision = local.contactsRevision) }
                 adopt(state)
@@ -479,7 +491,11 @@ class AppModel(
 
     /** Takes NOCTIS's state. Settings changed by voice ("be calmer") come back to the app this way, unless the owner has changes
      *  of their own still on their way. */
-    private fun adopt(state: RemoteState) {
+    private fun adopt(fresh: RemoteState) {
+        // A silent clock sends no alarms: keep showing the last ones it did send.
+        val before = cur.remote
+        val state = if (fresh.boardOffline && fresh.alarms == null && before?.alarms != null)
+            fresh.copy(alarms = before.alarms, revision = before.revision, bedside = before.bedside) else fresh
         upd { copy(remote = state, alarmsConfirmedAt = if (state.bedside && !state.boardOffline) now() else alarmsConfirmedAt) }
         mutate {
             var next = this
@@ -565,7 +581,8 @@ class AppModel(
      *  didn't reach NOCTIS wouldn't ring, so a failure says so and changes nothing. */
     suspend fun saveAlarms(list: List<DeviceAlarm>): Boolean {
         val l = cur.link ?: run { say(BridgeError.NotLinked.text); return false }
-        if (cur.alarms == null) { say(Say.ALARMS_NOT_YET); return false }
+        // A clock that isn't answering sends no alarms at all, which is not the same as one too old to take them.
+        if (cur.alarms == null) { say(if (cur.remote?.boardOffline == true) Say.NO_ANSWER else Say.ALARMS_NOT_YET); return false }
         if (cur.savingAlarms || list.size > DeviceAlarm.LIMIT) return false
         upd { copy(savingAlarms = true) }
         val baseRevision = cur.remote?.revision

@@ -2,6 +2,7 @@ package tech.offhours.noctis.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -103,7 +104,7 @@ class NtfyRelay(
             ensureActive()
             var cleanClose = false
             val call = client.newCall(Request.Builder().url(url(topic, "/json?since=$from")).header("X-Firebase", "no").build())
-            val registration = coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
+            val watcher = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
             try {
                 call.execute().use { r ->
                     if (r.code == 429) throw BridgeError.RateLimited
@@ -135,7 +136,7 @@ class NtfyRelay(
                 failures++
                 if (failures >= 4) throw BridgeError.Offline
             } finally {
-                registration?.dispose()
+                watcher.cancel()
             }
             if (!cleanClose) delay(retryDelayMs(failures))
         }
