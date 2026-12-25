@@ -79,7 +79,8 @@ The sealed protocol now supports `wake`, `agenda`, `control`, and `night` RPCs o
 
 ## Not checked
 
-Never run on a real phone or an emulator, never against a real NOCTIS, never uploaded to Play. The screens were drawn on
+Never run on a real phone, never against a real NOCTIS, never uploaded to Play. The release build is walked on Android 10
+and 15 emulators with sample data (`tools/screen_walk.py`, workflow "Android screens"). Screens are also drawn on
 the JVM only (Light and Dark, one phone size), so the animations were never seen moving. Not seen: TalkBack, largest
 text, tablets, Android 8 to 13 devices, scrolling and the tab bar over real content on a phone.
 See [docs/DEVICE_QA_CHECKLIST.md](docs/DEVICE_QA_CHECKLIST.md) for the pre-launch hardware verification checklist.

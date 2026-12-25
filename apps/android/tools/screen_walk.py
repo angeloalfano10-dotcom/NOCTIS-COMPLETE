@@ -66,6 +66,9 @@ def find(pattern, lowest=False):
 def tap(pattern, lowest=False, scrolls=6, required=True):
     for i in range(scrolls + 1):
         hit = find(pattern, lowest)
+        if hit and not lowest and i < scrolls and hit[3] > size()[1] * 0.8:  # behind the floating tab bar: a tap would miss
+            swipe()
+            continue
         if hit:
             adb("shell", "input", "tap", str(hit[2]), str(hit[3]))
             time.sleep(1.6)
