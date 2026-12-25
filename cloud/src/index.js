@@ -155,14 +155,12 @@ export class Bridge3 {
         const sig = authHeader.slice(dot + 1);
         if (/^\d+$/.test(tsStr) && /^[0-9a-fA-F]{64}$/.test(sig)) {
           const ts = Number(tsStr);
-          const now = Math.floor(Date.now() / 1000);
-          if (Math.abs(now - ts) <= 300) {
-            for (const b of feedBoards) {
-              const secret = this.boardSecretFor(b);
-              if (!secret) continue;
-              const expected = await C.hmacHex(secret, `feed:${topic}:${ts}`);
-              if (await C.safeEqual(sig.toLowerCase(), expected)) return true;
-            }
+          for (const b of feedBoards) {
+            const secret = this.boardSecretFor(b);
+            // the clock keeps local time, and signs with it
+            if (!secret || Math.abs(T.wallSeconds(b.timezone) - ts) > 300) continue;
+            const expected = await C.hmacHex(secret, `feed:${topic}:${ts}`);
+            if (await C.safeEqual(sig.toLowerCase(), expected)) return true;
           }
         }
       }
@@ -290,7 +288,7 @@ export class Bridge3 {
     const today = new Date(now).toISOString().slice(0, 10);
     const stale = { "authfail:": () => true, "pairfail:": (_k, v) => !Array.isArray(v) || !v.some((t) => t > now - CODE_MINUTES * 60000),
       "ai_budget:": (k) => k.slice(10, 20) < today, "email_count:": (k) => k.slice(12, 22) < today,
-      "feedcmd_sig:": (_k, v) => !(Number(v) * 1000 > now - 900000) };
+      "feedcmd_sig:": (_k, v) => !(Number(v) * 1000 > now - 3 * 3600000) };
     for (const [prefix, old] of Object.entries(stale)) {
       const gone = [...(await this.store.list({ prefix, limit: 500 }))].filter(([k, v]) => old(k, v)).map(([k]) => k);
       for (let i = 0; i < gone.length; i += 100) await this.store.delete(gone.slice(i, i + 100));
@@ -828,7 +826,7 @@ export class Bridge3 {
       return false;
     }
     const now = Math.floor(Date.now() / 1000);
-    if (Math.abs(now - ts) > 300) {
+    if (Math.abs(T.wallSeconds(board.timezone) - ts) > 300) {       // the clock's own (local) time
       this.log(`[${board.name}] rejected expired calendar_disconnect (ts=${ts})`);
       return false;
     }
@@ -1484,7 +1482,7 @@ export class Bridge3 {
       }
       if (isFirmwareOp(op)) requireFirmwareReply(result);
       if (op === "read" || op === "alarms" || op === "control" || isFirmwareOp(op)) {
-        if (op === "control" && (!Number.isInteger(result.brightness) || !Array.isArray(result.rows)))
+        if (op === "control" && !Array.isArray(result.rows))
           throw new Error("Update NOCTIS to use remote controls.");
         const state = this.snapshotOf(result, zone);
         (this.lastRead = this.lastRead || {})[channel] = state.revision;

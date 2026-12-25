@@ -38,7 +38,7 @@ export function calendarTools() {
       description: "Unlink the owner's Google Calendar from NOCTIS, when they ask to disconnect, unlink or " +
         "remove their calendar or Google account, or to link a different account. Ask them to " +
         "confirm first. Afterwards NOCTIS can't see or change their calendar until they connect " +
-        "again (calendar.connect, or Settings > Google Calendar on NOCTIS).",
+        "again (calendar.connect, or from the offhours app).",
       inputSchema: obj({}, []) },
   ];
 }
