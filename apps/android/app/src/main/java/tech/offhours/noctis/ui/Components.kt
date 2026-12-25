@@ -2,6 +2,7 @@
 
 package tech.offhours.noctis.ui
 
+import androidx.compose.material3.SheetValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -355,15 +356,19 @@ fun PillButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier
         Kind.Destructive -> P.error.copy(alpha = 0.12f) to P.error
         Kind.Quiet -> Color.Transparent to (if (onNight) Night.Lamp else P.accent)
     }
-    Box(modifier.fillMaxWidth().heightIn(min = if (kind == Kind.Quiet) 44.dp else 52.dp).alpha(if (enabled) 1f else 0.4f)
+    // A faded amber with pale words can't be read, so a switched-off button turns plain grey instead.
+    val off = !enabled && kind == Kind.Primary && !onNight
+    val back = if (off) P.fill else bg
+    val ink = if (off) P.secondary else fg
+    Box(modifier.fillMaxWidth().heightIn(min = if (kind == Kind.Quiet) 44.dp else 52.dp).alpha(if (enabled || off) 1f else 0.4f)
         .pressable(if (busy) null else onClick, enabled = enabled, scale = if (kind == Kind.Quiet) 0.98f else 0.97f, haptic = kind != Kind.Quiet)
-        .clip(PillShape).background(bg).padding(horizontal = if (kind == Kind.Quiet) 12.dp else 22.dp, vertical = 8.dp)
+        .clip(PillShape).background(back).padding(horizontal = if (kind == Kind.Quiet) 12.dp else 22.dp, vertical = 8.dp)
         .semantics { if (busy) contentDescription = "$title, working" },
         contentAlignment = Alignment.Center) {
-        if (busy) EyesLoader(width = 46.dp, color = fg)
+        if (busy) EyesLoader(width = 46.dp, color = ink)
         else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (icon != null) Glyph(icon, tint = fg, size = 20.dp)
-            Txt(title, T.Button, fg, align = TextAlign.Center)
+            if (icon != null) Glyph(icon, tint = ink, size = 20.dp)
+            Txt(title, T.Button, ink, align = TextAlign.Center)
         }
     }
 }
@@ -476,7 +481,7 @@ fun NoctisSwitch(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
 /** A sheet, like the iPhone's: a close button at the top left, a large title, the content scrolling, a bar of buttons below. */
 @Composable
 fun SheetPage(title: String, onClose: () -> Unit, detail: String? = null, bar: (@Composable ColumnScope.() -> Unit)? = null,
-              content: @Composable ColumnScope.() -> Unit) {
+              canDismiss: () -> Boolean = { true }, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     val shown by animateFloatAsState(if (scroll.value > 40) 1f else 0f, tween(180), label = "sheetbar")
     val body: @Composable () -> Unit = {
@@ -505,7 +510,9 @@ fun SheetPage(title: String, onClose: () -> Unit, detail: String? = null, bar: (
         Column(Modifier.fillMaxSize().background(P.page).statusBarsPadding().padding(top = 8.dp)) { body() }
         return
     }
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // A swipe or back must not hide a sheet that still has unsaved words: it stays up and asks.
+    val mayHide by rememberUpdatedState(canDismiss)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || mayHide() })
     ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = P.page, contentColor = P.primary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { Box(Modifier.padding(top = 6.dp, bottom = 2.dp).size(36.dp, 5.dp).clip(PillShape).background(P.tertiary.copy(alpha = 0.35f))) },

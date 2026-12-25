@@ -1,5 +1,6 @@
 package tech.offhours.noctis.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.compose.BackHandler
@@ -230,7 +231,7 @@ fun SleepTab(ui: Ui, m: AppModel, avatar: @Composable () -> Unit, onLeavePreview
     val actions = LocalActions.current
     val ctx = LocalContext.current
     val now = m.clockNow()
-    var open by remember { mutableStateOf<String?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val openNight = ui.nights.firstOrNull { it.id == open }
     BackHandler(openNight != null) { open = null }
 
@@ -365,7 +366,7 @@ fun SleepModeScreen(ui: Ui, m: AppModel) = ForceDark {
             Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt(Words.clock(now.hour, now.minute, is24), TextStyle(fontFamily = Rounded, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 84.sp,
                     lineHeight = 92.sp, fontFeatureSettings = "tnum", letterSpacing = (-0.01).em), Color.White.copy(alpha = 0.92f), align = TextAlign.Center)
-                Txt(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.getDefault())), T.Body, Color.White.copy(alpha = 0.72f))
+                Txt(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])), T.Body, Color.White.copy(alpha = 0.72f))
                 NoctisDevice(Modifier.padding(top = 28.dp).width(150.dp), mood = Mood.Sleep, bloom = 0.25f, interactive = false)
                 s.syncError?.let {
                     Txt(it, T.Small, Color.White, Modifier.padding(16.dp), align = TextAlign.Center)

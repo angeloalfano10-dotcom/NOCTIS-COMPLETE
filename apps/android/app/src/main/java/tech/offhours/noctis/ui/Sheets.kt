@@ -1,5 +1,6 @@
 package tech.offhours.noctis.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,12 +67,13 @@ fun ConsentSheet(ui: Ui, m: AppModel, ask: Boolean, then: () -> Unit, close: () 
     val scope = rememberCoroutineScope()
     var confirmOff by remember { mutableStateOf(false) }
     val allowed = ui.sharingAllowed
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val detail = when {
         ask -> "Nothing is sent to NOCTIS until you agree. This is what goes where."
         !allowed -> "Sharing is off. This phone sends NOCTIS nothing."
         ui.local.sharingAllowedAt != null -> {
             val d = Instant.ofEpochMilli(ui.local.sharingAllowedAt!!).atZone(m.clockNow().zone)
-            "You agreed on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.year}. This is what goes where."
+            "You agreed on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, locale)} ${d.year}. This is what goes where."
         }
         else -> "This is what goes where."
     }
@@ -341,8 +343,8 @@ fun PlaceSheet(ui: Ui, m: AppModel, close: () -> Unit) {
 @Composable
 fun PeopleSheet(ui: Ui, m: AppModel, close: () -> Unit) {
     var list by remember { mutableStateOf(ui.local.contacts) }
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDiscard by remember { mutableStateOf(false) }
     val changed = list != ui.local.contacts
@@ -374,7 +376,8 @@ fun PeopleSheet(ui: Ui, m: AppModel, close: () -> Unit) {
 
     SheetPage("People", { if (unsaved) confirmDiscard = true else close() },
         "Say “tell Maya I’m running late” and NOCTIS writes a short note from your Gmail. It only writes to people here, reads the note back and waits for your yes.",
-        bar = { PillButton("Save", ::save, enabled = (changed || hasEntry) && fits) }) {
+        bar = { PillButton("Save", ::save, enabled = (changed || hasEntry) && fits) },
+        canDismiss = { !unsaved }) {
         LabeledSection("People", trailing = if (list.isEmpty()) null else "${list.size} of ${Contact.LIMIT}") {
             if (list.isEmpty()) Tile {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

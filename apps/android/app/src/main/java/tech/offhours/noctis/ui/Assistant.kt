@@ -1,5 +1,6 @@
 package tech.offhours.noctis.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +30,8 @@ import tech.offhours.noctis.data.WireBudget
 @Composable
 fun AssistantPage(ui: Ui, m: AppModel, onBack: () -> Unit) {
     val ai = ui.local.ai
-    var nickname by remember { mutableStateOf(ai.nickname) }
-    var about by remember { mutableStateOf(ai.about) }
+    var nickname by rememberSaveable { mutableStateOf(ai.nickname) }
+    var about by rememberSaveable { mutableStateOf(ai.about) }
     val trimmedNickname = nickname.trim()
     val trimmedAbout = about.trim()
     val candidate = ai.copy(about = trimmedAbout)

@@ -1,5 +1,6 @@
 package tech.offhours.noctis.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -48,8 +49,8 @@ import tech.offhours.noctis.data.Toolkit
 @Composable
 fun SetupScreen(ui: Ui, m: AppModel) {
     val actions = LocalActions.current
-    var step by remember { mutableIntStateOf(0) }
-    var name by remember { mutableStateOf(ui.local.ai.nickname) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var name by rememberSaveable { mutableStateOf(ui.local.ai.nickname) }
     val steps = if (ui.linked) 4 else 3
     var forward by remember { mutableStateOf(true) }
 

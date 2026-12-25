@@ -1,5 +1,8 @@
 package tech.offhours.noctis.ui
 
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -76,6 +79,7 @@ private val Tabs = listOf(MainTab.Tonight, MainTab.Sleep, MainTab.Device)
 private val TabMarks = listOf(TabMark("Tonight", Glyphs.MoonStars), TabMark("Sleep", Glyphs.Bed), TabMark("NOCTIS", Glyphs.DeviceSolid))
 
 /** The three tabs: Tonight, Sleep, NOCTIS, under a tab bar that floats over the page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(ui: Ui, m: AppModel, tab: MainTab, onTab: (MainTab) -> Unit, page: DevicePage?, onPage: (DevicePage?) -> Unit,
                onLeavePreview: () -> Unit) {
@@ -103,7 +107,8 @@ fun MainScreen(ui: Ui, m: AppModel, tab: MainTab, onTab: (MainTab) -> Unit, page
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(110.dp).navigationBarsPadding()
             .background(Brush.verticalGradient(listOf(P.page.copy(alpha = 0f), P.page.copy(alpha = 0.82f)))))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(P.page.copy(alpha = 0.82f)).navigationBarsPadding())
-        FloatingTabBar(TabMarks, Tabs.indexOf(tab), { i ->
+        // Out of the way while typing, so it never sits on the field.
+        if (!WindowInsets.isImeVisible) FloatingTabBar(TabMarks, Tabs.indexOf(tab), { i ->
             val t = Tabs[i]
             if (t == tab && t == MainTab.Device) onPage(null) else onTab(t)
         }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp))
@@ -277,10 +282,11 @@ private fun Bedtime(ui: Ui, m: AppModel, now: ZonedDateTime, is24: Boolean) {
 /** The earliest and the latest moment NOCTIS may wake you, as one interval. */
 @Composable
 private fun WakeWindow(at: ZonedDateTime, minutes: Int, is24: Boolean) {
-    val day = at.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val day = at.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale)
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Txt("$day ${at.dayOfMonth} ${at.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())}", T.Small, P.secondary, Modifier.weight(1f))
+            Txt("$day ${at.dayOfMonth} ${at.month.getDisplayName(java.time.format.TextStyle.SHORT, locale)}", T.Small, P.secondary, Modifier.weight(1f))
             Txt(if (minutes == 0) "Exact" else "$minutes min window", T.Small, P.secondary)
         }
         Box(Modifier.fillMaxWidth().height(14.dp)) {
