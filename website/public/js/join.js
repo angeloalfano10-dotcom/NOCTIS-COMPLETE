@@ -1,5 +1,5 @@
 // The /join page: the form posts to the waitlist.
-import { initWaitlist } from './waitlist.js?v=5';
+import { initWaitlist } from './waitlist.js?v=6';
 
 const form = document.querySelector('#form');
 if (form) {

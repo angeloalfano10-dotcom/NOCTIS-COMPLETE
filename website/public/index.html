@@ -3,24 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>NOCTIS by offhours | The alarm clock that knows your day</title>
+<title>NOCTIS alarm clock by offhours | Knows your day</title>
 <meta name="description" content="Wake up to a gentle sound that builds. Ask about your day without picking up your phone. NOCTIS is in development and not for sale yet.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="https://www.offhours.tech/">
 <link rel="preload" href="/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/noctis.css?v=5">
+<link rel="stylesheet" href="/css/noctis.css?v=7">
 <script src="/js/boot.js?v=1"></script>
-<link rel="modulepreload" href="/js/scene.js?v=5"><link rel="preload" href="/models/noctis-v2.glb?v=2" as="fetch" type="model/gltf-binary" crossorigin>
 <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml"><link rel="icon" href="/favicon.ico?v=3" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#0b0a0c">
 <meta name="format-detection" content="telephone=no">
-<meta property="og:type" content="website"><meta property="og:site_name" content="offhours"><meta property="og:locale" content="en_GB"><meta property="og:title" content="NOCTIS by offhours | The alarm clock that knows your day"><meta property="og:description" content="Wake up to a gentle sound that builds. Ask about your day without picking up your phone. NOCTIS is in development and not for sale yet."><meta property="og:url" content="https://www.offhours.tech/"><meta property="og:image" content="https://www.offhours.tech/og/home.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:type" content="website"><meta property="og:site_name" content="offhours"><meta property="og:locale" content="en_GB"><meta property="og:title" content="NOCTIS alarm clock by offhours | Knows your day"><meta property="og:description" content="Wake up to a gentle sound that builds. Ask about your day without picking up your phone. NOCTIS is in development and not for sale yet."><meta property="og:url" content="https://www.offhours.tech/"><meta property="og:image" content="https://www.offhours.tech/og/home.jpg?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
-{"@type":"Organization","@id":"https://www.offhours.tech/#org","name":"offhours","url":"https://www.offhours.tech/","logo":"https://www.offhours.tech/icon-512.png","slogan":"Own your off hours.","email":"hello@offhours.tech"},
+{"@type":"Organization","@id":"https://www.offhours.tech/#org","name":"offhours","url":"https://www.offhours.tech/","logo":"https://www.offhours.tech/icon-512.png","slogan":"Own your off hours.","address":{"@type":"PostalAddress","addressLocality":"Limassol","addressCountry":"CY"},"email":"hello@offhours.tech"},
 {"@type":"WebSite","@id":"https://www.offhours.tech/#website","name":"offhours","url":"https://www.offhours.tech/","inLanguage":"en-GB","publisher":{"@id":"https://www.offhours.tech/#org"}},
-{"@type":"WebPage","@id":"https://www.offhours.tech/#webpage","url":"https://www.offhours.tech/","name":"NOCTIS by offhours | The alarm clock that knows your day","inLanguage":"en-GB","isPartOf":{"@id":"https://www.offhours.tech/#website"},"about":{"@id":"https://www.offhours.tech/#noctis"},"primaryImageOfPage":"https://www.offhours.tech/og/home.jpg"},
-{"@type":"Product","@id":"https://www.offhours.tech/#noctis","name":"NOCTIS","url":"https://www.offhours.tech/","category":"Alarm clock","description":"A bedside alarm clock with a gradual sound, optional vibration and a voice assistant. Ask about your next event with Google Calendar connected.","brand":{"@type":"Brand","name":"offhours"},"manufacturer":{"@id":"https://www.offhours.tech/#org"},"material":"3D-printed plastic","color":"White","image":["https://www.offhours.tech/img/v2/front.webp"]}
+{"@type":"WebPage","@id":"https://www.offhours.tech/#webpage","url":"https://www.offhours.tech/","name":"NOCTIS alarm clock by offhours | Knows your day","inLanguage":"en-GB","isPartOf":{"@id":"https://www.offhours.tech/#website"},"about":{"@id":"https://www.offhours.tech/#noctis"},"primaryImageOfPage":"https://www.offhours.tech/og/home.jpg?v=2"},
+{"@type":"Product","@id":"https://www.offhours.tech/#noctis","name":"NOCTIS","url":"https://www.offhours.tech/","category":"Alarm clock","description":"A bedside alarm clock with a gradual sound, optional vibration and a voice assistant. Ask about your next event with Google Calendar connected (beta).","brand":{"@type":"Brand","name":"offhours"},"manufacturer":{"@id":"https://www.offhours.tech/#org"},"material":"3D-printed plastic","color":"White","image":["https://www.offhours.tech/img/v2/front.webp"]}
 ]}</script>
 </head>
 <body class="home">
@@ -33,7 +32,7 @@
 <div class="sky" aria-hidden="true"><i class="stars"></i><i class="dawn"></i><i class="morning"></i></div>
 <div class="big" aria-hidden="true">22:47</div>
 <canvas class="stage" aria-hidden="true"></canvas>
-<picture><source media="(max-width:833px)" srcset="/img/v2/hero-m.webp"><img class="poster" src="/img/v2/hero.webp" alt="" fetchpriority="high"></picture>
+<picture><source media="(max-width:833px),(orientation:portrait)" srcset="/img/v2/hero-m.webp"><img class="poster" src="/img/v2/hero.webp" alt="" fetchpriority="high"></picture>
 
 <section class="beat hero" data-beat="hero" style="height:135svh"><div class="pin"><div class="copy">
 <h1 class="h1">Stop sleeping next to your phone.</h1>
@@ -64,6 +63,7 @@
 <section class="beat lit made" data-beat="made" id="made" style="height:260svh"><div class="pin"><div class="copy">
 <h2 class="h2">Printed and built by us.</h2>
 <p class="lead">Every case is 3D-printed in white marble-effect filament, so each one has its own speckle.</p>
+<ul class="sr"><li>Marble-effect case</li><li>4-inch touch screen</li><li>Our own hub board</li><li>40 mm speaker</li><li>USB-C power</li></ul>
 </div></div></section>
 <div class="tags" aria-hidden="true"><span data-part="Front"><b>Marble-effect case</b></span><span data-up="1" data-part="Module"><b>4-inch touch screen</b></span><span data-part="Hub"><b>Our own hub board</b></span><span data-part="Speaker" ><b>40 mm speaker</b></span><span data-up="1" data-part="Usb"><b>USB-C power</b></span></div>
 
@@ -101,8 +101,8 @@
 <p class="foot-note">NOCTIS is in development. Specifications may change before release. Pictures, 3D views and screens are computer-made examples of our current design. Sleep figures are estimates from the sound in the room. NOCTIS is not a medical device.</p>
 <p class="foot-note">© 2026 offhours. The alarm clock that knows your day.</p>
 </footer>
-<script type="module" src="/js/site.js?v=5"></script>
-<script type="module" src="/js/home.js?v=6"></script>
+<script type="module" src="/js/site.js?v=6"></script>
+<script type="module" src="/js/home.js?v=7"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

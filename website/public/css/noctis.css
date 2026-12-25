@@ -13,7 +13,9 @@ button,input,select{font:inherit;color:inherit}
 h1,h2,h3{font-family:var(--disp);font-weight:650;letter-spacing:-.04em;line-height:1;text-wrap:balance}
 p{text-wrap:pretty}
 ul,ol{padding:0;list-style:none}
-:focus-visible{outline:3px solid var(--peri);outline-offset:4px;border-radius:8px}
+:focus-visible{outline:3px solid var(--deep);outline-offset:4px;border-radius:8px}
+.foot :focus-visible,.sheet :focus-visible,.beat:not(.lit) :focus-visible,.dock :focus-visible{outline-color:#9fb1ff}
+.nav :focus-visible{outline-color:var(--navc,var(--ink))}.menu-open .nav :focus-visible{outline-color:var(--snow)}
 ::selection{background:var(--lamp);color:#1a1208}
 .sr,.skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip:focus{position:fixed;z-index:100;left:16px;top:16px;background:#fff;color:#000;padding:12px 18px;border-radius:99px}
@@ -31,7 +33,7 @@ ul,ol{padding:0;list-style:none}
 .btn:hover{transform:translateY(-2px);box-shadow:0 14px 34px -12px #2d4ef599}
 .btn:active{transform:scale(.97)}
 .btn[disabled]{opacity:.55;pointer-events:none}
-.btn-sm{min-height:42px;padding:0 20px;font-size:15px}
+.btn-sm{white-space:nowrap;min-height:42px;padding:0 20px;font-size:15px}
 .btn-o{background:transparent;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
 .btn-wide{width:100%}
 .ctas{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:32px}
@@ -46,6 +48,7 @@ ul,ol{padding:0;list-style:none}
 .nav{position:fixed;z-index:50;inset:0 0 auto;padding:14px var(--gut);display:flex;align-items:center;justify-content:space-between;gap:20px;transition:color .5s;color:var(--navc,var(--ink))}
 .nav:before{content:'';position:absolute;z-index:-1;inset:0 0 -14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);-webkit-mask:linear-gradient(#000 45%,#0000);mask:linear-gradient(#000 45%,#0000);pointer-events:none}
 .home:not([data-light]) .nav:before{opacity:0}
+.page .nav:before,.home[data-light] .nav:before{background:color-mix(in srgb,var(--navb,#fff) 72%,transparent)}
 .brand{display:flex;align-items:center;gap:12px;font:700 20px/1 var(--disp);letter-spacing:-.04em;text-decoration:none;min-height:44px}
 .brand .eyes{font-size:15px}
 .nav-links{display:flex;gap:4px;padding:4px;border-radius:99px;background:color-mix(in srgb,var(--navb,#fff) 58%,transparent);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);transition:background .5s}
@@ -54,6 +57,9 @@ ul,ol{padding:0;list-style:none}
 .nav-links a[aria-current]{background:color-mix(in srgb,currentColor 14%,transparent)}
 .nav .btn{background:var(--navc,var(--ink));color:var(--navb,#fff)}
 .nav-r{display:flex;gap:8px;align-items:center}
+@media(max-width:360px){.nav{gap:8px}.brand{font-size:18px;gap:8px}.nav .btn-sm{padding:0 12px;font-size:13px}}
+/* without the 3D clock the picture stays on the right, so the words stay on the left */
+@media(min-width:834px),(orientation:landscape){.no3d .home .right .pin,.no3d .home.right .pin{justify-content:flex-start}}
 .menu-btn{display:none;width:46px;height:46px;border:0;border-radius:50%;background:color-mix(in srgb,var(--navb,#fff) 58%,transparent);backdrop-filter:blur(18px);cursor:pointer;position:relative}
 .menu-btn i{position:absolute;left:14px;right:14px;height:2px;border-radius:2px;background:currentColor;top:18px;transition:transform .4s var(--ease),top .4s var(--ease)}
 .menu-btn i+i{top:26px}
@@ -63,6 +69,14 @@ ul,ol{padding:0;list-style:none}
 .menu-open{overflow:hidden}.menu-open .nav{color:var(--snow)}
 .sheet a{display:block;font:650 clamp(34px,10vw,56px)/1.22 var(--disp);letter-spacing:-.05em;text-decoration:none}
 .sheet-small a{font-size:18px;letter-spacing:-.02em;line-height:2}
+
+/* the nav follows the footer under it: dark ink on its pale top, light once the night starts (js/nav.js) */
+html.foot-day body[class]{--navc:var(--ink);--navb:#fff}
+html.foot-night body[class],html.menu-open body[class]{--navc:var(--snow);--navb:#1b1a22}
+/* without scripts the menu button cannot open anything (the footer has every link), and the sound demo cannot play */
+.no-js .menu-btn,.no-js .tone{display:none}
+/* white type over the moving clock and the dawn sky keeps a soft dark edge */
+.beat:not(.lit) .copy :is(h1,h2,p,li){text-shadow:0 0 2px #0b0a1499,0 1px 16px #0b0a14b3}
 
 /* home: the stage behind the page */
 .home{--navc:var(--snow);--navb:#1b1a22}
@@ -94,7 +108,7 @@ ul,ol{padding:0;list-style:none}
 .hero .btn{min-height:62px;padding:0 34px;font-size:19px}
 
 .build{margin-top:38px;display:grid;gap:0;max-width:min(480px,86%)}
-.build li{position:relative;padding:15px 0 15px 30px;font:600 clamp(18px,1.4vw,22px)/1.35 var(--disp);letter-spacing:-.02em;opacity:.45;transition:opacity .5s}
+.build li{position:relative;padding:15px 0 15px 30px;font:600 clamp(18px,1.4vw,22px)/1.35 var(--disp);letter-spacing:-.02em;opacity:.82;transition:opacity .5s}
 .build li:before{content:'';position:absolute;left:0;top:24px;width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 2px currentColor;transition:background .5s,box-shadow .5s}
 .build li:not(:last-child):after{content:'';position:absolute;left:5px;top:42px;bottom:-18px;width:2px;background:currentColor;opacity:.3}
 .build li.on{opacity:1}.build li.on:before{background:var(--lamp);box-shadow:0 0 22px var(--lamp)}
@@ -176,7 +190,7 @@ ul,ol{padding:0;list-style:none}
 .specs>div{display:grid;grid-template-columns:minmax(120px,1fr) 2.2fr;gap:24px;padding:22px 0;border-top:1px solid var(--line)}
 .specs dt{color:var(--soft)}
 .specs dd{margin:0;font:600 clamp(18px,1.35vw,21px)/1.4 var(--disp);letter-spacing:-.022em}
-.specs dd span{display:block;font:400 16px/1.55 Inter,sans-serif;letter-spacing:0;color:var(--soft);margin-top:4px}
+.specs dd>span{display:block;font:400 16px/1.55 Inter,sans-serif;letter-spacing:0;color:var(--soft);margin-top:4px}
 .prose{max-width:760px}
 .prose h2:not(.h2){font-size:26px;letter-spacing:-.03em;line-height:1.2;margin:46px 0 12px}
 .prose p,.prose li{color:#33384a}.prose p+p{margin-top:14px}
@@ -233,7 +247,7 @@ legend,.step-title{font:650 19px/1.3 var(--disp);letter-spacing:-.025em;margin-b
 .fld{display:grid;gap:7px;margin-bottom:14px}.fld label{font-size:15px;font-weight:550}
 .fld input,.fld select{width:100%;height:54px;border-radius:15px;border:1.5px solid #13151f42;background:#fff;padding:0 16px;font-size:17px;transition:border-color .2s}
 .fld input:hover,.fld select:hover{border-color:#13151f80}
-.fld input:focus,.fld select:focus{outline:3px solid #6f8cff66;outline-offset:0;border-color:var(--deep)}
+.fld input:focus,.fld select:focus{outline:2px solid var(--deep);outline-offset:1px;border-color:var(--deep)}
 .fld input[aria-invalid=true]{border-color:#c02a2a}
 .submit .btn{min-height:62px;font-size:19px;background:var(--deep)}
 .msgline{min-height:24px;margin-top:10px;font-size:15px}.msgline.err{color:#ad1f1f;font-weight:600}
@@ -246,7 +260,7 @@ legend,.step-title{font:650 19px/1.3 var(--disp);letter-spacing:-.025em;margin-b
 
 .setup{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(24px,5vw,90px);padding:0 var(--gut)}
 .setup .viewer{position:sticky;top:90px;height:calc(100svh - 120px)}
-.setup ol>li{min-height:74svh;display:flex;flex-direction:column;justify-content:center;opacity:.8;transition:opacity .5s}
+.setup ol>li{min-height:74svh;display:flex;flex-direction:column;justify-content:center;opacity:.9;transition:opacity .5s}
 .setup ol>li.on,.no-js .setup ol>li{opacity:1}
 .setup ol p{margin-top:18px;font-size:19px;color:var(--soft);max-width:42ch}
 .setup .num{font:200 clamp(56px,5vw,84px)/1 var(--disp);letter-spacing:-.06em;margin:0 0 12px;color:var(--ink)}
@@ -294,7 +308,7 @@ legend,.step-title{font:650 19px/1.3 var(--disp);letter-spacing:-.025em;margin-b
 }
 @media(max-width:460px){.po-two{grid-template-columns:1fr;gap:0}.reassure{grid-template-columns:1fr}.po-extra-ico{display:none}.po-extra-box{grid-template-columns:1fr auto 28px}}
 @media(max-height:700px) and (min-width:834px){.h1{font-size:clamp(44px,6vw,84px)}.build li{padding:9px 0 9px 30px}.build li:before{top:17px}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition-duration:.01ms!important}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition-duration:.01ms!important}.faq details::details-content{transition:none}}
 @media(max-width:833px){.hero .lead-long{font-size:15px;line-height:1.42;margin-top:10px}.hero .h1{font-size:clamp(34px,9.6vw,60px)}.hero .ctas{margin-top:14px}.hero .btn{min-height:50px}}
 /* preorder on phones: the price and the button fit on the first screen */
 @media(max-width:833px){.page:has(.shop){padding-top:64px}.shop .viewer{height:max(30svh,190px)}.shop .hint{display:none}.shop .po-panel{padding-top:20px}.po-title{font-size:40px}.po-price{margin-top:14px}.po-amount{font-size:52px}.po-go{display:flex}}

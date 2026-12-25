@@ -70,12 +70,15 @@ export class Screen {
     this.tex = new CanvasTexture(this.cv); this.tex.colorSpace = SRGBColorSpace; this.tex.anisotropy = 8;
     this.mode = this.prev = { name: 'idle', data: {} }; this.mix = 1; this.since = 0;
     this.look = { x: 0, y: 0 }; this.aim = { x: 0, y: 0 }; this.blink = 0; this.nextBlink = 2; this.poke = 0;
+    this.dirty = true; this.moving = false;
     loadFont();
+    panelFont?.loaded.then(() => { this.dirty = true; }, () => {});
   }
 
   set(name, data = {}) {
     if (this.mode.name === name) {
       // A scrolling minute change must not fade the entire clock out and back in.
+      if (JSON.stringify(data) !== JSON.stringify(this.mode.data)) this.dirty = true;
       this.mode.data = data;
       return;
     }
@@ -225,7 +228,7 @@ export class Screen {
       case 'wifi': case 'code': case 'setalarm': {
         const img = setup[name];
         if (img.complete && img.naturalWidth) g.drawImage(img, 0, 0);
-        else this.eyes(234);
+        else { this.eyes(234); this.dirty = !img.complete; }
         break;
       }
     }
@@ -240,6 +243,10 @@ export class Screen {
     const elapsed = .25 - this.nextBlink;
     this.blink = .94 * (elapsed < .08 ? ease(clamp(elapsed / .08)) : ((.25 - elapsed) / .17) ** 3);
     this.poke = Math.max(0, this.poke - dt * 1.5);
+    // Redraw only while something on the panel is changing, plus one frame to settle. Returns whether it did.
+    const moving = this.mix < 1 || this.since < 6 || this.blink > 0 || this.poke > 0 || Math.abs(this.aim.x - this.look.x) + Math.abs(this.aim.y - this.look.y) > .002;
+    if (!moving && !this.moving && !this.dirty) return false;
+    this.moving = moving; this.dirty = false;
     const g = this.g; g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
     const m = ease(this.mix);
     g.save();
@@ -248,5 +255,6 @@ export class Screen {
     else this.draw(this.mode, this.since);
     g.restore();
     this.tex.needsUpdate = true;
+    return true;
   }
 }

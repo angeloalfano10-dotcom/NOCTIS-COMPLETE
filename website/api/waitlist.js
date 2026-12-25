@@ -201,7 +201,9 @@ export function createWaitlistHandler({ execute = redis, adminKey = () => proces
       res.setHeader('Retry-After', String(RATE_WINDOW_S));
       return res.status(429).json({ error: 'rate' });
     }
-    let body = req.body;
+    let body;
+    // On Vercel, reading req.body throws when the request is not valid JSON.
+    try { body = req.body; } catch { return res.status(400).json({ error: 'body' }); }
     if (typeof body === 'string') {
       if (Buffer.byteLength(body, 'utf8') > 8192) return res.status(413).json({ error: 'body' });
       try { body = JSON.parse(body); } catch { return res.status(400).json({ error: 'body' }); }

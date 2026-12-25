@@ -112,6 +112,16 @@
       ]
     },
     {
+      "source": "/(js|css)/(.*)",
+      "has": [{ "type": "query", "key": "v" }],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
       "source": "/(fonts|img|models|os|vendor|video)/(.*)",
       "headers": [
         {

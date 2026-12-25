@@ -38,7 +38,10 @@ export function initWaitlist(form, { hide = [] } = {}) {
     btn.disabled = false; btn.querySelector('span').textContent = label; form.removeAttribute('aria-busy');
     line.scrollIntoView({ block: 'nearest' });
   };
-  email.addEventListener('input', () => { email.removeAttribute('aria-invalid'); line.textContent = ''; line.classList.remove('err'); });
+  email.addEventListener('input', () => {
+    email.removeAttribute('aria-invalid'); line.textContent = ''; line.classList.remove('err');
+    if (!btn.disabled) btn.querySelector('span').textContent = label; // a changed address is a new signup, not a retry
+  });
 
   form.addEventListener('submit', async e => {
     e.preventDefault(); if (btn.disabled) return;
@@ -55,6 +58,9 @@ export function initWaitlist(form, { hide = [] } = {}) {
         body: JSON.stringify({ name: $('#fName').value.trim(), email: addr, finish: (radios.find(x => x.checked) || {}).value || 'undecided', interests: [], hp_check: $('#fCo').value }),
       });
       if (r.status === 429) { fail('Too many attempts. Please wait a minute, then try again.'); return; }
+      if (r.status === 400 && (await r.json().catch(() => null))?.error === 'email') {
+        email.setAttribute('aria-invalid', 'true'); fail('Enter a valid email address, like you@example.com.'); email.focus(); return;
+      }
       if (!r.ok) throw new Error('save');
       const j = await r.json(); if (j.ok !== true) throw new Error('unconfirmed');
       if (j.confirmation === 'sent') {

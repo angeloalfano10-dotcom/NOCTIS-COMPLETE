@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { Screen } from './screen.js';
 
+const breathe = () => new Promise(r => setTimeout(r)); // lets the page answer between the heavy steps of building the scene
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), rad = d => d * Math.PI / 180;
 
 function marble() {
@@ -49,11 +50,11 @@ function radial(stops, s = 256) { const c = document.createElement('canvas'); c.
 const EXPLODE = { Front: .62, Glass: .3, Screen: .3, Module: .3, Hub: -.02, Light: -.12, Temp: -.12, Speaker: -.3, Motor: -.3, Back: -.72, Usb: -1.18, Screws: 0 };
 export const BASE = { az: -24, el: 9, dist: 3.5, ty: .44, sx: 0, sy: 0, dawn: 0, day: 0, lamp: 1, sun: -30, explode: 0, shake: 0, level: 1, table: 1 };
 
-export async function createNoctis(canvas, { model = '/models/noctis-v2.glb?v=2', reduced = false, drag = true, onFrame, small = false } = {}) {
+export async function createNoctis(canvas, { model = '/models/noctis-v2.glb?v=2', reduced = false, drag = true, onFrame, onSlow, small = false } = {}) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.toneMapping = NeutralToneMapping; renderer.outputColorSpace = SRGBColorSpace; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
   const scene = new Scene(), cam = new PerspectiveCamera(26, 1, .1, 40), dev = new Group(); scene.add(dev);
-  scene.environment = studio(renderer);
+  await breathe(); scene.environment = studio(renderer); await breathe();
   const screen = new Screen(); try { await Promise.race([Promise.all([300, 600, 700].map(w => document.fonts.load(`${w} 40px Manrope`))), new Promise(r => setTimeout(r, 1500))]); } catch { /* system font */ }
 
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(model);
@@ -61,7 +62,7 @@ export async function createNoctis(canvas, { model = '/models/noctis-v2.glb?v=2'
     marble: marble(), module: new MeshStandardMaterial({ color: '#d9dade', roughness: .5 }), glass: new MeshPhysicalMaterial({ color: '#09090b', emissive: '#17171a', roughness: .12, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: .8 }),
     pcb: new MeshStandardMaterial({ color: '#0f4a33', roughness: .5 }), black: new MeshStandardMaterial({ color: '#0b0b0d', roughness: .42 }), metal: new MeshStandardMaterial({ color: '#b9bcc4', roughness: .28, metalness: 1 }), speaker: new MeshStandardMaterial({ color: '#17181c', roughness: .6, metalness: .2 }),
   };
-  gltf.scene.updateMatrixWorld(true);
+  await breathe(); gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
     const g = o.geometry; for (const k of Object.keys(g.attributes)) { const a = g.attributes[k], f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) f[i * a.itemSize + j] = a.getComponent(i, j); g.setAttribute(k, new BufferAttribute(f, a.itemSize)); }
@@ -87,7 +88,9 @@ export async function createNoctis(canvas, { model = '/models/noctis-v2.glb?v=2'
   const cA = new Color(), mixc = (t, a, b, c) => cA.set(a).lerp(new Color(b), clamp(t * 2)).lerp(new Color(c), clamp(t * 2 - 1));
   function size() { const r = canvas.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height)); if (w === W && h === H && dpr === lastDpr) return false; W = w; H = h; lastDpr = dpr; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); cam.aspect = W / H; return true; }
   const v = new Vector3();
-  function step(dt, now) {
+  let drawn = [], drew = false, crawl = 0;
+  // Draws only when something moved. Outside the loop (resize, scroll setup) it always draws.
+  function step(dt, now, force = true) {
     const k = reduced ? 1 : 1 - Math.exp(-dt * 7); for (const n in to) cur[n] = lerp(cur[n], to[n], k);
     mx = lerp(mx, px, 1 - Math.exp(-dt * 4)); my = lerp(my, py, 1 - Math.exp(-dt * 4)); if (!dragging) spinTo *= Math.exp(-dt * .9); spin = lerp(spin, spinTo, 1 - Math.exp(-dt * 8));
     const p = reduced ? 0 : 1, az = rad(cur.az + spin + mx * 5 * p), el = rad(cur.el - my * 2.5 * p), d = cur.dist;
@@ -102,14 +105,19 @@ export async function createNoctis(canvas, { model = '/models/noctis-v2.glb?v=2'
     scene.environmentIntensity = lerp(lerp(.16, .3, dn), .5, dy); rim.intensity = lerp(1.5, .7, dy); face.material.opacity = .13 * cur.level * (1 - dn) * (.4 + .6 * cur.lamp);
     table.material.color.copy(mixc(Math.max(dn * .45, dy), '#4d4340', '#8d7268', '#dfe3ee')); table.material.opacity = cur.table; table.visible = cur.table > .01; contact.material.opacity = .62 * cur.table * (1 - clamp(e * 1.6)); 
     parts.Screen.material.color.setScalar(cur.level);
-    screen.aim.x = clamp(px * 1.15 - Math.sin(rad(cur.az + spin)) * .9, -1, 1); screen.aim.y = clamp(py * .9, -1, 1); screen.update(dt);
+    screen.aim.x = clamp(px * 1.15 - Math.sin(rad(cur.az + spin)) * .9, -1, 1); screen.aim.y = clamp(py * .9, -1, 1); const face2 = screen.update(dt);
     const sk = [cur.sun, cur.explode, dn, dy, cur.lamp].map(n => n.toFixed(2)).join() + (j ? now : ''); if (sk !== shKey) { shKey = sk; renderer.shadowMap.needsUpdate = true; }
-    if (ready) onFrame?.(cur, now); renderer.render(scene, cam);
+    const state = [spin, mx, my, W, H, lastDpr]; for (const n in cur) state.push(cur[n]);
+    if (!force && !face2 && !j && state.every((x, i) => Math.abs(x - drawn[i]) < 1e-4)) return false;
+    drawn = state; if (ready) onFrame?.(cur, now); renderer.render(scene, cam); return true;
   }
   function loop(now) {
     raf = 0; if (dead || !visible) return; const dt = Math.min(.05, (now - last) / 1000 || .016); 
     if (now - last > 34 && now - born > 4000) slow++; else slow = Math.max(0, slow - .5); if (slow > 40 && dpr > 1) { dpr = Math.max(1, dpr - .35); slow = 0; size(); }
-    last = now; step(dt, now); raf = requestAnimationFrame(loop);
+    // Still crawling (under 9 frames a second) once it has settled: try low resolution, then hand back to the still picture.
+    const gap = now - last; if (drew && !document.hidden && now - born > 3000 && gap < 3000) crawl = gap > 110 ? crawl + 1 : Math.max(0, crawl - 1);
+    if (onSlow && crawl > 12) { crawl = 0; if (dpr > 1) { dpr = 1; size(); } else { dead = true; onSlow(); return; } }
+    last = now; drew = step(dt, now, false); raf = requestAnimationFrame(loop);
   }
   const wake = () => { if (!raf && visible && !dead) { last = performance.now(); raf = requestAnimationFrame(loop); } };
   let dragging = false, sx0 = 0, sp0 = 0, moved = 0; const ray = new Raycaster(), v2 = new Vector2();
@@ -128,8 +136,8 @@ export async function createNoctis(canvas, { model = '/models/noctis-v2.glb?v=2'
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; });
   canvas.addEventListener('webglcontextrestored', () => { dead = false; shKey = ''; scene.environment = studio(renderer); wake(); });
-  await renderer.compileAsync(scene, cam);
+  await breathe(); await renderer.compileAsync(scene, cam);
   // draw every part once now, in daylight and pulled apart, so nothing has to load halfway through a scroll
-  api.jump({ explode: 1, dawn: 1, day: .5 }); step(.001, 0); api.jump({ ...BASE }); step(.001, 0);
+  api.jump({ explode: 1, dawn: 1, day: .5 }); step(.001, 0); await breathe(); api.jump({ ...BASE }); step(.001, 0);
   ready = true; wake(); return api;
 }

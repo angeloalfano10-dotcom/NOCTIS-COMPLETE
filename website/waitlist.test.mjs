@@ -142,3 +142,10 @@ test('the limit per internet address stops floods, and a broken counter never bl
   const log = console.error; console.error = () => {};
   try { assert.equal(await allowRequest(async () => { throw new Error('down'); }, 't', from('1.2.3.4')), true); } finally { console.error = log; }
 });
+
+test('a body that cannot be parsed is a bad request, not a crash', async () => {
+  const handler = createWaitlistHandler({execute:async () => {throw new Error('Unexpected storage');}});
+  const res = response();
+  await handler({method:'POST', get body() {throw new Error('Invalid JSON');}, query:{}}, res);
+  assert.equal(res.statusCode, 400); assert.deepEqual(res.body, {error:'body'});
+});
