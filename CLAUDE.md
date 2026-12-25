@@ -30,6 +30,6 @@ To build and push a new NOCTIS OS update **wirelessly** (no local PC or manual u
 ## Cloud Backend & Multi-Device Notes
 
 - Live Worker: `https://noctis-bridge.noctis-bridge.workers.dev` (deploy with `cd cloud && npx wrangler deploy`).
-- Every paired phone/iPad/Android linked to a board can sync alarms (`alarms`, `inspect`) and start/stop sleep (`start`, `finish`, `receipt`). The first paired device on an ownerless board is auto-promoted to `bedside.owner`.
+- Every paired phone/iPad/Android linked to a board can sync alarms (`alarms`, `inspect`) and start/stop sleep (`start`, `finish`, `receipt`). The newest device linked with a code from the clock becomes `bedside.owner` (Angelo, 25 Dec 2026).
 - Google Calendar & Gmail accounts are linked to the **NOCTIS board** (`board.user_id`), shared across all connected devices.
 - Private OTA signing key (`~/.noctis-ota/signing-key.pem`) must **never** be committed. Store it in GitHub Actions secret `NOCTIS_OTA_SIGNING_KEY` and a private backup.
