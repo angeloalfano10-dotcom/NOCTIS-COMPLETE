@@ -70,12 +70,6 @@ jobs:
               print(f"Removed {len(lines) - len(kept)} wrap=lv_thread_init line(s) from {cmake}")
           PY
 
-      - name: Run CI static E2E verification
-        shell: sh
-        run: |
-          set -eu
-          python3 tests/e2e/run_e2e.py --dry-run --ci-static
-
       - name: Build fleet OTA image
         shell: sh
         env:
@@ -87,6 +81,13 @@ jobs:
           cd firmware/ai/xiaozhi-esp32
           idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;main/boards/noctis/sdkconfig.noctis" set-target esp32s3
           idf.py build
+
+      - name: Run CI static E2E verification
+        shell: sh
+        # After the build: some checks read components the build downloads. Still before signing and upload.
+        run: |
+          set -eu
+          python3 tests/e2e/run_e2e.py --dry-run --ci-static
 
       - name: Sign firmware manifest and verify image
         shell: sh

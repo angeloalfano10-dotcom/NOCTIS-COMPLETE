@@ -1,7 +1,7 @@
 name: Checks
 
 # The quick, free checks across the whole repo: website, cloud, hq, iPhone copy rules,
-# device bridge syntax, and offline E2E static/unit checks.
+# device bridge syntax, and offline E2E static/unit checks (these read the clock sources, fetched below).
 on:
   push:
     branches: [main]
@@ -11,6 +11,9 @@ on:
       - "hq/**"
       - "apps/ios/**"
       - "firmware/server/**"
+      - "firmware/ai/**"
+      - "firmware/nx/**"
+      - "firmware/src/**"
       - "tests/**"
       - "scripts/**"
       - ".github/workflows/checks.yml"
@@ -21,6 +24,9 @@ on:
       - "hq/**"
       - "apps/ios/**"
       - "firmware/server/**"
+      - "firmware/ai/**"
+      - "firmware/nx/**"
+      - "firmware/src/**"
       - "tests/**"
       - "scripts/**"
       - ".github/workflows/checks.yml"
@@ -50,5 +56,7 @@ jobs:
         run: python3 -c "import ast; ast.parse(open('firmware/server/noctis_bridge.py').read())"
       - name: E2E unit tests
         run: python3 -m unittest discover -s tests/e2e -p "test_*.py"
+      - name: Put together the clock sources the E2E checks read
+        run: scripts/fetch_firmware_sources.sh
       - name: E2E CI static checks
         run: python3 tests/e2e/run_e2e.py --dry-run --ci-static
