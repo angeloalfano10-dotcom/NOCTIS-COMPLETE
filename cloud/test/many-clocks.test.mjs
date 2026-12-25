@@ -71,17 +71,20 @@ test("owners of every clock survive a restart", async () => {
   assert.equal(await again.bridge.isOwner(a.channel, "b"), false);
 });
 
-test("a replaced phone: the next one linked becomes the owner, a second phone does not", async () => {
+test("the newest linked phone is the owner; the one before stays linked", async () => {
   for (const name of ["a", "b"]) {
     const { bridge, clocks } = await makeBridge(["a", "b"]);
     const toys = clocks.map((c) => pretendClock(bridge, c, []));
     for (const t of toys) await t.poll();
-    const old = await linkPhone(bridge, name), second = await linkPhone(bridge, name);
-    assert.equal(await bridge.isOwner(second.channel, name), false);
-    assert.equal((await while_(toys, old.ask("unlink"))).ok, true);
-    const fresh = await linkPhone(bridge, name);
+    const old = await linkPhone(bridge, name);
+    assert.equal(await bridge.isOwner(old.channel, name), true);
+    const fresh = await linkPhone(bridge, name);          // a new or reinstalled phone, the old one never unlinked
     assert.equal(await bridge.isOwner(fresh.channel, name), true);
-    assert.equal(await bridge.isOwner(second.channel, name), false);
+    assert.equal(await bridge.isOwner(old.channel, name), false);
+    assert.equal((await while_(toys, fresh.ask("settings", {}))).ok, true);
+    assert.equal((await while_(toys, old.ask("settings", {}))).ok, false);
+    assert.equal((await while_(toys, old.ask("inspect"))).ok, true);
+    assert.equal(await bridge.isOwner(fresh.channel, name === "a" ? "b" : "a"), false);
   }
 });
 
@@ -125,8 +128,8 @@ test("a second phone or tablet can start and end the night, on its own clock onl
   const { bridge, clocks } = await makeBridge(["a", "b"]);
   const toys = clocks.map((c) => pretendClock(bridge, c, []));
   for (const t of toys) await t.poll();
-  await linkPhone(bridge, "b");
   const tablet = await linkPhone(bridge, "b");
+  await linkPhone(bridge, "b");                        // linked later, so this one is now the owner
   assert.equal(await bridge.isOwner(tablet.channel, "b"), false);
   for (const [op, args] of [["start", {}], ["finish", { start: 1700000000 }], ["receipt", { start: 1700000000, slices: 4 }]]) {
     const r = await while_(toys, tablet.ask(op, args));

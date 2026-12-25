@@ -251,13 +251,6 @@ export class Bridge3 {
     await this.store.put("bed_owners", Object.fromEntries([...this.beds].filter(([, b]) => b.owner).map(([name, b]) => [name, b.owner])));
   }
 
-  // false when the owner's phone is gone (unlinked, or the app was reinstalled): the next phone linked becomes the owner
-  async ownerStillLinked(bed) {
-    for (const [ch, lk] of Object.entries(this.st.links || {}))
-      if (lk.board === bed.board && (await C.sha256hex(ch)) === bed.owner) return true;
-    return false;
-  }
-
   async saveCodes() {
     if (!this.store?.put) return;
     const rows = [...this.codes].map(([topic, c]) => ({ topic, code: c.code, board: c.board.name, made: c.made, armed: !!c.armed }));
@@ -939,11 +932,12 @@ export class Bridge3 {
       this.relay.protect(`noctis-app-${channel}-up`);
       this.relay.protect(`noctis-app-${channel}-dn`);
       await this.save();
-      // Only promote the first paired device to alarm owner during an explicitly armed pairing window.
+      // The newest phone linked with a code from this clock is its owner, so a new or reinstalled phone just works.
+      // Phones linked before stay linked (alarms and nights), without the owner's settings.
       const bed = bedOf(this, c.board.name);
-      if (c.armed && bed && !(bed.owner && (await this.ownerStillLinked(bed)))) {
+      if (c.armed && bed) {
         await this.saveOwner(bed, await C.sha256hex(channel));
-        this.log(`[${c.board.name}] first paired device promoted to alarm owner`);
+        this.log(`[${c.board.name}] the newly linked phone is the alarm owner`);
       }
       const inner = JSON.stringify({ channel, board: c.board.display_name || "NOCTIS" });
       reply = { re: "pair", nonce, ok: true, pub, box: await C.seal(key, inner, "pair:" + nonce) };

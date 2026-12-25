@@ -54,7 +54,7 @@ Every clock has its own line, owner phone, settings, calendar and email. A phone
 2. `NOCTIS_FLEET`: the same `name`, plus the `topic` and 64-character `key` that are stored in that clock. The first clock
    is `SEED_BEDSIDE` and is not repeated here. Two clocks with the same topic or key are refused.
 3. Restart the bridge, make a link code with `POST /admin/code {"board": "<name>"}` (or ask the clock), and link the phone.
-   The first phone linked is the owner. When the owner's phone is unlinked, the next one linked takes over.
+   The newest phone linked is the owner; phones linked before stay linked for alarms and nights.
 
 `GET /admin/status` lists the clocks under `clocks` and says in the log when two boards share a `user_id`.
 
