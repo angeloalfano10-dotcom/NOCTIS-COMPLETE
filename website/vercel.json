@@ -24,6 +24,11 @@
   ],
   "redirects": [
     {
+      "source": "/preorder",
+      "destination": "/join",
+      "permanent": false
+    },
+    {
       "source": "/design",
       "destination": "/",
       "permanent": true
@@ -60,17 +65,17 @@
     },
     {
       "source": "/shop",
-      "destination": "/preorder",
+      "destination": "/join",
       "permanent": false
     },
     {
       "source": "/buy",
-      "destination": "/preorder",
+      "destination": "/join",
       "permanent": false
     },
     {
       "source": "/order",
-      "destination": "/preorder",
+      "destination": "/join",
       "permanent": false
     }
   ],
