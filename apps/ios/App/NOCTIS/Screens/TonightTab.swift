@@ -301,6 +301,7 @@ struct TonightTab: View {
 
     private func status(_ state: TonightPresentation, next: DeviceAlarm?) -> String {
         if model.isSavingAlarms { return "Waiting for NOCTIS" }
+        if model.alarmsWaiting { return "New alarm not on NOCTIS yet" }
         if state.kind == .disconnected { return "Offline · " + (state.lastConfirmedText ?? "No confirmation yet") }
         if state.kind == .stale { return state.lastConfirmedText.map { "Out of date · " + $0 } ?? "Waiting for the clock to confirm" }
         if model.alarmsConfirmedAt == nil { return "Awaiting confirmation" }
@@ -309,7 +310,7 @@ struct TonightTab: View {
 
     private func statusIcon(_ state: TonightPresentation) -> String {
         if state.kind == .disconnected { return "wifi.slash" }
-        if state.kind == .stale || model.isSavingAlarms || model.alarmsConfirmedAt == nil { return "clock" }
+        if state.kind == .stale || model.isSavingAlarms || model.alarmsWaiting || model.alarmsConfirmedAt == nil { return "clock" }
         return "checkmark.circle"
     }
 

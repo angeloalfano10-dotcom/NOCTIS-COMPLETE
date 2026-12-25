@@ -325,6 +325,8 @@ public final class SleepSession {
             nightID = UUID()
             started = begin
             state = .tracking
+            // The night is running after all, so a lost reply to Start sleep is no longer an error.
+            syncError = nil
             book.keepInProgress(SleepNight(id: nightID, start: begin, end: begin, epochs: []))
         }
         if !remote.tracking && started == begin { wakeUp() }

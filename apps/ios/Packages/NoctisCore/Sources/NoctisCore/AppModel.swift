@@ -35,6 +35,8 @@ public enum Say {
     public static let queuedAlarmsDropped = "The alarms on NOCTIS changed in the meantime, so your waiting change wasn’t sent. Check your alarms."
     public static let notTaken = "NOCTIS didn’t take your settings or people from this phone. They stay here, and alarms still work."
     public static let alarmsSet = "Alarm set. NOCTIS has you covered"
+    public static let alarmsKept = "Not on NOCTIS yet. The app sends it when NOCTIS is back."
+    public static let alarmsLanded = "Your waiting alarm change is now on NOCTIS"
     /// The one place the app says NOCTIS went quiet, and where to look.
     public static let noAnswer = "NOCTIS isn’t answering. Is it plugged in and on Wi-Fi? Saved alarms still ring either way."
     public static let appleCalendarOn = "Apple Calendar connected. NOCTIS can see your day now"
@@ -182,6 +184,8 @@ public final class AppModel {
     }
 
     /// Changes made on this phone that NOCTIS hasn't confirmed yet.
+    /// An alarm change that hasn't reached NOCTIS and is still to be sent.
+    public var alarmsWaiting: Bool { linked && local.pendingAlarms != nil }
     public var hasPendingChanges: Bool { linked && (aiToSend || contactsToSend || local.pendingAlarms != nil) }
 
     private var aiToSend: Bool { local.aiPending && local.aiRevision != refusedAi }
@@ -738,6 +742,7 @@ public final class AppModel {
                 // An answer that got lost: NOCTIS has had these alarms all along.
                 if remote?.boardOffline != true, let alarms, confirms(queuedAlarms, alarms) {
                     dropQueuedAlarms()
+                    say(Say.alarmsLanded)
                     return
                 }
                 let state: RemoteState
@@ -768,6 +773,7 @@ public final class AppModel {
                 if !state.boardOffline {
                     dropQueuedAlarms()
                     adopt(state)
+                    say(Say.alarmsLanded)
                 } else {
                     return
                 }
@@ -1029,14 +1035,15 @@ public final class AppModel {
             }
             let temporary = e.isTemporary || reach == .offline
             if temporary { mutate { $0.pendingAlarms = list; $0.pendingAlarmsBaseRevision = baseRevision } }
-            say(e.message)
-            return .failed(message: e.message, staleConnection: temporary)
+            let message = temporary ? "\(e.message) \(Say.alarmsKept)" : e.message
+            say(message)
+            return .failed(message: message, staleConnection: temporary)
         } catch is CancellationError {
             // Stopped, not lost: nothing is kept to send later.
             return .failed(message: "The change was stopped before NOCTIS confirmed it. Check your alarms.", staleConnection: false)
         } catch {
             mutate { $0.pendingAlarms = list; $0.pendingAlarmsBaseRevision = baseRevision }
-            let msg = "Couldn’t save alarms right now. Saved to retry when NOCTIS reconnects."
+            let msg = "Couldn’t save alarms right now. \(Say.alarmsKept)"
             say(msg)
             return .failed(message: msg, staleConnection: true)
         }

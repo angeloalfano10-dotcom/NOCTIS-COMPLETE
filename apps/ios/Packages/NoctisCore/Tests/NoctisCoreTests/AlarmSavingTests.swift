@@ -131,6 +131,8 @@ final class AlarmSavingTests: XCTestCase {
         h.noctis.refuses = [:]
         await h.model.refreshAndWait()
         XCTAssertNil(h.model.local.pendingAlarms)
+        XCTAssertEqual(h.model.toast, Say.alarmsLanded, "it is said when a waiting change arrives")
+        XCTAssertFalse(h.model.alarmsWaiting)
         XCTAssertEqual(h.noctis.alarms.map(\.minute), [5])
     }
 
