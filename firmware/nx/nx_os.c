@@ -104,6 +104,7 @@ static lv_obj_t *lbl_sleep_time;
 static lv_obj_t *glance_root;
 static lv_obj_t *gl_time_box, *gl_time_lbl, *gl_hh_lbl, *gl_mm_lbl, *gl_time_pill, *gl_time_pill_lbl;
 static lv_obj_t *gl_cal_box, *gl_cal_kicker, *gl_cal_big, *gl_cal_title, *gl_cal_pill, *gl_cal_then;
+#include "nx_wx_icons.inc"
 static nx_icon ic_gl_wx;
 static lv_obj_t *gl_wx_box, *gl_wx_row, *gl_wx_orb, *gl_wx_temp, *gl_wx_cond, *gl_wx_pill;
 static lv_obj_t *gl_seg[4], *gl_segf[4];
@@ -1511,9 +1512,11 @@ static void glance_fill(void) {
       set_text(gl_wx_pill, b);
       int wx = fx_detect_weather();
       bool partly = strstr(cond, "Partly") || strstr(cond, "partly");
-      if (partly || wx == WX_FX_NONE) {           /* the sun-behind-cloud picture */
-        if (lv_image_get_src(gl_wx_orb) != nx_wx_hero_dsc()) { lv_image_set_src(gl_wx_orb, nx_wx_hero_dsc()); ic_gl_wx.kind = (nx_icon_kind)-1; }
-      } else nx_icon_set_kind(&ic_gl_wx, wx == WX_FX_SUN ? NX_IC_SUN : NX_IC_CLOUD);
+      const lv_image_dsc_t *ic = wx == WX_FX_RAIN || wx == WX_FX_STORM ? &wx_rain_dsc
+                               : wx == WX_FX_CLOUD && !partly ? &wx_cloud_dsc
+                               : wx == WX_FX_SUN ? NULL : nx_wx_hero_dsc();   /* NULL: the sun icon */
+      if (!ic) nx_icon_set_kind(&ic_gl_wx, NX_IC_SUN);
+      else if (lv_image_get_src(gl_wx_orb) != ic) { lv_image_set_src(gl_wx_orb, ic); ic_gl_wx.kind = (nx_icon_kind)-1; }
     } else {
       set_text(gl_wx_temp, "--");
       set_text(gl_wx_cond, S.wifi ? "Fetching weather…" : "Connect Wi-Fi for weather");
