@@ -46,7 +46,8 @@ typedef struct {
   mode_t_ m; bool manual_sleep, stay_awake; nx_snooze snooze; int64_t fired_min;
   uint32_t flow, last_touch, last_tick_ms, last_sec;
   int glance_seq[4], glance_n, glance_i;
-  uint32_t glance_t0;
+  uint32_t glance_t0, feed_hint_at;
+  bool glance_pending, feed_requested;  /* NOCTIS merge: commit the latest page at refresh start */
   int brief_i, brief_n, brief_kind[4];
   bool opening, alarm_ready, listening, speaking, thinking, follow;
   bool night_red, quiet;
@@ -71,10 +72,10 @@ static nx_sp island_a, abar_y, edge_a, vq_a, va_a, brief_a, glance_a, show_t, sh
 
 /* ============================================================ scheduler */
 enum {
-  EV_NONE, EV_BOOT_OPEN, EV_BOOT_BLINK, EV_BOOT_END, EV_BOOT_LOOK,
+  EV_NONE,
   EV_ALARM_TIME, EV_BRIEF_SAY, EV_BRIEF_ADV, EV_BRIEF_NEXT,
   EV_LID_B, EV_VOICE_THINK, EV_VOICE_ANSWER, EV_VOICE_END,
-  EV_TOAST_OFF, EV_STIR_CLOSE, EV_CL_OPEN, EV_WF_SCAN_TIMEOUT, EV_WF_JOIN_TIMEOUT,
+  EV_TOAST_OFF, EV_STIR_CLOSE, EV_WF_SCAN_TIMEOUT, EV_WF_JOIN_TIMEOUT,
   EV_N_GRUMP, EV_N_DOZE, EV_N_CALM, EV_N_BEH, EV_N_GROGGY, EV_H_BEH,
   EV_H_STIR, EV_H_DOZE, EV_H_WAKE, EV_H_LOOK, EV_H_NOTICE, EV_H_TALK, EV_H_TYPE, EV_H_LINE2, EV_H_BUTTON, EV_H_GO, EV_H_REST
 };
@@ -256,7 +257,6 @@ static void open_wifi(mode_t_ from);
 static void sync_sheet_aurora(void);
 static lv_obj_t *attach_aurora(lv_obj_t *parent, int slot);
 static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity);
-static void aurora_step(float dt, uint32_t now);
 static void fx_build(void);
 static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2], bool active_idle);
 static void fx_start_rare(int id, uint32_t now);
@@ -265,14 +265,15 @@ static int fx_rare_id;
 static float fx_shades_y = -110.f;
 static uint32_t fx_sad_t0;
 static bool fx_shades_landed;
-static bool aurora_animating(void);
 static void glow_step(uint32_t now);
 static lv_obj_t *glow_im;
 static int glow_shown;
+static uint32_t glow_resume;
 static bool glow_from_ring;           /* the greeting follows a ringing alarm: its light stays */
 static bool wx_is_cool(void);
 #ifdef ESP_PLATFORM
 extern bool nx_display_sliding(void);
+extern bool nx_display_reverse_sheet(int dir);
 #else
 static bool nx_display_sliding(void) { return false; }
 #endif
@@ -425,7 +426,9 @@ static void build_glance(void) {
     gl_segf[i] = mk(gl_seg[i]); lv_obj_set_size(gl_segf[i], 0, 3); lv_obj_set_pos(gl_segf[i], 0, 0);
     lv_obj_set_style_radius(gl_segf[i], 2, 0); lv_obj_set_style_bg_color(gl_segf[i], k->fg, 0); lv_obj_set_style_bg_opa(gl_segf[i], LV_OPA_COVER, 0);
   }
-  hidden(glance_root, true);
+  /* NOCTIS merge: keep the transparent parent. Hiding it invalidated all 480 rows. */
+  hidden(gl_time_box, true); hidden(gl_cal_box, true); hidden(gl_wx_box, true);
+  for (int i = 0; i < 4; ++i) hidden(gl_seg[i], true);
 }
 
 static void build_ui(void) {
@@ -566,8 +569,10 @@ static void build_ui(void) {
   hidden(brief_root, true);
 
   /* Boot word */
-  boot_word = mklabel(scr, NX_W_MEDIUM, 28, k->fg); lv_label_set_text(boot_word, "NOCTIS");
-  lv_obj_set_style_text_letter_space(boot_word, 6, 0); place(boot_word, 0, W, 240); txt_opa(boot_word, 0);
+  boot_word = mklabel(scr, NX_W_MEDIUM, 19, k->fg2); lv_label_set_text(boot_word, "NOCTIS");
+  /* NOCTIS merge: the wordmark stays below the eyes, outside their moving bounds. */
+  lv_obj_set_style_text_letter_space(boot_word, 6, 0);
+  place(boot_word, 140, 200, 332); txt_opa(boot_word, 0); hidden(boot_word, true);
 }
 
 /* ---- Aurora Control Center (Swipe Down from Pure Eyes) ---- */
@@ -886,7 +891,17 @@ static bool on_opaque_sheet(void) {
   return S.m == M_CONTROLS || S.m == M_CARDS || S.m == M_EMO || S.m == M_WIFI || S.m == M_PAIR;
 }
 
+/* NOCTIS merge: queue one refresh, even for several releases in a single input poll.
+ * Advance the logical page for every tap. Only build the page we can actually show. */
+static void request_glance_frame(void) {
+  S.glance_pending = true;
+  if (nx_display_sliding()) return;
+  lv_timer_t *t = lv_display_get_refr_timer(lv_display_get_default());
+  if (t) { lv_timer_resume(t); lv_timer_ready(t); }
+}
+
 static void set_mode(mode_t_ m) {
+  if (S.m == M_CLOCK && m != M_CLOCK) request_glance_frame();
   if (S.m == M_ALARM && m != M_ALARM) { stop_alarm_sound(); stop_holding = false; hidden(alarm_root, true); }
   if (m != M_IDLE && emo_playing) { emo_playing = false; emo_cd_on = false; emo_single_shot = false; if (emo_cd_lbl) hidden(emo_cd_lbl, true); }
   S.m = m; S.last_touch = lv_tick_get();
@@ -908,14 +923,24 @@ static void cancel_flows(void) {
   nx_sp_set(&vq_a, 0, 300, 30); nx_sp_set(&va_a, 0, 300, 30); nx_sp_set(&glance_a, 0, 300, 30);
 }
 
+/* NOCTIS merge: a reversal may reuse only the original idle picture. */
+static bool sheet_from_idle;
 static bool sheet_slide_dir(lv_obj_t *obj, int dir) {
   if (paused || lv_screen_active() != scr) return false;
   if (!S.hal.sheet_slide_dir && !S.hal.sheet_slide) return false;
-  if (obj) { lv_obj_set_y(obj, 0); hidden(obj, false); }
-  else {
+  /* NOCTIS merge: settle the full-screen touch layer before the snapshot.
+   * Changing it afterwards invalidates an otherwise complete menu. */
+  hidden(touch, obj != NULL);
+  if (obj) {
+    lv_obj_set_y(obj, 0); hidden(obj, false);
+    render(0, lv_tick_get());
+  } else {
     hidden(controls, true); hidden(cards_root, true); hidden(emo_root, true); hidden(wf_root, true); hidden(pair_root, true);
     for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 1);
     render(0, lv_tick_get());
+#ifdef ESP_PLATFORM
+    if (sheet_from_idle && S.m == M_IDLE && nx_display_reverse_sheet(dir)) return true;
+#endif
   }
   lv_obj_update_layout(lv_screen_active());
   if (S.hal.sheet_slide_dir) return S.hal.sheet_slide_dir(obj, dir);
@@ -952,17 +977,25 @@ static void mark_awake(void) {
 }
 
 /* ---- 3-Second Glance Cycle: Time (eyes morph into colon `:`) -> Weather (reacting NOCTIS!) -> Calendar -> Pure Eyes ---- */
-static void glance_eyes_for(int kind) {
+static void glance_eyes_for(int kind, bool quick) {
   fx_rare_id = 0; nx_sp_set(&E.gy, 0, 120, 18); nx_sp_set(&E.wide, 0, 160, 20);   /* the weather face ends with its page */
   nx_sp_snap(&E.lidT, 0); nx_sp_snap(&E.lidB, 0); nx_sp_snap(&E.sq, 0); nx_sp_snap(&E.tilt, 0);
   if (kind == 0) {
-    /* Morph NOCTIS's two eyes right into the crisp center colon dots between HH and MM! */
-    E.face = false;
-    eyes_to(NX_PRE_COLON, 210, 24, 40, 0, 140, 20);
+    /* NOCTIS merge: a half-finished blink, gaze or stagger must never cover a digit. */
+    E.face = false; E.blink_mode = 0; E.blink_t = -1; E.blink_dbl = false;
+    nx_sp_snap(&E.gx, 0); nx_sp_snap(&E.gy, 0); nx_sp_snap(&E.lift, 0);
+    nx_sp_snap(&E.wink, 0); nx_sp_snap(&E.wide, 0);
+    nx_pose2 dots; nx_eyes_pose(&E, NX_PRE_COLON, &dots);
+    nx_eyes_snap(&E, &dots, 0, 1);
     eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
   } else {
     E.face = true;
-    eyes_to(NX_PRE_GLANCE, 185, 22, 30, 0, 140, 20);
+    E.blink_mode = 1;
+    if (quick) {
+      nx_pose2 pose; nx_eyes_pose(&E, NX_PRE_GLANCE, &pose);
+      nx_eyes_snap(&E, &pose, 0, 1);
+      nx_sp_snap(&E.gy, 0); nx_sp_snap(&E.wide, 0);
+    } else eyes_to(NX_PRE_GLANCE, 260, 29, 0, 0, 140, 20);
     if (kind == 2 && S.wx.valid) {
       bool cool = wx_is_cool();
       eye_color(cool ? NX_EYE_THINK : NX_EYE_HAPPY);
@@ -973,7 +1006,6 @@ static void glance_eyes_for(int kind) {
 }
 
 static void start_glance(void) {
-  if (S.hal.brief_hint) S.hal.brief_hint();
   cancel_flows(); S.follow = false;
   set_mode(M_CLOCK);
   S.glance_n = 0;
@@ -982,22 +1014,24 @@ static void start_glance(void) {
   S.glance_seq[S.glance_n++] = 1;                 /* 1: Calendar */
   S.glance_i = 0;
   S.glance_t0 = lv_tick_get();
-  glance_eyes_for(S.glance_seq[0]);
+  glance_eyes_for(S.glance_seq[0], true);
   nx_sp_snap(&glance_a, 0); nx_sp_set(&glance_a, 1, 210, 24);
-  glance_fill();
+  request_glance_frame();
 }
 
 static void advance_glance(void) {
   if (S.m != M_CLOCK) return;
   S.glance_i++;
   if (S.glance_i >= S.glance_n) { E.face = true; go_rest(); return; }
+  bool quick = lv_tick_elaps(S.glance_t0) < 360u;
   S.glance_t0 = lv_tick_get();
-  glance_eyes_for(S.glance_seq[S.glance_i]);
-  glance_fill();
+  glance_eyes_for(S.glance_seq[S.glance_i], quick);
+  request_glance_frame();
 }
 
 static void open_controls(void) {
   bool slide = !on_opaque_sheet();
+  sheet_from_idle = S.m == M_IDLE;
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
   set_mode(M_CONTROLS); ctl_refresh(); swiped = false; sync_sheet_aurora();
   hidden(cards_root, true); hidden(wf_root, true); hidden(pair_root, true);
@@ -1006,6 +1040,7 @@ static void open_controls(void) {
 
 static void open_cards(void) {
   bool slide = !on_opaque_sheet();
+  sheet_from_idle = S.m == M_IDLE;
   cancel_flows(); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
   set_mode(M_CARDS);
   cards_refresh(); lv_obj_scroll_to_y(al_scroll, 0, LV_ANIM_OFF); swiped = false; sync_sheet_aurora();
@@ -1024,11 +1059,64 @@ static void go_pair(void) {
   }
 }
 
+/* NOCTIS merge: one elapsed-time sequence. No queued blinks or delayed
+ * reactions can leak into the first interaction or a wake-up. */
+#define BOOT_MS 1480u
 static uint32_t boot_t0;
+static nx_phase boot_phase;
+static int boot_night;
+static float boot_ease(uint32_t ms, uint32_t start, uint32_t span) {
+  if (ms <= start) return 0;
+  float t = clampf((float)(ms - start) / span, 0, 1);
+  return t * t * (3.f - 2.f * t);
+}
+
+static void boot_pose(uint32_t ms) {
+  bool night = boot_phase == NX_PH_NIGHT;
+  float reveal = boot_ease(ms, 60, 420);
+  float open = boot_ease(ms, 265, 830);
+  nx_pose2 pose;
+  nx_eyes_pose(&E, night ? NX_PRE_SLEEP : boot_phase == NX_PH_EVENING ? NX_PRE_IDLE_EVENING : NX_PRE_IDLE, &pose);
+  for (int i = 0; i < 2; ++i) {
+    nx_pose *eye = &pose.e[i];
+    eye->w = 44.f + (eye->w - 44.f) * open;
+    if (!night) eye->h = 9.f + (eye->h - 9.f) * open;
+    eye->y -= 10.f * (1.f - open);
+  }
+  float alpha = reveal;
+  if (night && boot_night == 1) alpha *= 1.f - boot_ease(ms, 970, 430);
+  nx_eyes_snap(&E, &pose, night ? 1.f : 0.f, alpha);
+  float word = boot_ease(ms, 80, 360) * (1.f - boot_ease(ms, 780, 575));
+  hidden(boot_word, word <= .005f);
+  if (word > .005f) txt_opa(boot_word, word * .83f);
+}
+
 static void boot(void) {
-  cancel_flows(); set_mode(M_BOOT); for (int i = 0; i < 2; i++) nx_sp_snap(&E.op[i], 0);
-  S.last_tick_ms = lv_tick_get();
-  after(900, EV_BOOT_OPEN, 0); after(1300, EV_BOOT_BLINK, 0); after(1700, EV_BOOT_END, 0);
+  cancel_flows(); set_mode(M_BOOT);
+  boot_phase = cur_phase();
+  boot_night = S.hal.night_display ? S.hal.night_display() : 0;
+  E.blink_t = -1; E.blink_dbl = false;
+  nx_sp_snap(&E.gx, 0); nx_sp_snap(&E.gy, 0);
+  nx_sp_snap(&E.lidT, 0); nx_sp_snap(&E.lidB, 0);
+  nx_sp_snap(&E.wink, 0); nx_sp_snap(&E.lift, 0); nx_sp_snap(&E.sq, 0);
+  eye_color(boot_phase == NX_PH_NIGHT ? NX_EYE_NIGHT : boot_phase == NX_PH_EVENING ? NX_EYE_EVENING : NX_EYE_DAY);
+  S.eye_col = S.col->eye[S.eye_key];
+  S.bl_cur = 0; S.bl_set = 0;
+  if (S.hal.backlight) S.hal.backlight(0);
+  boot_t0 = S.last_tick_ms = lv_tick_get();
+  render(0, boot_t0);
+}
+
+static void finish_boot(void) {
+  E.next_blink = lv_tick_get() + 2800u; /* no immediate blink at handoff */
+  hidden(boot_word, true);
+  /* NOCTIS merge: commit the handoff even when the resting eyes are
+   * identical to the last animation frame. */
+  const lv_area_t center = {239, 239, 240, 240};
+  lv_obj_invalidate_area(scr, &center);
+  if (S.hal.boot_complete && S.hal.boot_complete()) return;
+  if (S.pair_code[0]) go_pair();
+  else go_rest();
 }
 
 /* ---- Alarm Ringing ---- */
@@ -1042,7 +1130,7 @@ static void fire_alarm(void) {
   eye_color(NX_EYE_DAY);
   for (int i = 0; i < 2; i++) nx_sp_snap(&E.cl[i], 1);
   eyes_to(NX_PRE_WAKE, 150, 20, 60, 0, 60, 13);
-  hidden(controls, true); hidden(cards_root, true); hidden(glance_root, true);
+  hidden(controls, true); hidden(cards_root, true);
   hidden(alarm_root, false); lv_obj_move_foreground(alarm_root);
   size_if(btn_stop_fill, 0, 58); set_text(btn_stop_lbl, "Hold to stop");
   int smin = nx_snooze_minutes(S.hal.snooze_minutes ? S.hal.snooze_minutes() : 9);
@@ -1204,6 +1292,7 @@ static void brief_advance(int idx) {
 }
 static void briefing(void) {
   glow_from_ring = S.m == M_ALARM;
+  if (glow_from_ring) glow_resume = lv_tick_get() + 450u;
   cancel_flows(); S.follow = false; eye_color(NX_EYE_DAY); set_mode(M_BRIEF); S.brief_n = 0; S.brief_kind[S.brief_n++] = 0;
   if (S.wx.valid) S.brief_kind[S.brief_n++] = 1;
   { struct tm t; now_tm(&t); nx_event ev; int dd, l; if (next_event(&t, &ev, &dd, &l) && dd <= 1) S.brief_kind[S.brief_n++] = 2; }
@@ -1357,7 +1446,7 @@ void nx_os_wifi_status(const char *state, const char *ssid) {
 
 /* ============================================================ UI refresh helpers */
 static void glance_fill(void) {
-  if (!glance_root) return;
+  if (!glance_root || S.m != M_CLOCK) return;
   const nx_colors *k = S.col;
   int kind = (S.glance_i >= 0 && S.glance_i < S.glance_n) ? S.glance_seq[S.glance_i] : 0;
   hidden(gl_time_box, kind != 0); hidden(gl_cal_box, kind != 1); hidden(gl_wx_box, kind != 2);
@@ -1500,6 +1589,7 @@ static void ctl_refresh(void) {
 }
 
 static int al_list_count;
+static bool switching_alarm;  /* NOCTIS merge: suppress reentrant mirror refresh */
 static void cards_refresh(void) {
   if (!cards_root) return;
   const nx_colors *k = S.col;
@@ -1561,7 +1651,7 @@ static void update_texts(void) {
   if (S.m == M_SLEEP && S.hal.night_display && S.hal.night_display() == 1) {
     nx_fmt_min(b, sizeof b, nx_minutes(&t), S.cfg.clock24); set_text(lbl_sleep_time, b);
   }
-  if (S.m == M_CLOCK) glance_fill();
+  if (S.m == M_CLOCK && !S.glance_pending) glance_fill();
   if (S.m == M_ALARM) { nx_fmt_min(b, sizeof b, nx_minutes(&t), S.cfg.clock24); set_text(al_ring_time, b); }
   S.last_min = t.tm_min;
 }
@@ -1579,6 +1669,12 @@ static void release_press(void) {
 
 static void on_gesture(nx_gesture g) {
   S.last_touch = lv_tick_get();
+  /* A real touch can leave the intro early, without bypassing setup. */
+  if (S.m == M_BOOT) {
+    if (lv_tick_elaps(boot_t0) < 250u) return;
+    finish_boot();
+    if (paused || (S.m != M_IDLE && S.m != M_SLEEP)) return;
+  }
   if (g == NX_G_TAP) tick_snd();
   switch (S.m) {
     case M_SLEEP:
@@ -1783,11 +1879,14 @@ static void on_card_event(lv_event_t *e) {
     if (idx < al_list_count && S.m == M_CARDS) {
       bool on = lv_obj_has_state(al_row_sw[idx], LV_STATE_CHECKED);
       haptic(18);
-      if (S.hal.alarm_toggle_slot) { if (!S.hal.alarm_toggle_slot(al_row_slot[idx], on)) toast("Couldn't save, try again", NX_IC_OFF); }
-      else if (S.hal.alarm_switch) S.hal.alarm_switch(on);
+      bool saved = true;
+      switching_alarm = true;
+      if (S.hal.alarm_toggle_slot) saved = S.hal.alarm_toggle_slot(al_row_slot[idx], on);
+      else if (S.hal.alarm_switch) saved = S.hal.alarm_switch(on);
       else { S.cfg.alarm_on = on; save_soon(); }
+      switching_alarm = false;
       cards_refresh();
-      ctl_refresh();
+      if (!saved) toast("Couldn't save, try again", NX_IC_OFF);
     }
   }
 }
@@ -1795,19 +1894,6 @@ static void on_card_event(lv_event_t *e) {
 /* ============================================================ jobs */
 static void handle_job(int ev, int arg) {
   switch (ev) {
-    case EV_BOOT_OPEN: {
-      nx_pose2 p; nx_eyes_pose(&E, NX_PRE_IDLE, &p); nx_eyes_snap(&E, &p, 1, 0);
-      eye_color(NX_EYE_DAY); S.eye_col = S.col->eye[NX_EYE_DAY];
-      for (int i = 0; i < 2; i++) nx_sp_set(&E.op[i], 1, 70, 17); break;
-    }
-    case EV_BOOT_BLINK: nx_sp_set(&E.cl[0], 0, 70, 13); after(60, EV_CL_OPEN, 1); break;
-    case EV_CL_OPEN: nx_sp_set(&E.cl[arg], 0, 70, 13); break;
-    case EV_BOOT_END:
-      if (S.hal.boot_complete && S.hal.boot_complete()) break;
-      if (S.pair_code[0]) go_pair();
-      else { go_rest(); if (S.m == M_IDLE) { nx_eyes_reset_timers(&E, lv_tick_get(), 600); E.prev_beh = NX_B_NONE; after(700, EV_BOOT_LOOK, 0); } }
-      break;
-    case EV_BOOT_LOOK: if (S.m == M_IDLE && !E.beh_on) nx_eyes_run(&E, NX_B_LOOK, lv_tick_get()); break;
     case EV_BRIEF_SAY:
       if (arg != S.brief_i) break;
       if (S.cfg.sound && S.hal.speak) { S.speaking = true; S.hal.speak(brief_say); }
@@ -1898,7 +1984,7 @@ static void housekeeping(void) {
 }
 
 static void backlight_update(float dt) {
-  nx_phase ph = cur_phase(); float f;
+  nx_phase ph = S.m == M_BOOT ? boot_phase : cur_phase(); float f;
   if (S.m == M_CONTROLS) {
     /* Show exact selected brightness (5..100%) immediately while adjusting in Control Center! */
     float tgt = clampf((float)S.cfg.bright, 5.f, 100.f);
@@ -1907,12 +1993,12 @@ static void backlight_update(float dt) {
     if (v != S.bl_set) { S.bl_set = v; if (S.hal.backlight) S.hal.backlight(v); }
     return;
   }
-  if (S.m == M_ALARM || S.m == M_BRIEF || S.m == M_BOOT || S.m == M_PAIR || S.m == M_WIFI || S.m == M_HELLO || S.m == M_CARDS) f = 1.f;
+  if (S.m == M_ALARM || S.m == M_BRIEF || S.m == M_PAIR || S.m == M_WIFI || S.m == M_HELLO || S.m == M_CARDS) f = 1.f;
   else if (S.night_red) f = .32f; /* StandBy Red Night Mode dims gently for 3 AM */
-  else if (ph == NX_PH_NIGHT) f = (S.m == M_SLEEP) ? .36f : .5f;
+  else if (ph == NX_PH_NIGHT) f = (S.m == M_SLEEP || S.m == M_BOOT) ? .36f : .5f;
   else if (ph == NX_PH_EVENING) f = .78f;
   else f = 1.f;
-  if (S.m == M_IDLE || S.m == M_CLOCK || S.m == M_SLEEP) f *= .86f;
+  if (S.m == M_IDLE || S.m == M_CLOCK || S.m == M_SLEEP || S.m == M_BOOT) f *= .86f;
   /* Full perceptible range (no compressed 25% floor!) */
   float tgt = f * (float)S.cfg.bright;
   if (tgt < 3.f) tgt = 3.f;
@@ -1923,7 +2009,13 @@ static void backlight_update(float dt) {
       if (display == 2) tgt = 0.f; else if (display == 1) tgt = 5.f;
     }
   }
-  S.bl_cur += (tgt - S.bl_cur) * (1.f - expf(-dt / .35f));
+  if (S.m == M_BOOT) {
+    /* The first full panel scan stays black, then rise to the same level
+     * the resting screen will use. Never flash full brightness at night. */
+    if (ph == NX_PH_NIGHT && boot_night == 2) tgt = 0;
+    if (ph == NX_PH_NIGHT && boot_night == 1) tgt = 5;
+    S.bl_cur = tgt * boot_ease(lv_tick_elaps(boot_t0), 85, 840);
+  } else S.bl_cur += (tgt - S.bl_cur) * (1.f - expf(-dt / .35f));
   if (tgt == 0.f && S.bl_cur < 0.8f) S.bl_cur = 0.f;
   int v = (int)(S.bl_cur + .5f); if (v != S.bl_set) { S.bl_set = v; if (S.hal.backlight) S.hal.backlight(v); }
 }
@@ -1936,6 +2028,16 @@ static void render(float dt, uint32_t now) {
 
   /* 1. Eyes (Paused completely when covered by opaque Control Center / Cards / Wi-Fi / Pair / Alarm -> 0 ms!) */
   int64_t pe0 = PROF_NOW(); (void)pe0;
+  if (S.glance_pending) {
+    S.glance_pending = false;
+    if (S.m == M_CLOCK) glance_fill();
+    else {
+      hidden(gl_time_box, true); hidden(gl_cal_box, true); hidden(gl_wx_box, true);
+      for (int i = 0; i < 4; ++i) hidden(gl_seg[i], true);
+    }
+  }
+  if (S.m == M_BOOT) boot_pose(now - boot_t0);
+  else hidden(boot_word, true);
   bool eyes_vis = !on_opaque_sheet();
   bool dim_clock = (S.m == M_SLEEP && S.hal.night_display && S.hal.night_display() == 1);
   hidden(lbl_sleep_time, !dim_clock);
@@ -1957,7 +2059,8 @@ static void render(float dt, uint32_t now) {
         if (lv_obj_get_style_arc_opa(o->arc, LV_PART_MAIN) != ao) lv_obj_set_style_arc_opa(o->arc, ao, LV_PART_MAIN);
       }
     }
-    bool glance_wx = (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 2);
+    bool glance_wx = (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 2 &&
+                      (uint32_t)(now - S.glance_t0) >= 220u); /* props only once the weather stays up */
     fx_step_and_render(dt, now, d, (S.m == M_IDLE || glance_wx) && !emo_playing && !S.listening && !S.speaking && !S.thinking);
   } else {
     for (int i = 0; i < 2; i++) {
@@ -1965,7 +2068,6 @@ static void render(float dt, uint32_t now) {
     }
     fx_step_and_render(dt, now, NULL, false);
   }
-  aurora_step(dt, now);
   glow_step(now);
   PROF_ADD(4, pe0); pe0 = PROF_NOW();
 
@@ -2001,17 +2103,11 @@ static void render(float dt, uint32_t now) {
 
   PROF_ADD(5, pe0); pe0 = PROF_NOW();
 
-  /* 3. Tap Glance Cycle (3.0s per step, 4 thin progress bars — NO container opa offscreen layer!) */
-  bool gl_vis = (S.m == M_CLOCK);
-  hidden(glance_root, !gl_vis);
-  if (gl_vis) {
+  /* NOCTIS merge: fill only the current segment, including while a touch holds the deadline. */
+  if (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n) {
     uint32_t el = now - S.glance_t0;
-    if (el >= GLANCE_STEP_MS) {
-      advance_glance();
-    } else {
-      int pw = (int)(32 * el / GLANCE_STEP_MS);
-      if (S.glance_i >= 0 && S.glance_i < 4) size_if(gl_segf[S.glance_i], pw, 3);
-    }
+    int pw = el >= GLANCE_STEP_MS ? 32 : (int)(32 * el / GLANCE_STEP_MS);
+    size_if(gl_segf[S.glance_i], pw, 3);
   }
   PROF_ADD(6, pe0); pe0 = PROF_NOW();
 
@@ -2023,21 +2119,6 @@ static void render(float dt, uint32_t now) {
     if (vao >= .01f) { txt_opa(lbl_va, vao); apply_text_color(lbl_va, k->fg); }
   }
 
-  /* 6. Alarm Ringing 1.2s Hold-to-Stop Fill Bar (60 FPS smooth fill) */
-  if (S.m == M_ALARM && stop_holding) {
-    uint32_t el = now - stop_hold_t0;
-    if (el >= STOP_HOLD_MS) {
-      stop_holding = false;
-      bool preview = S.hal.previewing && S.hal.previewing();
-      stop_alarm_sound(); S.manual_sleep = false; nx_snooze_clear(&S.snooze);
-      haptic(45);
-      if (preview) go_rest();
-      else { mark_awake(); hidden(alarm_root, true); briefing(); }
-    } else {
-      size_if(btn_stop_fill, 58 + (int)(358u * el / STOP_HOLD_MS), 58);   /* never narrower than its round ends */
-    }
-  }
-
   /* 7. Morning Briefing, Boot, Hello, Sheets, Island Toast */
   hidden(brief_root, S.m != M_BRIEF);
   if (S.m == M_BRIEF) {
@@ -2045,10 +2126,6 @@ static void render(float dt, uint32_t now) {
       int pw = (int)(40 * clampf((now - brief_t0) / (float)BRIEF_MIN, 0, 1));
       size_if(segf[S.brief_i], pw, 3);
     }
-  }
-  {
-    bool bv = (S.m == M_BOOT); hidden(boot_word, !bv);
-    if (bv) { float bt = (now - boot_t0) / 2100.f, o = 0; if (bt <= 1) o = bt < .3f ? bt / .3f : (bt < .72f ? 1 : 1 - (bt - .72f) / .28f); txt_opa(boot_word, o); apply_text_color(boot_word, k->fg); }
   }
   {
     bool hv = (S.m == M_HELLO); float ht = hv ? clampf(h_title_a.v, 0, 1) : 0, hx = hv ? clampf(h_text_a.v, 0, 1) : 0, hb = hv ? clampf(h_btn_a.v, 0, 1) : 0;
@@ -2088,19 +2165,60 @@ static void step_springs(uint32_t now, float dt) {
 }
 
 static void frame_cb(lv_timer_t *tm) {
-  uint32_t now = lv_tick_get(); float dt = (now - S.last_tick_ms) / 1000.f; if (dt > .05f) dt = .05f; if (dt < 0) dt = 0; S.last_tick_ms = now;
+  uint32_t now = lv_tick_get(), gap = now - S.last_tick_ms;
+  float dt = gap / 1000.f; if (dt > .05f) dt = .05f; S.last_tick_ms = now;
   static bool away; bool off = paused || (scr && lv_screen_active() != scr);
   if (off) { away = true; return; }
   if (away) { away = false; S.last_touch = now; }
   if (!S.ready) return;
   emo_tick(now);
   if (nx_display_sliding()) return;   /* never mutate LVGL tree mid-scan-out slide */
+  if (S.m == M_BOOT && now - boot_t0 >= BOOT_MS) {
+    finish_boot();
+    if (paused || lv_screen_active() != scr || nx_display_sliding()) return;
+    now = lv_tick_get();
+  }
   if (now - S.last_sec >= 1000) { S.last_sec = now; housekeeping(); }
+  /* NOCTIS merge: time lost to an OS pause is not reading time. Never
+   * skip a page or charge a newly queued tap for a previous frame's delay. */
+  if (S.m == M_CLOCK && gap > 300u) {
+    uint32_t elapsed = now - S.glance_t0;
+    S.glance_t0 += LV_MIN(gap, elapsed);
+  }
+  /* Only ask for fresh events if someone actually stays on Calendar.
+   * Rapid taps use the last feed. The regular background sync still runs. */
+  if (S.m == M_CLOCK && !pd.on && S.glance_seq[S.glance_i] == 1 &&
+      now - S.glance_t0 >= 650u && now - S.glance_t0 < GLANCE_STEP_MS &&
+      S.hal.brief_hint && (!S.feed_requested || now - S.feed_hint_at >= 60000u)) {
+    S.feed_requested = true; S.feed_hint_at = now; S.hal.brief_hint();
+  }
+  /* NOCTIS merge: resolve the deadline before drawing ANY layer. Don't advance
+   * underneath a finger and then advance again when that same tap is released. */
+  if (S.m == M_CLOCK && !pd.on && now - S.glance_t0 >= GLANCE_STEP_MS) {
+    advance_glance();
+    now = lv_tick_get();
+  }
   step_springs(now, dt);
   /* Hold on Pure Eyes or Glance -> Voice */
   if (pd.on && !pd.held && !pd.moved && !emo_playing && now - pd.t >= 450 && (S.m == M_IDLE || S.m == M_SLEEP || S.m == M_CLOCK || S.m == M_PAIR)) {
     pd.held = true; release_press(); on_gesture(NX_G_HOLD);
   }
+  /* NOCTIS merge: finish the hold before drawing any layer. A frame
+   * belongs entirely to ringing or entirely to the greeting. */
+  if (S.m == M_ALARM && stop_holding) {
+    uint32_t el = now - stop_hold_t0;
+    if (el >= STOP_HOLD_MS) {
+      stop_holding = false;
+      bool preview = S.hal.previewing && S.hal.previewing();
+      stop_alarm_sound(); S.manual_sleep = false; nx_snooze_clear(&S.snooze);
+      haptic(45);
+      if (preview) go_rest();
+      else { mark_awake(); briefing(); }
+    } else {
+      size_if(btn_stop_fill, 58 + (int)(358u * el / STOP_HOLD_MS), 58);   /* never narrower than its round ends */
+    }
+  }
+
   PROF_MARK(0);
   if (!on_opaque_sheet()) nx_eyes_step(&E, dt, now);
   PROF_MARK(1);
@@ -2122,17 +2240,17 @@ static void frame_cb_timed(lv_timer_t *tm) { int64_t t0 = esp_timer_get_time(); 
 static void on_refr_start(lv_event_t *e) {
   (void)e;
   /* Prevent double-stepping springs against idle_tick in the same VSync window (eliminates judder). */
-  if (lv_tick_elaps(S.last_tick_ms) < 20u) return;
+  if (!S.glance_pending && lv_tick_elaps(S.last_tick_ms) < 20u) return;
   FRAME_CB(NULL);
 }
 static void idle_tick(lv_timer_t *t) {
   if (nx_display_sliding()) return;
   bool fast_anim = (S.m == M_CLOCK || S.m == M_VOICE ||
-                    S.m == M_BRIEF || aurora_animating() ||
+                    S.m == M_BRIEF ||
                     (S.m == M_IDLE && fx_rare_id > 0) ||
                     S.m == M_HELLO || (S.m == M_ALARM && stop_holding) || E.beh_on || E.blink_t >= 0);
   /* Consistent frame pacing: 33 ms (~30 fps) for active animations, 44 ms (~22.6 fps, exact 2-VSync lock) for idle! */
-  uint32_t gap = fast_anim ? 33u : 44u;
+  uint32_t gap = S.m == M_BOOT ? 20u : fast_anim ? 33u : 44u;
   if (lv_tick_elaps(S.last_tick_ms) >= gap) FRAME_CB(t);
 }
 
@@ -2171,7 +2289,7 @@ static void apply_palette_live(void) {
 void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code) {
   if (!S_p) { S_p = nx_big(sizeof *S_p); E_p = nx_big(sizeof *E_p); jobs = nx_big(32 * sizeof *jobs); }
   memset(&S, 0, sizeof S); memset(jobs, 0, 32 * sizeof *jobs);
-  S.cfg = *s; S.cfg.sound = true; S.hal = *hal; S.fired_min = -1; S.last_min = -1; S.eye_key = NX_EYE_DAY; S.bl_cur = 60; S.bl_set = -1;
+  S.cfg = *s; S.cfg.sound = true; S.hal = *hal; S.fired_min = -1; S.last_min = -1; S.eye_key = NX_EYE_DAY; S.bl_cur = 0; S.bl_set = -1;
   S.night_red = false;
   S.quiet = hal->quiet_get ? hal->quiet_get() : false;
   S.last_bri_detent = S.cfg.bright / 10;
@@ -2179,7 +2297,7 @@ void nx_os_init(const nx_settings *s, const nx_hal *hal, const char *pair_code) 
   if (pair_code) snprintf(S.pair_code, sizeof S.pair_code, "%s", pair_code);
   nx_eyes_init(&E, (uint32_t)(hal->epoch_ms() ^ 0xA5A5u) ^ hw_seed()); spring_init();
   S.col = active_palette(); S.eye_col = S.col->eye[NX_EYE_DAY];
-  build_all(); S.last_tick_ms = lv_tick_get(); S.last_sec = lv_tick_get(); boot_t0 = lv_tick_get(); S.ready = true; boot();
+  build_all(); S.last_tick_ms = lv_tick_get(); S.last_sec = lv_tick_get(); S.ready = true; boot();
   lv_display_add_event_cb(lv_display_get_default(), on_refr_start, LV_EVENT_REFR_START, NULL);
   lv_timer_create(idle_tick, 16, NULL);
 }
@@ -2189,7 +2307,10 @@ void nx_os_settings_changed(bool alarm_changed) {
   if (!S.ready) return;
   if (alarm_changed) { S.fired_min = -1; if (!S.hal.external_alarms) nx_snooze_clear(&S.snooze); }
   if (S.cfg.theme != S.theme || S.night_red != S.col_red) apply_palette_live();
-  ctl_refresh(); cards_refresh(); update_texts();
+  /* NOCTIS merge: closed sheets refresh when opened. */
+  if (S.m == M_CONTROLS) ctl_refresh();
+  if (S.m == M_CARDS && !switching_alarm) cards_refresh();
+  update_texts();
 }
 void nx_os_set_weather(bool v, float t, const char *c, float hi, float lo) { S.wx.valid = v; S.wx.t = t; S.wx.hi = hi; S.wx.lo = lo; snprintf(S.wx.cond, sizeof S.wx.cond, "%s", c ? c : ""); if (S.ready) { update_texts(); } }
 void nx_os_set_events(const nx_event *ev, int n) { S.nev = n > 8 ? 8 : n; memcpy(S.ev, ev, sizeof(nx_event) * (size_t)S.nev); if (S.ready) update_texts(); }
@@ -2323,6 +2444,8 @@ void nx_os_force(const char *w) {
   else if (!strcmp(w, "wifi_pass") && S.m == M_WIFI && wf_n > 0) wf_pick(0);
 }
 const char *nx_os_mode_name(void) { return MODE_NAME[S.m]; }
+/* NOCTIS merge: non-personal diagnostics for rapid touch tests. */
+int nx_os_glance_index(void) { return S.m == M_CLOCK ? S.glance_i : -1; }
 static const char *ring_hello(void) { struct tm t; now_tm(&t); return t.tm_hour < 3 || t.tm_hour >= 12 ? "Time to get up" : "Good morning"; }
 void nx_os_ring(const char *label) { if (!S.ready) return; fire_alarm(); set_text(al_ring_lbl, (label && label[0]) ? label : ring_hello()); }
 time_t nx_os_snooze_time(void) {
@@ -2330,6 +2453,7 @@ time_t nx_os_snooze_time(void) {
   uint32_t rem = nx_snooze_remaining_ms(&S.snooze, lv_tick_get());
   return now_epoch() + (rem + 999u) / 1000u;
 }
+void nx_os_cancel_snooze(void) { if (S_p && S.ready) nx_snooze_clear(&S.snooze); }
 bool nx_os_snooze_due(void) { return S_p && S.ready && nx_snooze_due(&S.snooze, lv_tick_get()); }
 void nx_os_noise(void) {
   static uint32_t last; uint32_t now = lv_tick_get();
@@ -2352,10 +2476,17 @@ void nx_os_noise(void) {
 }
 void nx_os_hello(void) {
   if (!S.ready) return;
+  /* NOCTIS merge: the daytime intro has already opened both eyes. */
+  bool awake = S.m == M_BOOT && boot_phase != NX_PH_NIGHT;
   cancel_flows(); S.follow = false; set_mode(M_HELLO); h_bye = false; E.blink_mode = 0; lv_obj_set_height(h_text, 64);
-  nx_pose2 p; nx_eyes_pose(&E, NX_PRE_SLEEP, &p); nx_eyes_snap(&E, &p, 1, 1);
-  eye_color(NX_EYE_NIGHT); S.eye_col = S.col->eye[NX_EYE_NIGHT];
-  uint32_t t = J(800); after(t, EV_H_STIR, 0); t += J(900); after(t, EV_H_WAKE, 0); t += J(800);
+  uint32_t t = J(800);
+  if (awake) {
+    eye_color(NX_EYE_DAY); eyes_to(NX_PRE_IDLE, 120, 18, 60, 0, 90, 16);
+  } else {
+    nx_pose2 p; nx_eyes_pose(&E, NX_PRE_SLEEP, &p); nx_eyes_snap(&E, &p, 1, 1);
+    eye_color(NX_EYE_NIGHT); S.eye_col = S.col->eye[NX_EYE_NIGHT];
+    after(t, EV_H_STIR, 0); t += J(900); after(t, EV_H_WAKE, 0); t += J(800);
+  }
   after(t, EV_H_BEH, NX_B_LOOK); t += J(1200); after(t, EV_H_BEH, NX_B_NOTICE); t += J(800); after(t, EV_H_TALK, 0);
 }
 void nx_os_hello_bye(void) {
@@ -2370,6 +2501,7 @@ void nx_os_pause(bool p) {
   if (paused == p) return;
   paused = p;
   if (!p) {
+    S.bl_set = -1; /* NOCTIS merge: restore brightness after the time editor. */
     S.last_tick_ms = lv_tick_get(); S.last_touch = lv_tick_get();
     if (S.m == M_CARDS) cards_refresh();
     else if (S.m == M_CONTROLS) ctl_refresh();

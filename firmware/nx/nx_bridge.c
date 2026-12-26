@@ -559,14 +559,15 @@ static int alarm_list(nx_alarm_item *out, int max_n) {
     noctis_alarm_next(now, &next_at, &next_slot);
     skipped_at = noctis_alarm_skipped(now, &skipped_slot);
   }
-  typedef struct { nx_alarm_item item; time_t when; int sort_key; } alarm_sort_t;
-  alarm_sort_t tmp[NOCTIS_ALARM_MAX];
+  /* NOCTIS merge: fill the caller's array directly. Sorting twice used
+   * another kilobyte on the LVGL stack and shuffled equal-time rows. */
   int n = 0;
   for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
     const noctis_alarm_t *a = noctis_alarm_at(i);
     if (!a) continue;
-    memset(&tmp[n], 0, sizeof tmp[n]);
-    nx_alarm_item *it = &tmp[n].item;
+    if (n == max_n) break;
+    nx_alarm_item *it = &out[n];
+    memset(it, 0, sizeof *it);
     it->slot = i;
     it->hour = a->hour;
     it->minute = a->minute;
@@ -582,8 +583,6 @@ static int alarm_list(nx_alarm_item *out, int max_n) {
     }
     snprintf(it->meta, sizeof it->meta, "%s · %s", desc, noctis_sounds[noctis_tone(i)]);
     time_t when = alarm_next_occurrence(a, i, now, skipped_slot, skipped_at);
-    tmp[n].when = when;
-    tmp[n].sort_key = (int)a->hour * 60 + a->minute;
     if (when > now) {
       int mins = (int)((when - now + 59) / 60);
       if (mins < 1440) {
@@ -600,24 +599,6 @@ static int alarm_list(nx_alarm_item *out, int max_n) {
     }
     n++;
   }
-  /* Sort: upcoming enabled alarms (earliest first), then enabled without time, then disabled by clock time */
-  for (int i = 0; i < n; i++) {
-    for (int j = i + 1; j < n; j++) {
-      int grp_i = tmp[i].when > 0 ? 0 : (tmp[i].item.enabled ? 1 : 2);
-      int grp_j = tmp[j].when > 0 ? 0 : (tmp[j].item.enabled ? 1 : 2);
-      bool swap = false;
-      if (grp_j < grp_i) swap = true;
-      else if (grp_j == grp_i) {
-        if (grp_i == 0 && tmp[j].when < tmp[i].when) swap = true;
-        else if (grp_i != 0 && tmp[j].sort_key < tmp[i].sort_key) swap = true;
-      }
-      if (swap) {
-        alarm_sort_t t = tmp[i]; tmp[i] = tmp[j]; tmp[j] = t;
-      }
-    }
-  }
-  if (n > max_n) n = max_n;
-  for (int i = 0; i < n; i++) out[i] = tmp[i].item;
   return n;
 }
 
@@ -703,8 +684,19 @@ void noctis_remote_sleep(bool on) {
  * between, it rings again after the restart (alarms.c rings one missed by up to 30 minutes). */
 static int open_slot = -1;
 static char open_id[33];
+/* NOCTIS merge: a failed save must not be reported as a successful dismissal.
+ * Retry on a timer, never in a loop on the touch or audio path. */
+static uint32_t retry_at;
+static int attempts;
 static void ring_settled(void) {
-  if (open_slot >= 0 && !strcmp(alarm_book()->links[open_slot].id, open_id)) noctis_alarm_rang(open_slot);
+  if (open_slot >= 0 && !strcmp(alarm_book()->links[open_slot].id, open_id) &&
+      !noctis_alarm_rang(open_slot)) {
+    if (!attempts) nx_os_toast("Stop not saved. Retrying", 0);
+    retry_at = lv_tick_get() + 5000;
+    if (++attempts < 3) return;
+    nx_os_toast("Check alarm after restart", 0);
+  }
+  attempts = 0;
   open_slot = -1;
 }
 
@@ -716,6 +708,7 @@ static void ring(void) {
   ringing_tone = noctis_tone(s_ring_slot);
   if (!demo) {
     ring_settled();                                    /* an earlier one still snoozed: this one takes over */
+    attempts = 0;
     open_slot = s_ring_slot;
     snprintf(open_id, sizeof open_id, "%s", alarm_book()->links[open_slot].id);
   }
@@ -751,8 +744,16 @@ static void alarm_engine(lv_timer_t *t) {
     auto_clock = NULL;
   }
   static int tidy; if (++tidy >= 60) { tidy = 0; noctis_alarm_tidy(now); }   /* once a minute */
-  if (!strcmp(nx_os_mode_name(), "boot")) return;       /* the face can't ring yet; a due alarm waits for it */
-  if (open_slot >= 0 && strcmp(nx_os_mode_name(), "alarm") && !nx_os_snooze_time()) ring_settled();
+  /* NOCTIS merge: the UI is ready before this timer starts. A real wake preempts the intro. */
+  /* NOCTIS merge: a moved/deleted one-off is no longer the alarm that
+   * snoozed. Its old countdown must never ring or delete the replacement. */
+  if (open_slot >= 0 && !noctis_alarm_pending(open_slot)) {
+    nx_os_cancel_snooze();
+    open_slot = -1;
+    attempts = 0;
+  }
+  if (open_slot >= 0 && strcmp(nx_os_mode_name(), "alarm") && !nx_os_snooze_time() &&
+      (!attempts || (int32_t)(lv_tick_get() - retry_at) >= 0)) ring_settled();
   int secs = 0, slot = noctis_alarm_poll(now, &secs);
   /* The platform owns snooze in every screen, including Settings where NX is
      paused. A separately scheduled alarm due now takes priority. */
@@ -825,6 +826,9 @@ static bool boot_complete(void) {
   struct tm t; hal_get_time(&t);
   if (t.tm_year >= 125) return false;
   nx_os_force("idle");
+  /* NOCTIS merge: no valid RTC. The time editor pauses NX and must be
+   * visible even if the fallback epoch landed in screen-off hours. */
+  hal_backlight(25);
   page_open(); show_set_time(NULL);
   return true;
 }

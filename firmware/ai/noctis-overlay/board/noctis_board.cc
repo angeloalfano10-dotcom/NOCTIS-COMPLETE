@@ -2,6 +2,7 @@
 // Hardware setup follows the Waveshare 4B board; the screen runs the SleepOS UI (NoctisDisplay)
 // and this file also provides SleepOS's hardware layer (hal.h) on top of the Xiaozhi firmware.
 #include "wifi_board.h"
+#include "settings.h"
 #include "noctis_display.h"
 #include "esp_lcd_st7701.h"
 
@@ -291,6 +292,12 @@ extern "C" void bedside_tick(time_t now, bool editable) {
 class NoctisAudioCodec : public BoxAudioCodec {
 public:
     using BoxAudioCodec::BoxAudioCodec;
+    void Start() override {
+        BoxAudioCodec::Start();
+        // NOCTIS merge: the shared codec substitutes 10 for zero. Respect an
+        // explicit saved mute without writing flash. Wake volume is separate.
+        if (Settings("audio", false).GetInt("output_volume", -1) == 0) SetTemporaryVolume(0);
+    }
     bool InputData(std::vector<int16_t>& data) override {
         bool ok = BoxAudioCodec::InputData(data);
         if (!ok || data.empty()) return ok;
@@ -336,11 +343,19 @@ extern "C" bool noctis_take_noise(void) { return s_noise.exchange(false); }
 
 // Match Waveshare's 4B backlight frequency and polarity. NX already animates
 // each frame. A second 5 ms/step fade lagged behind drags and quick reversals.
+// NOCTIS merge: lifetime is the board's. Avoid repeatedly taking the
+// global C++ static initialization lock on the brightness and status paths.
+class NoctisBacklight;
+static NoctisBacklight* ui_light;
+static WifiManager* ui_wifi;
 class NoctisBacklight final : public PwmBacklight {
 public:
     NoctisBacklight() : PwmBacklight(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_OUTPUT_INVERT, 5000) {}
     void ApplyFrame(uint8_t level) {
         if (esp_timer_is_active(transition_timer_)) esp_timer_stop(transition_timer_);
+        // NOCTIS merge: the initial PWM duty is already zero. Do not detach
+        // and reconnect the active-low pin just to request darkness again.
+        if (!level && !brightness_) return;
         target_brightness_ = brightness_ = level > 100 ? 100 : level;
         if (brightness_ == 0) {
             if (!off_) {
@@ -492,7 +507,7 @@ private:
         esp_lcd_panel_handle_t panel = nullptr;
         ESP_ERROR_CHECK(esp_lcd_new_panel_st7701(panel_io, &panel_config, &panel));
         NoctisDisplay::WatchBuffers(panel);   // NOCTIS merge: before the panel starts sending
-        esp_lcd_panel_init(panel);
+        ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
         s_panel = panel;
         display_ = new NoctisDisplay(panel);
     }
@@ -802,6 +817,12 @@ private:
 
 public:
     NoctisBoard() : boot_button_(BOOT_BUTTON_GPIO) {
+        // NOCTIS merge: set the active-low line high before enabling output,
+        // before bus init, panel reset or the first RGB transfer.
+        ESP_ERROR_CHECK(gpio_set_level(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_OUTPUT_INVERT ? 1 : 0));
+        ESP_ERROR_CHECK(gpio_set_direction(DISPLAY_BACKLIGHT_PIN, GPIO_MODE_OUTPUT));
+        ui_light = static_cast<NoctisBacklight*>(GetBacklight());  // LEDC starts with zero duty.
+        ESP_LOGI("NoctisBoot", "backlight held off before panel init");
         // Reads the device-ID revision from NVS once and caches it (see NoctisIdRev in system_info.cc). It must happen
         // here, on the main task: later callers (events_task, the network tasks) have PSRAM stacks and may not read flash.
         (void)SystemInfo::GetMacAddress();
@@ -817,8 +838,8 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeTools();
+        ui_wifi = &WifiManager::GetInstance();
         noctis_feeds_start();
-        GetBacklight()->SetBrightness(0);         // SleepOS fades it in with the first frame
     }
 
     virtual AudioCodec* GetAudioCodec() override {
@@ -910,7 +931,24 @@ void hal_set_time(const struct tm* t) {
     NoctisSyncClock(tv);
 }
 
-void hal_backlight(uint8_t percent) { static_cast<NoctisBacklight*>(Board::GetInstance().GetBacklight())->ApplyFrame(percent); }
+// NOCTIS merge: only the LVGL task changes these. Defer any positive level
+// until a full UI frame has been accepted by scan-out.
+static uint8_t pending_light;
+static bool light_ready;
+void hal_backlight(uint8_t percent) {
+    pending_light = percent;
+    if (!light_ready) return;
+    static bool lit;
+    if (percent && !lit) {
+        lit = true;
+        ESP_LOGI("NoctisBoot", "first light %u%%", static_cast<unsigned>(percent));
+    }
+    ui_light->ApplyFrame(percent);
+}
+void noctis_light_ready(void) {
+    light_ready = true;
+    hal_backlight(pending_light);
+}
 int hal_volume_get(void) { return Board::GetInstance().GetAudioCodec()->output_volume(); }
 void hal_alarm_volume(int volume) {
     static_cast<NoctisAudioCodec*>(Board::GetInstance().GetAudioCodec())->SetTemporaryVolume(volume);
@@ -1064,7 +1102,15 @@ bool hal_settings_load(const char* key, void* buf, size_t len) {
     nvs_handle_t h;
     if (nvs_open("sleepos", NVS_READONLY, &h) != ESP_OK) return false;
     size_t l = len;
-    bool ok = nvs_get_blob(h, key, buf, &l) == ESP_OK && l == len;
+    // NOCTIS merge: a native u64 is one NVS entry, with no blob index.
+    bool ok;
+    if (len == sizeof(uint64_t) && !strcmp(key, "alarm_sw1")) {
+        uint64_t word;
+        ok = nvs_get_u64(h, key, &word) == ESP_OK;
+        if (ok) memcpy(buf, &word, sizeof word);
+    } else {
+        ok = nvs_get_blob(h, key, buf, &l) == ESP_OK && l == len;
+    }
     nvs_close(h);
     return ok;
 }
@@ -1076,9 +1122,15 @@ bool hal_settings_save(const char* key, const void* buf, size_t len) {
         ESP_LOGE(TAG, "hal_settings_save(%s): nvs_open failed: %s", key ? key : "?", esp_err_to_name(err));
         return false;
     }
-    err = nvs_set_blob(h, key, buf, len);
+    if (len == sizeof(uint64_t) && !strcmp(key, "alarm_sw1")) {
+        uint64_t word;
+        memcpy(&word, buf, sizeof word);
+        err = nvs_set_u64(h, key, word);
+    } else {
+        err = nvs_set_blob(h, key, buf, len);
+    }
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "hal_settings_save(%s): nvs_set_blob failed: %s", key ? key : "?", esp_err_to_name(err));
+        ESP_LOGE(TAG, "hal_settings_save(%s): NVS write failed: %s", key ? key : "?", esp_err_to_name(err));
         nvs_close(h);
         return false;
     }
@@ -1289,7 +1341,7 @@ int hal_wifi_status(void) {
 }
 
 const char* hal_wifi_name(void) {
-    std::string n = WifiManager::GetInstance().GetSsid();
+    std::string n = ui_wifi ? ui_wifi->GetSsid() : std::string();
     if (!n.empty()) snprintf(s_wifi_name, sizeof s_wifi_name, "%s", n.c_str());
     return s_wifi_name;
 }
@@ -1559,7 +1611,7 @@ void nxb_wifi_closed(void) {
                                         2, nullptr, 0, MALLOC_CAP_SPIRAM) != pdPASS)
         Application::GetInstance().Schedule([generation]() { close_picker(generation); });
 }
-bool nxb_wifi_connected(void) { return WifiManager::GetInstance().IsConnected(); }
+bool nxb_wifi_connected(void) { return ui_wifi && ui_wifi->IsConnected(); }
 }
 
 /* ---------------------------------------------------------------- weather and calendar for the clock pages */
@@ -1640,12 +1692,20 @@ static const char* wmo_text(int c) {
 
 static bool assistant_idle() { return Application::GetInstance().GetDeviceState() == kDeviceStateIdle; }
 
+// NOCTIS merge: opening a TLS connection is expensive on the S3. Defer
+// routine requests until touch settles. Never interrupt a reply or a call.
+extern "C" bool noctis_recent_touch(void);
+static void wait_for_quiet_ui() {
+    while (noctis_recent_touch()) vTaskDelay(pdMS_TO_TICKS(100));
+}
+
 static void feeds_task(void*) {
     float lat = 0, lon = 0;
     char city[24] = "";
     int round = 0;
     vTaskDelay(pdMS_TO_TICKS(10000));                      // the UI is up by then
     for (;; round++) {
+        wait_for_quiet_ui();
         // online, the assistant connected (it has been idle once) and not in a conversation
         if (!WifiManager::GetInstance().IsConnected() || !assistant_idle() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(5000)); round = -1; continue; }
         if (round == 0) {                                   // first time online: let the assistant finish connecting
@@ -1858,6 +1918,7 @@ static void events_task(void*) {
     std::string url = std::string(NOCTIS_RELAY) + topic + "/json?poll=1&since=latest";
     bool settled = false;
     bool calendar_due = true;
+    int64_t deferred_at = 0;
     for (;;) {
         // online and the assistant connected (its own TLS start-up needs the memory first), not in a conversation
         if (!WifiManager::GetInstance().IsConnected() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
@@ -1868,12 +1929,31 @@ static void events_task(void*) {
             ESP_LOGI(TAG, "calendar: disconnect %s", s_cal_unlink ? "not sent (retrying)" : "sent to the bridge");
         }
         if (!settled) { settled = true; if (!s_cal_watch) { vTaskDelay(pdMS_TO_TICKS(4000)); continue; } }
+        // Do not block an active phone exchange or Calendar linking.
+        // Keep the request pending and recheck connectivity after a delay.
+        if (!s_cal_watch && !bedside::interacting() && noctis_recent_touch()) {
+            const auto now = esp_timer_get_time();
+            if (!deferred_at) deferred_at = now;
+            if (now - deferred_at < 15000000LL) {  // cap delay for a newly opened phone
+                vTaskDelay(pdMS_TO_TICKS(100));
+                continue;
+            }
+        }
+        deferred_at = 0;
         bedside::poll();
         static int64_t next_calendar;
         if (!calendar_due && !s_cal_watch && esp_timer_get_time() < next_calendar) {
             calendar_due = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(bedside::pollGapMs()));
             continue;
         }
+        // Leave a pending calendar fetch queued while the user is tapping.
+        // Continue polling for phone commands even in a prolonged burst.
+        if (!s_cal_watch && noctis_recent_touch()) {
+            calendar_due = true;
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000));
+            continue;
+        }
+        if (!assistant_idle() || noctis_update_busy()) continue;
         next_calendar = esp_timer_get_time() + 1800000000LL;
         std::string body;
         if (!topic.empty() && feed_get(url, body) == 200) {

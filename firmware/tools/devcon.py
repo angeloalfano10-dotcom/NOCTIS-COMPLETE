@@ -78,6 +78,15 @@ def command(s, cmd):
         kind = {"snap": False, "snapfb": True, "snapcmpfb": "cmpfb", "snapcmplv": "cmplv", "snapcap": "cap"}[parts[0]]
         snap(s, parts[1] if len(parts) > 1 else "snap.png", kind)
         return
+    # NOCTIS merge: include lifetime panel and input counters in bench checks.
+    if parts[0] in ("health", "panel"):
+        tag = parts[0].upper() + " "
+        s.write((parts[0] + "\n").encode())
+        _, rest = read_until(s, tag.encode(), 5)
+        while b"\n" not in rest:
+            rest += s.read(64)
+        print(tag + rest.split(b"\n", 1)[0].decode(errors="replace"))
+        return
     if parts[0] == "cmp":
         s.write(b"cmp\n")
         _, rest = read_until(s, b"CMP", 10)

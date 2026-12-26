@@ -1,5 +1,41 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3b9df7e..b95d719 100755
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -11,3 +11,31 @@ idf_build_set_property(MINIMAL_BUILD ON)
+ 
+ set(PROJECT_VER "2.5.3")
+ project(xiaozhi)
++
++# Only the reconnect path should consume the station scan results. The
++# NOCTIS picker reads its own results while connected. Generate a build
++# copy to leave the managed component (including its checksum) untouched.
++if(CONFIG_BOARD_TYPE_NOCTIS)
++    idf_component_get_property(wifi_lib 78__esp-wifi-connect COMPONENT_LIB)
++    idf_component_get_property(wifi_dir 78__esp-wifi-connect COMPONENT_DIR)
++    # NOCTIS builds its own copy of this file (fast reconnect), made from 3.3.3. Stop if the
++    # component moved on, so that upstream fixes are merged by hand and not silently lost.
++    # The second hash is a tree where the component file itself was edited in place.
++    set(station "${CMAKE_CURRENT_LIST_DIR}/main/boards/noctis/wifi/wifi_station.cc")
++    file(SHA256 "${wifi_dir}/wifi_station.cc" wifi_hash)
++    if(NOT wifi_hash MATCHES "^(f68c2a3c46ca57d1485372f07ecbc90005d8fa79d9b088e5ca8230c9a2f2a7cd|b9cfc20a8bd65602a28dbbe5287e1aaeb5813641cb06ab52d5e5bd1439fe33ec)$")
++        message(FATAL_ERROR "esp-wifi-connect changed: merge it into main/boards/noctis/wifi/wifi_station.cc")
++    endif()
++    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${station}" "${wifi_dir}/wifi_station.cc")
++    file(READ "${station}" station_src)
++    string(REPLACE "this_->HandleScanResult();" "if (!this_->IsConnected()) this_->HandleScanResult();"
++           station_fixed "${station_src}")
++    if(station_src STREQUAL station_fixed)
++        message(FATAL_ERROR "Review the NOCTIS station scan hook for this Wi-Fi component version")
++    endif()
++    get_target_property(wifi_src ${wifi_lib} SOURCES)
++    list(FILTER wifi_src EXCLUDE REGEX "(^|/)wifi_station[.]cc$")
++    set(fixed "${CMAKE_BINARY_DIR}/noctis_wifi_station.cc")
++    file(CONFIGURE OUTPUT "${fixed}" CONTENT "${station_fixed}" @ONLY)
++    set_property(TARGET ${wifi_lib} PROPERTY SOURCES ${wifi_src} "${fixed}")
++endif()
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index f0a1281..5e16297 100644
+index 0f4789b..74ac1f0 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
 @@ -383,6 +383,13 @@ elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_43C)
@@ -85,9 +121,10 @@ index f0a1281..5e16297 100644
          list(APPEND BUILD_ARGS "--extra_files" "${DEFAULT_ASSETS_EXTRA_FILES}")
      endif()
 diff --git a/main/Kconfig.projbuild b/main/Kconfig.projbuild
+index bb7b2c2..5a6b8c1 100644
 --- a/main/Kconfig.projbuild
 +++ b/main/Kconfig.projbuild
-@@ -596,6 +596,9 @@
+@@ -596,6 +596,9 @@ choice BOARD_TYPE
      config BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_LCD_3_5B
          bool "Waveshare ESP32-S3-Touch-LCD-3.5B"
          depends on IDF_TARGET_ESP32S3
@@ -98,9 +135,100 @@ diff --git a/main/Kconfig.projbuild b/main/Kconfig.projbuild
          bool "Waveshare ESP32-S3-Touch-LCD-4B"
          depends on IDF_TARGET_ESP32S3
 diff --git a/main/application.cc b/main/application.cc
+index 9dd16e1..0a5357f 100644
 --- a/main/application.cc
 +++ b/main/application.cc
-@@ -370,7 +370,9 @@
+@@ -73,44 +73,11 @@ void Application::Initialize() {
+     // Print board name/version info
+     display->SetChatMessage("system", SystemInfo::GetUserAgent().c_str());
+ 
+-    // Setup the audio service
+-    auto codec = board.GetAudioCodec();
+-    audio_service_.Initialize(codec);
+-    audio_service_.Start();
+-    ESP_LOGI(TAG, "After board/audio init");
+-    SystemInfo::PrintHeapStats();
+-
+-    AudioServiceCallbacks callbacks;
+-    callbacks.on_send_queue_available = [this]() {
+-        xEventGroupSetBits(event_group_, MAIN_EVENT_SEND_AUDIO);
+-    };
+-    callbacks.on_wake_word_detected = [this](const std::string& wake_word) {
+-        xEventGroupSetBits(event_group_, MAIN_EVENT_WAKE_WORD_DETECTED);
+-    };
+-    callbacks.on_vad_change = [this](bool speaking) {
+-        xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
+-    };
+-    callbacks.on_playback_drained = [this]() {
+-        xEventGroupSetBits(event_group_, MAIN_EVENT_PLAYBACK_DRAINED);
+-    };
+-    callbacks.on_playback_progress = [this](uint32_t playback_id, uint32_t media_position_ms) {
+-        notify_player_.OnPlaybackProgress(playback_id, media_position_ms);
+-    };
+-    audio_service_.SetCallbacks(callbacks);
+-
+-    // Add state change listeners
++    // Add state change listeners before StartNetwork() in case config mode activates immediately
+     state_machine_.AddStateChangeListener([this](DeviceState old_state, DeviceState new_state) {
+         xEventGroupSetBits(event_group_, MAIN_EVENT_STATE_CHANGED);
+     });
+ 
+-    // Start the clock timer to update the status bar
+-    esp_timer_start_periodic(clock_timer_handle_, 1000000);
+-
+-    // Add MCP common tools (only once during initialization)
+-    auto& mcp_server = McpServer::GetInstance();
+-    mcp_server.AddCommonTools();
+-    mcp_server.AddUserOnlyTools();
+-
+     // Set network event callback for UI updates and network state handling
+     board.SetNetworkEventCallback([this](NetworkEvent event, const std::string& data) {
+         auto display = Board::GetInstance().GetDisplay();
+@@ -171,9 +138,42 @@ void Application::Initialize() {
+         }
+     });
+ 
+-    // Start network asynchronously
++    // Start network asynchronously in parallel with audio/MCP initialization
+     board.StartNetwork();
+ 
++    // Setup the audio service
++    auto codec = board.GetAudioCodec();
++    audio_service_.Initialize(codec);
++    audio_service_.Start();
++    ESP_LOGI(TAG, "After board/audio init");
++    SystemInfo::PrintHeapStats();
++
++    AudioServiceCallbacks callbacks;
++    callbacks.on_send_queue_available = [this]() {
++        xEventGroupSetBits(event_group_, MAIN_EVENT_SEND_AUDIO);
++    };
++    callbacks.on_wake_word_detected = [this](const std::string& wake_word) {
++        xEventGroupSetBits(event_group_, MAIN_EVENT_WAKE_WORD_DETECTED);
++    };
++    callbacks.on_vad_change = [this](bool speaking) {
++        xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
++    };
++    callbacks.on_playback_drained = [this]() {
++        xEventGroupSetBits(event_group_, MAIN_EVENT_PLAYBACK_DRAINED);
++    };
++    callbacks.on_playback_progress = [this](uint32_t playback_id, uint32_t media_position_ms) {
++        notify_player_.OnPlaybackProgress(playback_id, media_position_ms);
++    };
++    audio_service_.SetCallbacks(callbacks);
++
++    // Start the clock timer to update the status bar
++    esp_timer_start_periodic(clock_timer_handle_, 1000000);
++
++    // Add MCP common tools (only once during initialization)
++    auto& mcp_server = McpServer::GetInstance();
++    mcp_server.AddCommonTools();
++    mcp_server.AddUserOnlyTools();
++
+     // Update the status bar immediately to show the network state
+     display->UpdateStatusBar(true);
+ }
+@@ -370,7 +370,9 @@ void Application::HandleActivationDoneEvent() {
      if (!has_error) {
          Schedule([this]() {
              // Play the success sound to indicate the device is ready
@@ -110,7 +238,7 @@ diff --git a/main/application.cc b/main/application.cc
          });
      }
  }
-@@ -750,6 +752,16 @@
+@@ -750,6 +752,16 @@ void Application::ShowActivationCode(const std::string& code, const std::string&
           digit_sound{'6', Lang::Sounds::OGG_6}, digit_sound{'7', Lang::Sounds::OGG_7},
           digit_sound{'8', Lang::Sounds::OGG_8}, digit_sound{'9', Lang::Sounds::OGG_9}}};
  
@@ -127,7 +255,7 @@ diff --git a/main/application.cc b/main/application.cc
      // This sentence uses 9KB of SRAM, so we need to wait for it to finish
      Alert(Lang::Strings::ACTIVATION, message.c_str(), "link", Lang::Sounds::OGG_ACTIVATION);
  
-@@ -769,9 +781,14 @@
+@@ -769,9 +781,14 @@ void Application::Alert(const char* status, const char* message, const char* emo
      display->SetStatus(status);
      display->SetEmotion(emotion);
      display->SetChatMessage("system", message);
@@ -142,7 +270,7 @@ diff --git a/main/application.cc b/main/application.cc
  }
  
  void Application::DismissAlert() {
-@@ -1061,8 +1078,14 @@
+@@ -1061,8 +1078,14 @@ void Application::HandleStateChangedEvent() {
  
              if (listening_mode_ != kListeningModeRealtime) {
                  audio_service_.EnableVoiceProcessing(false);
@@ -157,7 +285,7 @@ diff --git a/main/application.cc b/main/application.cc
              }
              audio_service_.ResetDecoder();
              break;
-@@ -1082,6 +1105,10 @@
+@@ -1082,6 +1105,10 @@ void Application::HandleStateChangedEvent() {
  }
  
  void Application::ShowStartupWakeWordHint() {
@@ -169,9 +297,44 @@ diff --git a/main/application.cc b/main/application.cc
      // Wait for it before adding the hint, or ClearChatMessages() would erase it.
      if (!pending_startup_wake_word_hint_ ||
 diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
+index 358a094..db5bbd1 100644
 --- a/main/audio/audio_service.cc
 +++ b/main/audio/audio_service.cc
-@@ -161,6 +161,18 @@
+@@ -123,6 +123,25 @@ void AudioService::Start() {
+     esp_timer_start_periodic(audio_power_timer_, 1000000);
+ 
+ #if CONFIG_USE_AUDIO_PROCESSOR
++#if CONFIG_BOARD_TYPE_NOCTIS
++    // NOCTIS: measured peak ~1.77 KB (input) and ~1.18 KB (output); trimming keeps >1.3 KB headroom each
++    // and frees +4.6 KB contiguous internal SRAM so EspTcp (4 KB receive task) never fails with ENOMEM.
++    xTaskCreatePinnedToCore(
++        [](void* arg) {
++            AudioService* audio_service = (AudioService*)arg;
++            audio_service->AudioInputTask();
++            vTaskDelete(NULL);
++        },
++        "audio_input", 3072, this, 8, &audio_input_task_handle_, 0);
++
++    xTaskCreate(
++        [](void* arg) {
++            AudioService* audio_service = (AudioService*)arg;
++            audio_service->AudioOutputTask();
++            vTaskDelete(NULL);
++        },
++        "audio_output", 2560, this, 4, &audio_output_task_handle_);
++#else
+     /* Start the audio input task */
+     xTaskCreatePinnedToCore(
+         [](void* arg) {
+@@ -140,6 +159,7 @@ void AudioService::Start() {
+             vTaskDelete(NULL);
+         },
+         "audio_output", 2048 * 2, this, 4, &audio_output_task_handle_);
++#endif
+ #else
+     /* Start the audio input task */
+     xTaskCreate(
+@@ -161,6 +181,18 @@ void AudioService::Start() {
  #endif
  
      /* Start the opus codec task */
@@ -190,7 +353,7 @@ diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
      xTaskCreate(
          [](void* arg) {
              AudioService* audio_service = (AudioService*)arg;
-@@ -168,6 +180,7 @@
+@@ -168,6 +200,7 @@ void AudioService::Start() {
              vTaskDelete(NULL);
          },
          "opus_codec", 2048 * 12, this, 2, &opus_codec_task_handle_);
@@ -198,7 +361,7 @@ diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
  }
  
  void AudioService::Stop() {
-@@ -606,8 +619,9 @@
+@@ -606,8 +639,9 @@ void AudioService::PushTaskToEncodeQueue(AudioTaskType type, std::vector<int16_t
      }
  }
  
@@ -209,7 +372,7 @@ diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
      const uint32_t generation = playback_generation_;
      if (audio_decode_queue_.size() >= MAX_DECODE_PACKETS_IN_QUEUE) {
          if (wait) {
-@@ -765,7 +779,7 @@
+@@ -765,7 +799,7 @@ void AudioService::EnableDeviceAec(bool enable) {
  
  void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) { callbacks_ = callbacks; }
  
@@ -218,7 +381,7 @@ diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
      if (!codec_->output_enabled()) {
          esp_timer_stop(audio_power_timer_);
          esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
-@@ -777,13 +791,14 @@
+@@ -777,13 +811,14 @@ void AudioService::PlaySound(const std::string_view& ogg) {
  
      auto demuxer = std::make_unique<OggDemuxer>();
      demuxer->OnPacket(
@@ -236,9 +399,10 @@ diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
      demuxer->Reset();
      demuxer->Process(buf, size);
 diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
+index b79d033..b18ecc5 100644
 --- a/main/audio/audio_service.h
 +++ b/main/audio/audio_service.h
-@@ -142,9 +142,10 @@
+@@ -142,9 +142,10 @@ public:
  
      void SetCallbacks(AudioServiceCallbacks& callbacks);
  
@@ -251,23 +415,11 @@ diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
      bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
      void ResetDecoder();
      void SetModelsList(srmodel_list_t* models_list);
-diff --git a/main/audio/codecs/box_audio_codec.h b/main/audio/codecs/box_audio_codec.h
---- a/main/audio/codecs/box_audio_codec.h
-+++ b/main/audio/codecs/box_audio_codec.h
-@@ -38,6 +38,9 @@
-     virtual ~BoxAudioCodec();
- 
-     virtual void SetOutputVolume(int volume) override;
-+#if CONFIG_BOARD_TYPE_NOCTIS
-+    void SetTemporaryVolume(int volume);
-+#endif
-     virtual void EnableInput(bool enable) override;
-     virtual void EnableOutput(bool enable) override;
- };
 diff --git a/main/audio/codecs/box_audio_codec.cc b/main/audio/codecs/box_audio_codec.cc
+index 5210ecb..abebb32 100644
 --- a/main/audio/codecs/box_audio_codec.cc
 +++ b/main/audio/codecs/box_audio_codec.cc
-@@ -185,6 +185,16 @@
+@@ -185,6 +185,16 @@ void BoxAudioCodec::CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gpio_
      ESP_LOGI(TAG, "Duplex channels created");
  }
  
@@ -284,10 +436,25 @@ diff --git a/main/audio/codecs/box_audio_codec.cc b/main/audio/codecs/box_audio_
  void BoxAudioCodec::SetOutputVolume(int volume) {
      ESP_ERROR_CHECK(esp_codec_dev_set_out_vol(output_dev_, volume));
      AudioCodec::SetOutputVolume(volume);
+diff --git a/main/audio/codecs/box_audio_codec.h b/main/audio/codecs/box_audio_codec.h
+index 3f85ed5..82278ba 100644
+--- a/main/audio/codecs/box_audio_codec.h
++++ b/main/audio/codecs/box_audio_codec.h
+@@ -38,6 +38,9 @@ public:
+     virtual ~BoxAudioCodec();
+ 
+     virtual void SetOutputVolume(int volume) override;
++#if CONFIG_BOARD_TYPE_NOCTIS
++    void SetTemporaryVolume(int volume);
++#endif
+     virtual void EnableInput(bool enable) override;
+     virtual void EnableOutput(bool enable) override;
+ };
 diff --git a/main/audio/engines/afe_audio_engine.cc b/main/audio/engines/afe_audio_engine.cc
+index e245876..2e2e13f 100644
 --- a/main/audio/engines/afe_audio_engine.cc
 +++ b/main/audio/engines/afe_audio_engine.cc
-@@ -225,14 +225,23 @@
+@@ -225,14 +225,23 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
          return false;
      }
  
@@ -313,9 +480,10 @@ diff --git a/main/audio/engines/afe_audio_engine.cc b/main/audio/engines/afe_aud
          ESP_LOGE(TAG, "Failed to create AFE processing task, internal free=%u largest=%u",
                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
+index 5b3721d..375e942 100644
 --- a/main/boards/common/wifi_board.cc
 +++ b/main/boards/common/wifi_board.cc
-@@ -54,7 +54,11 @@
+@@ -54,7 +54,11 @@ void WifiBoard::StartNetwork() {
  
      // Initialize WiFi manager
      WifiManagerConfig config;
@@ -327,7 +495,7 @@ diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
      config.language = Lang::CODE;
      config.show_ota_config = true;
      config.show_sleep_config = true;
-@@ -161,10 +165,17 @@
+@@ -161,10 +165,17 @@ void WifiBoard::SetNetworkEventCallback(NetworkEventCallback callback) {
  
  void WifiBoard::OnWifiConnectTimeout(void* arg) {
      auto* board = static_cast<WifiBoard*>(arg);
@@ -345,7 +513,7 @@ diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
  }
  
  void WifiBoard::StartWifiConfigMode() {
-@@ -176,6 +187,9 @@
+@@ -176,6 +187,9 @@ void WifiBoard::StartWifiConfigMode() {
  
      wifi_manager.StartConfigAp();
  
@@ -356,9 +524,10 @@ diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
      Application::GetInstance().Schedule([&wifi_manager]() {
          std::string hint = Lang::Strings::CONNECT_TO_HOTSPOT;
 diff --git a/main/ota.cc b/main/ota.cc
+index 124d333..278789d 100644
 --- a/main/ota.cc
 +++ b/main/ota.cc
-@@ -216,7 +216,12 @@
+@@ -216,7 +216,12 @@ NetworkResult<> Ota::CheckVersion() {
              
              tv.tv_sec = (time_t)(ts / 1000);  // 转换毫秒为秒
              tv.tv_usec = (suseconds_t)((long long)ts % 1000) * 1000;  // 剩余的毫秒转换为微秒
@@ -371,35 +540,8 @@ diff --git a/main/ota.cc b/main/ota.cc
              has_server_time_ = true;
          }
      } else {
-diff --git a/CMakeLists.txt b/CMakeLists.txt
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -11,3 +11,24 @@
- 
- set(PROJECT_VER "2.5.3")
- project(xiaozhi)
-+
-+# Only the reconnect path should consume the station scan results. The
-+# NOCTIS picker reads its own results while connected. Generate a build
-+# copy to leave the managed component (including its checksum) untouched.
-+if(CONFIG_BOARD_TYPE_NOCTIS)
-+    idf_component_get_property(wifi_lib 78__esp-wifi-connect COMPONENT_LIB)
-+    idf_component_get_property(wifi_dir 78__esp-wifi-connect COMPONENT_DIR)
-+    set(station "${wifi_dir}/wifi_station.cc")
-+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${station}")
-+    file(READ "${station}" station_src)
-+    string(REPLACE "this_->HandleScanResult();" "if (!this_->IsConnected()) this_->HandleScanResult();"
-+           station_fixed "${station_src}")
-+    if(station_src STREQUAL station_fixed)
-+        message(FATAL_ERROR "Review the NOCTIS station scan hook for this Wi-Fi component version")
-+    endif()
-+    get_target_property(wifi_src ${wifi_lib} SOURCES)
-+    list(FILTER wifi_src EXCLUDE REGEX "(^|/)wifi_station[.]cc$")
-+    set(fixed "${CMAKE_BINARY_DIR}/noctis_wifi_station.cc")
-+    file(CONFIGURE OUTPUT "${fixed}" CONTENT "${station_fixed}" @ONLY)
-+    set_property(TARGET ${wifi_lib} PROPERTY SOURCES ${wifi_src} "${fixed}")
-+endif()
 diff --git a/main/system_info.cc b/main/system_info.cc
+index c4a6077..966f8d2 100644
 --- a/main/system_info.cc
 +++ b/main/system_info.cc
 @@ -9,6 +9,9 @@
@@ -412,7 +554,7 @@ diff --git a/main/system_info.cc b/main/system_info.cc
  #if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_XIAOZHI_NETWORK_ETHERNET
  #include "esp_wifi_remote.h"
  #endif
-@@ -32,6 +35,30 @@
+@@ -32,6 +35,30 @@ size_t SystemInfo::GetFreeHeapSize() {
      return esp_get_free_heap_size();
  }
  
@@ -443,7 +585,7 @@ diff --git a/main/system_info.cc b/main/system_info.cc
  std::string SystemInfo::GetMacAddress() {
      uint8_t mac[6];
  #if CONFIG_XIAOZHI_NETWORK_ETHERNET
-@@ -41,6 +68,12 @@
+@@ -41,6 +68,12 @@ std::string SystemInfo::GetMacAddress() {
  #else
      esp_read_mac(mac, ESP_MAC_WIFI_STA);
  #endif

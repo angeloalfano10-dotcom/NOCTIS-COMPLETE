@@ -8,11 +8,6 @@ static uint16_t *aurora_buf;
 static lv_image_dsc_t aurora_dsc;
 static uint32_t aurora_key = 0xFFFFFFFFu;
 static lv_obj_t *aurora_img[3]; /* controls, cards, brief */
-static lv_color_t aurora_cur_c1, aurora_cur_c2, aurora_tgt_c1, aurora_tgt_c2;
-static float aurora_cur_int, aurora_tgt_int;
-static bool aurora_init, aurora_ctl_wait;
-static uint32_t aurora_ctl_t0;
-
 /* Dual-tone Bayer-dithered bottom aurora glow (inspired by the Talking to AI animation) */
 static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity) {
   int q = (int)(clampf(intensity, 0.f, 1.5f) * 32.f);
@@ -83,54 +78,6 @@ static void aurora_render(lv_color_t c1, lv_color_t c2, float intensity) {
   }
 }
 
-static void aurora_set_target(lv_color_t c1, lv_color_t c2, float intensity, bool fade_from_zero) {
-  aurora_tgt_c1 = c1;
-  aurora_tgt_c2 = c2;
-  aurora_tgt_int = intensity;
-  if (!aurora_init) {
-    aurora_init = true;
-    aurora_cur_c1 = c1; aurora_cur_c2 = c2;
-    aurora_cur_int = fade_from_zero ? 0.f : intensity;
-  } else if (fade_from_zero) {
-    /* Control Center: aurora stays hidden during top-down slide, then blooms cleanly in from the bottom! */
-    aurora_cur_c1 = c1; aurora_cur_c2 = c2;
-    aurora_cur_int = 0.f;
-  }
-  aurora_render(aurora_cur_c1, aurora_cur_c2, aurora_cur_int);
-}
-
-static bool aurora_animating(void) {
-  if (!aurora_init || (!on_opaque_sheet() && S.m != M_BRIEF) || S.m == M_WIFI || S.m == M_PAIR) return false;
-  if (aurora_ctl_wait) return true;
-  return fabsf(aurora_tgt_int - aurora_cur_int) > 0.015f ||
-         abs((int)aurora_cur_c1.red - (int)aurora_tgt_c1.red) > 4 ||
-         abs((int)aurora_cur_c1.green - (int)aurora_tgt_c1.green) > 4 ||
-         abs((int)aurora_cur_c1.blue - (int)aurora_tgt_c1.blue) > 4 ||
-         abs((int)aurora_cur_c2.red - (int)aurora_tgt_c2.red) > 4 ||
-         abs((int)aurora_cur_c2.green - (int)aurora_tgt_c2.green) > 4 ||
-         abs((int)aurora_cur_c2.blue - (int)aurora_tgt_c2.blue) > 4;
-}
-
-static void aurora_step(float dt, uint32_t now) {
-  if (!aurora_init || (!on_opaque_sheet() && S.m != M_BRIEF) || S.m == M_WIFI || S.m == M_PAIR) return;
-  if (aurora_ctl_wait) {
-    if (nx_display_sliding() || (int32_t)(now - aurora_ctl_t0) < 0) return;
-    aurora_ctl_wait = false;
-  }
-  if (!aurora_animating()) return;
-  static uint32_t last_aurora_ms;
-  uint32_t el = now - last_aurora_ms;
-  if (last_aurora_ms && el < 80u) return;
-  float adt = (last_aurora_ms && el < 500u) ? ((float)el * 0.001f) : dt;
-  last_aurora_ms = now;
-  float k = 1.f - expf(-adt / 0.14f);
-  aurora_cur_c1 = nx_mix(aurora_cur_c1, aurora_tgt_c1, k);
-  aurora_cur_c2 = nx_mix(aurora_cur_c2, aurora_tgt_c2, k);
-  aurora_cur_int += (aurora_tgt_int - aurora_cur_int) * (1.f - expf(-adt / 0.17f));
-  if (fabsf(aurora_tgt_int - aurora_cur_int) < 0.015f) aurora_cur_int = aurora_tgt_int;
-  aurora_render(aurora_cur_c1, aurora_cur_c2, aurora_cur_int);
-}
-
 static lv_obj_t *attach_aurora(lv_obj_t *parent, int slot) {
   lv_obj_t *im = lv_image_create(parent);
   lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -143,23 +90,25 @@ static lv_obj_t *attach_aurora(lv_obj_t *parent, int slot) {
 
 static void sync_sheet_aurora(void) {
   const nx_colors *k = S.col;
-  if (S.night_red) { aurora_set_target(k->aurora_a, k->aurora_b, 0.55f, false); return; }
+  /* NOCTIS merge: share the pre-rendered menu light. Interrupting a
+   * slide never starts another 105,600-pixel background animation.
+   * The greeting has its own light, so hide only its static layer. */
+  if (S.m == M_BRIEF && S.brief_i >= 0 && S.brief_i < S.brief_n && !S.brief_kind[S.brief_i]) {
+    hidden(aurora_img[2], true);
+    return;
+  }
+  if (S.night_red) { aurora_render(k->aurora_a, k->aurora_b, 0.55f); return; }
   switch (S.m) {
     case M_CONTROLS:
-      /* Fade aurora in at the bottom AFTER Control Center lands instead of sliding down with the top sheet! */
-      aurora_ctl_wait = true;
-      aurora_ctl_t0 = lv_tick_get() + 195u;
-      aurora_set_target(k->aurora_a, k->aurora_b, 0.72f, true);
+    case M_CARDS:
+      aurora_render(k->aurora_a, k->aurora_b, 0.58f);
       break;
-    case M_CARDS:    aurora_ctl_wait = false; aurora_set_target(k->amber, k->aurora_b, 0.58f, false); break;
     case M_BRIEF: {
-      aurora_ctl_wait = false;
       int bk = (S.brief_i >= 0 && S.brief_i < S.brief_n) ? S.brief_kind[S.brief_i] : 0;
-      if (bk == 0)      aurora_set_target(lv_color_hex(0xFF9A3C), lv_color_hex(0x8C42C8), 0.f, false);   /* the flowing glow */
-      else if (bk == 1) aurora_set_target(wx_is_cool() ? lv_color_hex(0x2878F0) : lv_color_hex(0xFFB347),
-                                          wx_is_cool() ? lv_color_hex(0x5E44D6) : lv_color_hex(0xF26A5B), 0.72f, false);
-      else if (bk == 2) aurora_set_target(lv_color_hex(0x5A58E8), lv_color_hex(0x2A94F0), 0.68f, false);
-      else              aurora_set_target(lv_color_hex(0x28B8A2), lv_color_hex(0x3B68D8), 0.66f, false);
+      if (bk == 1) aurora_render(wx_is_cool() ? lv_color_hex(0x2878F0) : lv_color_hex(0xFFB347),
+                                          wx_is_cool() ? lv_color_hex(0x5E44D6) : lv_color_hex(0xF26A5B), 0.72f);
+      else if (bk == 2) aurora_render(lv_color_hex(0x5A58E8), lv_color_hex(0x2A94F0), 0.68f);
+      else              aurora_render(lv_color_hex(0x28B8A2), lv_color_hex(0x3B68D8), 0.66f);
       break;
     }
     default: break;

@@ -56,15 +56,36 @@ static int s_front;                       // the buffer on screen
 static SemaphoreHandle_t s_switched;      // given at every frame boundary
 
 enum { SL_NONE, SL_LIFT, SL_DROP, SL_RISE, SL_PUSH_L, SL_PUSH_R, SL_TOP_IN };
-static volatile int s_scan, s_scan_next;  // buffer sent to the panel / from the next frame on
-static volatile uint32_t s_frame_no;
+// NOCTIS merge: the low bit selects the buffer. A new ticket also cancels a
+// pending/running slide. Only the panel ISR acknowledges ownership, at row 0.
+static int s_scan;
+// NOCTIS merge: keep the default LVGL screen off the wire until NX is built.
+extern "C" void noctis_light_ready(void);
+static bool s_ui_ready, s_first_frame;
+static bool s_scan_active;            // only the row ISR writes or reads this
+static uint32_t s_first_scanned;     // published after a complete pass over the UI
+static unsigned s_boot_frames, s_boot_max_ms;
+static int64_t s_boot_last;
+static bool s_boot_done;
+static uint32_t s_request, s_ack;
+static bool s_waiting;
+static unsigned s_stalls;
+// NOCTIS merge: lifetime counters, separate from the five-second log.
+// One writer per counter. USB bench tests take differences across a run.
+static volatile uint32_t s_overruns, s_gaps, s_corrections, s_dropped_edges;
+// NOCTIS merge: sample-to-first-frame timing for USB touch tests (LVGL task).
+static uint32_t s_release_us, s_last_tap_ms, s_tap_frames;
 static volatile int s_sl = SL_NONE, s_sl_next = SL_NONE;   // the slide being shown / to start at the next frame
 static const uint16_t* volatile s_sl_old;
 static const uint16_t* volatile s_sl_new;
 static volatile int s_sl_p;               // its progress (0..1000) in the frame being sent
 static volatile int s_sl_dur_us, s_sl_frames;
 static volatile int64_t s_sl_t0;
-static volatile bool s_sl_end, s_sl_stop;
+static volatile bool s_sl_end;
+// NOCTIS merge: the ISR owns progress. Only change direction on row zero.
+static uint32_t s_reverse;
+static int s_menu_kind;
+static bool s_returning;
 static volatile uint32_t s_fill_max_cyc;  // the longest row fill (CPU cycles) since the last PERF line
 static volatile uint32_t s_fill_late, s_fill_late_slide, s_fill_over, s_fill_n;
 static volatile uint64_t s_fill_cyc;      // all fills' CPU cycles since the last PERF line
@@ -142,6 +163,8 @@ static volatile uint32_t s_bb_swaps;                  // times that happened sin
 static IRAM_ATTR bool first_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, int len, void*) {
     int half = (pos_px / (len / 2)) & 1;
     if (!s_bb[half]) s_bb[half] = static_cast<uint16_t*>(buf);
+    // NOCTIS merge: both startup bounce buffers must carry black even before PSRAM exists.
+    memset(buf, 0, static_cast<size_t>(len));
     return false;
 }
 
@@ -157,17 +180,39 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     int64_t now_us = esp_timer_get_time();
     if (s_fill_last_us && now_us - s_fill_last_us > 3000) {   // a buffer lasts 867 us; vertical blanking makes one ~2.2 ms pause a frame
         s_fill_gap_n = s_fill_gap_n + 1;
+        s_gaps = s_gaps + 1;
         uint32_t gap = static_cast<uint32_t>(now_us - s_fill_last_us);
         if (gap > s_fill_gap_max_us) s_fill_gap_max_us = gap;
     }
     s_fill_last_us = now_us;
     if (pos_px == 0) {
+        // NOCTIS merge: one row-zero acknowledgement starts the first scan.
+        // Only the following boundary confirms that all its rows passed through.
+        if (s_scan_active && !__atomic_load_n(&s_first_scanned, __ATOMIC_RELAXED))
+            __atomic_store_n(&s_first_scanned, 1u, __ATOMIC_RELEASE);
         // Atomic frame boundary: rows 0..479 of every frame come from one consistent buffer & slide offset.
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        s_scan = s_scan_next;
-        if (s_sl_stop) { s_sl = SL_NONE; s_sl_stop = false; }
-        if (s_sl_next != SL_NONE) { s_sl = s_sl_next; s_sl_next = SL_NONE; s_sl_t0 = esp_timer_get_time(); s_sl_frames = 0; }
-        if (s_sl != SL_NONE && !s_sl_end) {
+        uint32_t req = __atomic_load_n(&s_request, __ATOMIC_ACQUIRE);
+        if (req != __atomic_load_n(&s_ack, __ATOMIC_RELAXED)) {
+            s_scan = req & 1;
+            s_scan_active = true;
+            s_sl = SL_NONE;
+            __atomic_store_n(&s_sl_next, SL_NONE, __ATOMIC_RELAXED);
+            __atomic_store_n(&s_ack, req, __ATOMIC_RELEASE);
+        } else {
+            int kind = __atomic_load_n(&s_sl_next, __ATOMIC_ACQUIRE);
+            if (kind != SL_NONE) {
+                s_sl = kind;
+                __atomic_store_n(&s_sl_next, SL_NONE, __ATOMIC_RELAXED);
+                s_sl_t0 = now_us;
+                s_sl_frames = 0;
+                s_sl_p = 0;
+            }
+        }
+        if (s_sl != SL_NONE && __atomic_load_n(&s_reverse, __ATOMIC_ACQUIRE)) {
+            int p = s_sl_p;
+            s_sl_p = p > 340 ? p - 340 : 0;
+            s_sl_end = s_sl_p == 0;
+        } else if (s_sl != SL_NONE && !s_sl_end) {
             int64_t el = esp_timer_get_time() - s_sl_t0;
             int p = el >= s_sl_dur_us ? 1000 : ease_out(static_cast<int>(el * 1000 / s_sl_dur_us));
             s_sl_p = p;
@@ -175,14 +220,16 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
         }
         if (s_cap_on) { s_cap_on = false; s_cap_done = true; }
         else if (s_cap_at >= 0 && s_sl != SL_NONE && s_sl_p >= s_cap_at) { s_cap_on = true; s_cap_at = -1; }
-        s_frame_no = s_frame_no + 1;
         xSemaphoreGiveFromISR(s_switched, &woken);
     }
     uint16_t* d = static_cast<uint16_t*>(buf);
     int half = (pos_px / (len / 2)) & 1;
     if (!s_bb[half]) s_bb[half] = d;
     else if (s_bb[half] != d) {
-        if (!s_bb_odd) s_bb_swaps = s_bb_swaps + 1;
+        if (!s_bb_odd) {
+            s_bb_swaps = s_bb_swaps + 1;
+            s_corrections = s_corrections + 1;
+        }
         s_bb_odd = true;
         d = s_bb[half];
     } else {
@@ -191,7 +238,11 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     uint16_t* const filled = d;
     int sl = s_sl;
     s_fill_n = s_fill_n + 1;
-    if (sl == SL_NONE) {
+    if (!s_scan_active) {
+        // Until the UI is built, both DMA buffers should contain
+        // black. Leave PSRAM bandwidth for fonts and layout construction.
+        memset(d, 0, static_cast<size_t>(len));
+    } else if (sl == SL_NONE) {
         iram_copy_px(d, s_fb[s_scan] + pos_px, static_cast<size_t>(len));
     } else {
         const uint16_t* o = s_sl_old;
@@ -248,6 +299,7 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     s_fill_core = esp_cpu_get_core_id();
     if (c > BOUNCE_BUDGET_US * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {
         s_fill_over = s_fill_over + 1;
+        s_overruns = s_overruns + 1;
     }
     if (c > BOUNCE_WARN_US * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) {
         if (sl != SL_NONE) s_fill_late_slide = s_fill_late_slide + 1;
@@ -256,15 +308,28 @@ static IRAM_ATTR bool fill_rows(esp_lcd_panel_handle_t, void* buf, int pos_px, i
     return woken == pdTRUE;
 }
 
-// Always wait until s_frame_no actually increments so a stale binary semaphore token can never flip mid-scan (tearing).
-static void wait_frame() {
-    uint32_t f = s_frame_no;
-    int tries = 0;
-    while (s_frame_no == f && tries++ < 4) {
-        // A frame takes 22 ms and a flash write can hold it up for over 20 more: giving up after the first 25 ms let
-        // LVGL draw into the buffer still on screen.
+static void refresh_hold(bool on);
+
+// NOCTIS merge: a stale semaphore or a delayed flash erase cannot release
+// the old front buffer. If the panel stalls, leave both buffers alone and
+// keep servicing touch and alarms. The slide timer resumes drawing on ack.
+static bool switch_buffer(int i) {
+    uint32_t ticket = ((__atomic_load_n(&s_request, __ATOMIC_RELAXED) + 2u) & ~1u) | i;
+    __atomic_store_n(&s_request, ticket, __ATOMIC_RELEASE);
+    TickType_t start = xTaskGetTickCount();
+    while (__atomic_load_n(&s_ack, __ATOMIC_ACQUIRE) != ticket) {
+        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(50)) {
+            if (!s_sl_busy) refresh_hold(true);
+            s_waiting = true;
+            ++s_stalls;
+            lv_timer_resume(s_sl_timer);
+            ESP_LOGW(TAG, "SCREEN waiting for panel handoff");
+            return false;
+        }
         xSemaphoreTake(s_switched, pdMS_TO_TICKS(25));
     }
+    s_front = i;
+    return true;
 }
 
 // LVGL draws through the CPU cache, so new pixels can still sit in it, not yet in PSRAM. Write them out before the
@@ -308,10 +373,31 @@ static void present(int i) {
     s_prev2_y1 = s_prev_y1; s_prev2_y2 = s_prev_y2;
     s_prev_y1 = s_dirty_y1; s_prev_y2 = s_dirty_y2;
     s_dirty_y1 = H; s_dirty_y2 = -1;
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    s_scan_next = i;
-    wait_frame();
-    s_front = i;
+    if (!switch_buffer(i)) return;
+    if (s_ui_ready && !s_boot_done) {
+        int64_t now = esp_timer_get_time();
+        if (!s_first_frame) {
+            s_first_frame = true;
+            ESP_LOGI("NoctisBoot", "first UI frame acknowledged");
+        }
+        // The final pose holds still before handoff. Exclude that deliberate pause.
+        bool animating = !strcmp(nx_os_mode_name(), "boot");
+        if (s_boot_last && animating) {
+            unsigned gap = static_cast<unsigned>((now - s_boot_last + 500) / 1000);
+            if (gap > s_boot_max_ms) s_boot_max_ms = gap;
+        }
+        s_boot_last = now;
+        ++s_boot_frames;
+        if (!animating) {
+            s_boot_done = true;
+            ESP_LOGI("NoctisBoot", "ready mode=%s frames=%u max interval=%u ms", nx_os_mode_name(), s_boot_frames, s_boot_max_ms);
+        }
+    }
+    if (s_release_us) {
+        s_last_tap_ms = (static_cast<uint32_t>(esp_timer_get_time()) - s_release_us + 500u) / 1000u;
+        ++s_tap_frames;
+        s_release_us = 0;
+    }
 }
 
 static void flush_cb(lv_display_t* d, const lv_area_t* area, uint8_t* px) {
@@ -320,7 +406,7 @@ static void flush_cb(lv_display_t* d, const lv_area_t* area, uint8_t* px) {
         if (area->y2 > s_dirty_y2) s_dirty_y2 = area->y2;
     }
     // never switch buffers in the middle of a slide (LVGL shouldn't draw then at all, see slide_run)
-    if (lv_display_flush_is_last(d) && !s_sl_busy) present(px == reinterpret_cast<uint8_t*>(s_fb[0]) ? 0 : 1);
+    if (lv_display_flush_is_last(d) && !s_sl_busy && !s_waiting) present(px == reinterpret_cast<uint8_t*>(s_fb[0]) ? 0 : 1);
     lv_display_flush_ready(d);
 }
 
@@ -340,6 +426,11 @@ static void perf_refr_ready(lv_event_t*) {
 }
 static void freeze_watch(lv_timer_t*) {   // the UI task normally comes round every few ms
     static int64_t last;
+    static bool released;
+    if (!released && __atomic_load_n(&s_first_scanned, __ATOMIC_ACQUIRE)) {
+        released = true;
+        noctis_light_ready();
+    }
     int64_t now = esp_timer_get_time();
     if (last && now - last > 400000) ESP_LOGW(TAG, "SCREEN FROZE for %d ms", static_cast<int>((now - last) / 1000));
     last = now;
@@ -414,65 +505,81 @@ static void hand_back() {
     if (d->buf_1 && d->buf_2) d->buf_act = (d->buf_1->data == reinterpret_cast<uint8_t*>(s_fb[s_front])) ? d->buf_2 : d->buf_1;
 }
 
-// Hold LVGL's drawing off for a slide. Pausing its refresh timer alone isn't enough: every change on screen (NOCTIS's
-// eyes keep moving) sends a refresh request that resumes it, and LVGL then copied old areas into the picture being
-// slid in and switched buffers mid-slide (the eyes left behind, pages mixed together). With invalidation off nothing
-// is queued and nothing resumes it; what LVGL had queued is already in the snapshot. At the end: one full redraw.
+// NOCTIS merge: the screen is immutable during scan-out. For a complete menu
+// snapshot we can still collect invalid areas (taps, toasts, feed updates).
+// LV_EVENT_REFR_REQUEST can resume this timer, so guard the actual draw too.
+static void guarded_refresh(lv_timer_t* t) {
+    if (!s_ui_ready || s_sl_busy || s_waiting) { lv_timer_pause(t); return; }
+    lv_display_refr_timer(t);
+}
+
 static void refresh_hold(bool on) {
     lv_display_t* d = lv_display_get_default();
     if (!d) return;
     if (on) {
-        lv_display_enable_invalidation(d, false);
+        if (!s_menu_kind) lv_display_enable_invalidation(d, false);
         d->inv_p = 0;
+        memset(d->inv_area_joined, 0, sizeof(d->inv_area_joined));
         lv_ll_clear(&d->sync_areas);
         if (d->refr_timer) lv_timer_pause(d->refr_timer);
-    } else {
-        lv_display_enable_invalidation(d, true);
-        lv_obj_invalidate(lv_screen_active());         // resumes the refresh timer
-        if (d->refr_timer) lv_timer_ready(d->refr_timer);
+        return;
     }
+    if (!s_menu_kind) lv_display_enable_invalidation(d, true);
+    // Let DIRECT mode copy the finished menu once, excluding any areas
+    // changed during the slide. Other pages and interrupted slides redraw.
+    lv_area_t* sync = nullptr;
+    if (s_menu_kind && !s_returning && !s_waiting && d->render_mode == LV_DISPLAY_RENDER_MODE_DIRECT)
+        sync = static_cast<lv_area_t*>(lv_ll_ins_tail(&d->sync_areas));
+    if (sync) *sync = {0, 0, W - 1, H - 1};
+    else lv_obj_invalidate(lv_screen_active());
+    s_menu_kind = SL_NONE;
+    s_returning = false;
+    __atomic_store_n(&s_reverse, 0u, __ATOMIC_RELEASE);
+    if (d->refr_timer) { lv_timer_resume(d->refr_timer); lv_timer_ready(d->refr_timer); }
 }
 
 // The slide has reached its end (or is cut short): the new picture is in the hidden buffer, which goes on screen; the
 // old buffer gets the same picture so LVGL can carry on drawing only what changes. Called with the LVGL lock held.
-static void slide_finish() {
-    if (!s_sl_busy) return;
-    if (!s_sl_end) {                                       // cut short: jump to the end at the next frame
-        s_sl_dur_us = 0;
-        for (int i = 0; i < 4 && !s_sl_end; i++) wait_frame();
-    }
-    int back = s_front ^ 1;
-    s_scan_next = back;
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    s_sl_stop = true;                                      // both take effect at the same frame boundary
-    wait_frame();
-    s_slide_frames = s_sl_frames;
-    s_slide_ms = static_cast<int>((esp_timer_get_time() - s_sl_t0) / 1000);
-    s_front = back;
+static void resume_drawing() {
+    s_waiting = false;
     s_sl_busy = false;
     lv_timer_pause(s_sl_timer);
     hand_back();
-    // LVGL draws the whole screen into the other buffer from its real state; its double-buffer sync then brings the
-    // shown buffer in step
+    // The next write-back covers both the sync copy and any new drawing.
     s_dirty_y1 = 0; s_dirty_y2 = H - 1;
     s_prev_y1 = 0; s_prev_y2 = H - 1;
     s_prev2_y1 = 0; s_prev2_y2 = H - 1;
     refresh_hold(false);
 }
 
+static void slide_finish() {
+    if (!s_sl_busy || s_waiting) return;
+    if (!switch_buffer(s_returning ? s_front : (s_front ^ 1))) return;
+    s_slide_frames = s_sl_frames;
+    s_slide_ms = static_cast<int>((esp_timer_get_time() - s_sl_t0) / 1000);
+    resume_drawing();
+}
+
 static void slide_tick(lv_timer_t*) {
-    if (s_sl_busy && s_sl_end) slide_finish();
+    if (s_waiting) {
+        uint32_t req = __atomic_load_n(&s_request, __ATOMIC_RELAXED);
+        if (__atomic_load_n(&s_ack, __ATOMIC_ACQUIRE) == req) {
+            s_front = req & 1;
+            resume_drawing();
+        }
+    } else if (s_sl_busy && s_sl_end && (!s_returning || s_sl_p == 0)) slide_finish();
 }
 
 // Draw `obj` (a full-screen screen or sheet) into the hidden buffer and slide it in. Returns at once; LVGL doesn't
 // draw until the slide has finished (~ dur_ms).
-static bool slide_run(lv_obj_t* obj, int kind, int dur_ms) {
+static bool slide_run(lv_obj_t* obj, int kind, int dur_ms, bool menu = false) {
     if (!s_fb[0] || !obj) return false;
     lv_obj_update_layout(obj);
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
     if (a.x1 != 0 || a.y1 != 0 || lv_area_get_width(&a) != W || lv_area_get_height(&a) != H) return false;
     slide_finish();                                        // one still running: end it first
+    if (s_waiting) return false;
     int back = s_front ^ 1;
     int64_t t0 = esp_timer_get_time();
     lv_draw_buf_init(&s_fbuf[back], W, H, LV_COLOR_FORMAT_RGB565, W * 2, s_fb[back], W * H * 2);
@@ -492,9 +599,9 @@ static bool slide_run(lv_obj_t* obj, int kind, int dur_ms) {
     s_sl_dur_us = dur_ms * 1000;
     s_sl_end = false;
     s_sl_busy = true;
+    s_menu_kind = menu ? kind : SL_NONE;
     refresh_hold(true);
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    s_sl_next = kind;                                      // the scan-out starts it at the next frame
+    __atomic_store_n(&s_sl_next, kind, __ATOMIC_RELEASE);                                      // the scan-out starts it at the next frame
     lv_timer_resume(s_sl_timer);
     return true;
 }
@@ -516,7 +623,17 @@ extern "C" bool nx_display_sheet(lv_obj_t* obj, bool up) {
 // 4-way 60 Hz sheet slides: 1=rise from bottom, -1=drop to bottom, 2=drop down from top (Control Center), -2=lift up to top
 extern "C" bool nx_display_sheet_dir(lv_obj_t* obj, int dir) {
     int kind = (dir == 2) ? SL_TOP_IN : (dir == -2) ? SL_LIFT : (dir > 0) ? SL_RISE : SL_DROP;
-    return slide_run(obj ? obj : lv_screen_active(), kind, 180);
+    return slide_run(lv_screen_active(), kind, 108, obj != nullptr);
+}
+
+// NOCTIS merge: a close before the first slide finishes backs out from
+// the currently displayed position. No new snapshot or forced end frame.
+extern "C" bool nx_display_reverse_sheet(int dir) {
+    if (!s_sl_busy || s_waiting || s_returning) return false;
+    if (!((dir == -1 && s_menu_kind == SL_RISE) || (dir == -2 && s_menu_kind == SL_TOP_IN))) return false;
+    s_returning = true;
+    __atomic_store_n(&s_reverse, 1u, __ATOMIC_RELEASE);
+    return true;
 }
 
 // the NOCTIS UI's pages (face <-> clock, the clock's pages): the screen as it is now slides in sideways
@@ -532,10 +649,13 @@ extern "C" bool nx_display_sliding(void) {
 static volatile bool s_release_pending;   // hold-to-talk let go before listening had started
 
 extern "C" bool noctis_take_noise(void);
+extern "C" bool bedside_active(void);
 extern "C" int board_lcd_reinit(bool hw_reset);   // noctis_board.cc
 
-static void state_timer(lv_timer_t*) {
-    auto& app = Application::GetInstance();
+// NOCTIS merge: pass the stable application reference once. Re-entering
+// the C++ static initialization lock every 80 ms blocked this timer on USB tests.
+static void state_timer(lv_timer_t* timer) {
+    auto& app = *static_cast<Application*>(lv_timer_get_user_data(timer));
     DeviceState st = app.GetDeviceState();
     if (noctis_take_noise() && st == kDeviceStateIdle) noctis_noise();   // a loud sound in the room: NOCTIS reacts
     noctis_ai_t ai = NOCTIS_AI_IDLE;
@@ -605,7 +725,7 @@ static int64_t s_con_t0;
 // same queue and LVGL input path as a finger): down 0-80 ms, down again GAP..GAP+80 ms. "tap X Y": one tap at (X, Y).
 extern "C" int nx_os_dbg_touch;
 static volatile int64_t s_vt_t0 = -1;
-static int s_vt_gap, s_vt_x = 240, s_vt_y = 300;
+static int s_vt_gap, s_vt_x = 240, s_vt_y = 300, s_vt_duration = 80;
 #ifndef NOCTIS_DEV_CONSOLE              // the test console on the USB cable: never in the firmware buyers get
 #ifdef NOCTIS_FLEET_BUILD
 #define NOCTIS_DEV_CONSOLE 0
@@ -641,12 +761,46 @@ static void con_exec(void*) {             // on the LVGL task, lock held
         nx_os_dbg_touch = atoi(a1);
         strcpy(s_con_reply, "OK\n");
     } else if (cmd && !strcmp(cmd, "tap2") && a1) {
+        s_vt_duration = 80;
         s_vt_gap = atoi(a1);
         s_vt_x = 240;
         s_vt_y = 300;
         s_vt_t0 = esp_timer_get_time();
         strcpy(s_con_reply, "OK\n");
-    } else if (cmd && !strcmp(cmd, "tap") && a1 && a2) {
+    } else if (cmd && !strcmp(cmd, "panel")) {
+        snprintf(s_con_reply, sizeof s_con_reply,
+                 "PANEL uptime=%u overruns=%u gaps=%u corrections=%u dropped=%u stalls=%u\n",
+                 static_cast<unsigned>(esp_timer_get_time() / 1000), static_cast<unsigned>(s_overruns),
+                 static_cast<unsigned>(s_gaps), static_cast<unsigned>(s_corrections),
+                 static_cast<unsigned>(s_dropped_edges), s_stalls);
+    } else if (cmd && !strcmp(cmd, "health")) {
+        // NOCTIS merge: no names, alarm times or credentials in test output.
+        lv_mem_monitor_t m{};
+        lv_mem_monitor(&m);
+        int used = 0, enabled = 0;
+        const auto* b = alarm_book();
+        for (const auto& a : b->rows) if (a.used) { ++used; if (a.enabled) ++enabled; }
+        snprintf(s_con_reply, sizeof s_con_reply,
+                 "HEALTH mode=%s alarms=%d enabled=%d rev=%u volume=%d LVGL=%uK largest=%uK frame=%u stalls=%u page=%d tapms=%u taps=%u\n",
+                 nx_os_mode_name(), used, enabled, static_cast<unsigned>(b->revision), hal_volume_get(),
+                 static_cast<unsigned>(m.free_size / 1024), static_cast<unsigned>(m.free_biggest_size / 1024),
+                 static_cast<unsigned>(__atomic_load_n(&s_ack, __ATOMIC_ACQUIRE) >> 1), s_stalls, nx_os_glance_index(),
+                 static_cast<unsigned>(s_last_tap_ms), static_cast<unsigned>(s_tap_frames));
+    } else if (cmd && !strcmp(cmd, "ringtest")) {
+        // Exercise the real ring layout without starting audio, changing
+        // volume, scheduling a wake-up or modifying the alarm book.
+        if (strcmp(nx_os_mode_name(), "idle") || nx_os_snooze_time() || bedside_active()) {
+            strcpy(s_con_reply, "BUSY\n");
+        } else {
+            auto* cfg = nx_os_settings();
+            bool sound = cfg->sound;
+            cfg->sound = false;
+            nx_os_ring("Display test");
+            cfg->sound = sound;
+            strcpy(s_con_reply, "OK\n");
+        }
+    } else if (cmd && (!strcmp(cmd, "tap") || !strcmp(cmd, "hold")) && a1 && a2) {
+        s_vt_duration = !strcmp(cmd, "hold") ? 1500 : 80;
         s_vt_gap = -1;
         s_vt_x = atoi(a1);
         s_vt_y = atoi(a2);
@@ -661,7 +815,7 @@ static void con_exec(void*) {             // on the LVGL task, lock held
         s_cap_at = atoi(a1);
         strcpy(s_con_reply, s_cap ? "OK\n" : "CAP no memory\n");
     } else if (cmd && !strcmp(cmd, "cmp")) {   // draw what's pending, then compare the buffer on screen with a fresh drawing
-        if (s_sl_busy) {
+        if (s_sl_busy || s_waiting) {
             strcpy(s_con_reply, "CMP busy (slide)\n");
         } else {
             lv_refr_now(nullptr);
@@ -762,7 +916,7 @@ static void con_exec(void*) {             // on the LVGL task, lock held
                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     } else {
-        strcpy(s_con_reply, "ERR commands: show N [anim] | time N | g N | tap X Y | tap2 GAP | touchlog 0|1 | cpu | snap | wake | mem | pmic | lcd | i2c | vib MS\n");
+        strcpy(s_con_reply, "ERR commands: show N [anim] | time N | g N | tap X Y | hold X Y | tap2 GAP | health | ringtest | touchlog 0|1 | cpu | snap | wake | mem | pmic | lcd | i2c | vib MS\n");
     }
     xSemaphoreGive(s_con_done);
 }
@@ -914,7 +1068,6 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     s_switched = xSemaphoreCreateBinary();
     s_front = 0;
     s_scan = 0;
-    s_scan_next = 0;
     esp_lcd_rgb_panel_event_callbacks_t cbs = {};
     cbs.on_bounce_empty = fill_rows;
     cbs.on_frame_buf_complete = frame_start;
@@ -935,22 +1088,38 @@ NoctisDisplay::NoctisDisplay(esp_lcd_panel_handle_t panel) {
     port_cfg.task_priority = 1;
     port_cfg.task_stack = 7 * 1024;       // measured peak ~5.6 KB with slides/cmp/tiny_ttf (keeps ~1.5 KB headroom)
     port_cfg.task_affinity = 1;
+    port_cfg.task_max_sleep_ms = 16;
     lvgl_port_init(&port_cfg);
 
     lvgl_port_lock(0);
+    // NOCTIS merge: read elapsed time directly. A delayed timer-service
+    // callback must never stop LVGL time or replay seconds of missed ticks.
+    // Preserve the current time origin for timers created by lv_init().
+    static const int64_t origin_us = esp_timer_get_time() - 1000LL * lv_tick_get();
+    lvgl_port_stop();  // retires the port's periodic tick and disables handlers
+    lv_tick_set_cb([]() -> uint32_t {
+        return static_cast<uint32_t>((esp_timer_get_time() - origin_us) / 1000);
+    });
+    lv_timer_enable(true);
     disp_ = lv_display_create(W, H);
     lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(disp_, s_fb[0], s_fb[1], W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+    // NOCTIS merge: scan-out owns buffer zero from reset. LVGL must draw
+    // its first frame in the other buffer, just like every later frame.
+    hand_back();
+    lv_obj_set_style_bg_color(lv_display_get_screen_active(disp_), lv_color_black(), 0);
     lv_display_set_flush_cb(disp_, flush_cb);
     /* Match refr_timer to 16 ms so LVGL never busy-spins against VSync/Wi-Fi/audio and paces frames evenly. */
-    if (disp_->refr_timer) lv_timer_set_period(disp_->refr_timer, 16);
+    if (disp_->refr_timer) {
+        lv_timer_set_period(disp_->refr_timer, 16);
+        lv_timer_set_cb(disp_->refr_timer, guarded_refresh);
+    }
     lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_INVALIDATE_AREA, nullptr);
     lv_display_add_event_cb(disp_, wake_lvgl, LV_EVENT_REFR_REQUEST, nullptr);
     lv_display_add_event_cb(disp_, perf_refr_start, LV_EVENT_REFR_START, nullptr);
     lv_display_add_event_cb(disp_, perf_render_start, LV_EVENT_RENDER_START, nullptr);
     lv_display_add_event_cb(disp_, perf_render_ready, LV_EVENT_RENDER_READY, nullptr);
     lv_display_add_event_cb(disp_, perf_refr_ready, LV_EVENT_REFR_READY, nullptr);
-    lv_timer_create(freeze_watch, 20, nullptr);
     lv_timer_create(perf_log, 5000, nullptr);   // PERF/MEM lines in the serial log while drawing
     // slides need no buffers of their own: the new page is drawn into the hidden frame buffer
     s_sl_timer = lv_timer_create(slide_tick, 4, nullptr);
@@ -965,7 +1134,14 @@ void NoctisDisplay::SetupUI() {
     {
         DisplayLockGuard lock(this);
         noctis_start();
-        lv_timer_create(state_timer, 80, nullptr);
+        // NOCTIS merge: constructing the UI holds the LVGL lock. Begin
+        // monitoring interactive frames once the UI actually exists.
+        lv_timer_create(freeze_watch, 20, nullptr);
+        s_ui_ready = true;
+        lv_obj_invalidate(lv_screen_active());
+        lv_timer_resume(disp_->refr_timer);
+        lv_timer_ready(disp_->refr_timer);
+        lv_timer_create(state_timer, 80, &Application::GetInstance());
     }
     con_start();
     ESP_LOGI(TAG, "internal RAM free %u KB (largest block %u KB)",
@@ -977,10 +1153,18 @@ void NoctisDisplay::SetupUI() {
 // LVGL reads its input between frames, and a frame (or a slide's setup) can take 60-130 ms here: a quick second tap
 // of a double tap fell inside one and was never seen. So a small task reads the touch panel every 10 ms and queues
 // every press and release; LVGL replays them in order (continue_reading), however late it gets to them.
-struct TouchEv { bool down; uint16_t x, y; };
+struct TouchEv { bool down; uint16_t x, y; uint32_t release_us; };
 static esp_lcd_touch_handle_t s_tp;
 static QueueHandle_t s_touch_q;
 static volatile uint32_t s_touch_now;     // the latest reading: bit 31 down, x << 16, y
+
+// NOCTIS merge: feed workers must not ask LVGL for activity under a
+// network lock. Publish only a timestamp, including queued releases.
+static uint32_t s_touch_ms;
+extern "C" bool noctis_recent_touch(void) {
+    uint32_t last = __atomic_load_n(&s_touch_ms, __ATOMIC_RELAXED);
+    return last && static_cast<uint32_t>(esp_timer_get_time() / 1000) - last < 900u;
+}
 
 static void touch_task(void*) {
     bool was = false;
@@ -992,10 +1176,10 @@ static void touch_task(void*) {
         if (s_vt_t0 >= 0) {               // devcon "tap2" / "tap" (gap -1: one tap)
             synthetic = true;
             int ms = static_cast<int>((esp_timer_get_time() - s_vt_t0) / 1000);
-            down = ms < 80 || (ms >= s_vt_gap && ms < s_vt_gap + 80);
+            down = ms < s_vt_duration || (s_vt_gap >= 0 && ms >= s_vt_gap && ms < s_vt_gap + 80);
             x = static_cast<uint16_t>(s_vt_x);
             y = static_cast<uint16_t>(s_vt_y);
-            if (ms > s_vt_gap + 300) s_vt_t0 = -1;
+            if (ms > (s_vt_gap < 0 ? s_vt_duration : s_vt_gap + 80) + 220) s_vt_t0 = -1;
         } else {
             if (esp_lcd_touch_read_data(s_tp) != ESP_OK) continue;
             esp_lcd_touch_point_data_t pt[1] = {};
@@ -1014,14 +1198,20 @@ static void touch_task(void*) {
                 miss_cnt = 0;
             }
         }
+        if (down || was)
+            __atomic_store_n(&s_touch_ms, static_cast<uint32_t>(esp_timer_get_time() / 1000), __ATOMIC_RELAXED);
         if (down != was || (synthetic && !was)) {
             if (down != was) {
-                TouchEv e = {down, x, y};
+                TouchEv e = {down, x, y, synthetic && !down ? static_cast<uint32_t>(esp_timer_get_time()) : 0u};
                 if (xQueueSend(s_touch_q, &e, 0) != pdTRUE) {
+                    s_dropped_edges = s_dropped_edges + 1;
                     TouchEv drop;
                     xQueueReceive(s_touch_q, &drop, 0);
                     xQueueSend(s_touch_q, &e, 0);
                 }
+                // Wake the normal input timer without injecting a second
+                // read. The queue already contains the sampled edge.
+                lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, nullptr);
                 was = down;
             }
         }
@@ -1030,8 +1220,13 @@ static void touch_task(void*) {
 }
 
 static void touch_read(lv_indev_t*, lv_indev_data_t* d) {
-    TouchEv e;
-    if (xQueueReceive(s_touch_q, &e, 0) == pdTRUE) {
+    // NOCTIS merge: only queued edges change contact state. A newer
+    // concurrent sample must not manufacture a second press/release.
+    static TouchEv e{};
+    TouchEv edge;
+    if (xQueueReceive(s_touch_q, &edge, 0) == pdTRUE) {
+        e = edge;
+        s_release_us = e.release_us;
         d->state = e.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
         d->point.x = e.x;
         d->point.y = e.y;
@@ -1039,9 +1234,13 @@ static void touch_read(lv_indev_t*, lv_indev_data_t* d) {
         return;
     }
     uint32_t v = s_touch_now;
-    d->state = (v & 0x80000000u) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    d->point.x = static_cast<int32_t>((v >> 16) & 0x7FFF);
-    d->point.y = static_cast<int32_t>(v & 0xFFFF);
+    if (e.down && (v & 0x80000000u)) {
+        e.x = (v >> 16) & 0x7FFF;
+        e.y = v & 0xFFFF;
+    }
+    d->state = e.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    d->point.x = e.x;
+    d->point.y = e.y;
 }
 
 void NoctisDisplay::AddTouch(esp_lcd_touch_handle_t tp) {

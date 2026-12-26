@@ -89,7 +89,9 @@ static bool fastPoll;
 static bool interacting() { return lastCommand && esp_timer_get_time() - lastCommand < 12000000LL; }
 static int pollGapMs() {
     if (!pollOK) return 10000;
-    if (interacting()) return 2000;
+    // Someone has the app open: keep looking often for two minutes with short requests, so the next tap is quick too.
+    // Only interacting() (12 s) may hold a request open; that costs internal RAM a conversation needs.
+    if (interacting() || (lastCommand && esp_timer_get_time() - lastCommand < 120000000LL)) return 2000;
     return 15000;
 }
 

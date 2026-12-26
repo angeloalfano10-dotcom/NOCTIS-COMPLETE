@@ -105,15 +105,16 @@ int main(int argc, char **argv)
     lv_indev_t *mouse = lv_sdl_mouse_create();
     (void)disp; (void)mouse;
 
+    bool boot_test = argc > 2 && !strcmp(argv[1], "--bootcheck");
     bool wake_test = argc > 1 && !strcmp(argv[1], "--wake");
     bool offline = argc > 2 && !strcmp(argv[1], "--offline");
     bool motion = argc > 2 && !strcmp(argv[1], "--motion");
     bool sunset = argc > 2 && !strcmp(argv[1], "--sunset");
     bool capture = argc > 2 && !strcmp(argv[1], "--intro");
     /* A made-up clock: every touch still goes through LVGL's input path, without waiting for real time. */
-    scripted = wake_test || motion || sunset || (argc > 2 && !strcmp(argv[1], "--flow")) || (argc > 1 && !strcmp(argv[1], "--idletest"));
+    scripted = boot_test || wake_test || motion || sunset || (argc > 2 && !strcmp(argv[1], "--flow")) || (argc > 1 && !strcmp(argv[1], "--idletest"));
     if (capture || scripted) { capture_ms = lv_tick_get(); lv_tick_set_cb(capture_tick); }
-    if (wake_test || motion || sunset || offline || capture) { uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done); }
+    if (boot_test || wake_test || motion || sunset || offline || capture) { uint8_t done = 1; hal_settings_save("onboard", &done, sizeof done); }
     /* The walkthrough and screenshots use an explicitly armed sample alarm. */
     if (argc > 1) {
         noctis_alarm_t sample = { 7, 0, 10, NOCTIS_EVERY_DAY, 0, 0, 0, 1, 1, "" };
@@ -122,6 +123,117 @@ int main(int argc, char **argv)
     noctis_start();
 
 #ifdef NOCTIS_NX
+    /* NOCTIS merge: check the full boot ramp, including a repeated intro,
+     * a queued tap, a late render and a wake that interrupts the intro. */
+    if (boot_test) {
+        extern int hal_sim_backlight(void);
+        extern void noctis_set_night_mode(int mode, bool sleep_now);
+#define BOOT_CHECK(x) do { if (!(x)) { printf("FAIL line %d %s, mode %s, brightness %d\n", __LINE__, #x, nx_os_mode_name(), hal_sim_backlight()); return 1; } } while (0)
+        const int hours[] = {14, 21, 2, 2, 2};
+        struct tm t = {.tm_year=126, .tm_mon=11, .tm_mday=14};
+        BOOT_CHECK(hal_sim_backlight() == 0);
+        for (int i=0; i<5; ++i) {
+            t.tm_hour=hours[i]; hal_set_time(&t);
+            noctis_set_night_mode(i < 3 ? 0 : i-2, false);
+            nx_os_force("boot");
+            int previous=0;
+            for (int ms=0; ms<=1800; ms+=10) {
+                if (ms) run_ms(10);
+                int light=hal_sim_backlight();
+                BOOT_CHECK(light >= previous && light <= previous+10);
+                BOOT_CHECK(ms>80 || light==0);
+                BOOT_CHECK(i!=3 || light<=5);
+                BOOT_CHECK(i!=4 || light==0);
+                previous=light;
+                if (ms==0 || ms==200 || ms==440 || ms==680 || ms==900 || ms==1140 || ms==1370 || ms==1600) {
+                    char path[512]; snprintf(path, sizeof path, "%s/boot_%d_%04d.bmp", argv[2],i,ms);
+                    save_bmp(lv_screen_active(),path);
+                }
+            }
+            BOOT_CHECK(!strcmp(nx_os_mode_name(),i<2?"idle":"sleep"));
+            BOOT_CHECK(i==4 || previous>0);
+            printf("PASS boot %d ends at %d%%\n", i, previous);
+        }
+        t.tm_hour=14; hal_set_time(&t); noctis_set_night_mode(0,false);
+        nx_os_force("boot"); run_ms(450); tap(240,240); run_ms(1350);
+        BOOT_CHECK(nx_os_glance_index()==0);
+        capture_ms+=3700; run_ms(100);
+        BOOT_CHECK(nx_os_glance_index()==0);
+        tap(240,240); run_ms(200); BOOT_CHECK(nx_os_glance_index()==1);
+        nx_os_force("boot"); run_ms(360); capture_ms+=1250; run_ms(100);
+        BOOT_CHECK(!strcmp(nx_os_mode_name(),"idle"));
+        t.tm_hour=7; t.tm_min=0; t.tm_sec=2; hal_set_time(&t);
+        nx_os_force("boot"); run_ms(1100); BOOT_CHECK(!strcmp(nx_os_mode_name(),"alarm"));
+        run_ms(850); BOOT_CHECK(!strcmp(nx_os_mode_name(),"alarm"));
+        puts("PASS early tap, delayed frame, scheduled alarm preempts startup");
+        return 0;
+    }
+    /* NOCTIS merge: run against the simulator's persistent HAL store. */
+    if (argc > 1 && !strcmp(argv[1], "--alarmstorage")) {
+        extern void sim_alarm_reload(void);
+        extern void hal_sim_fail_save(void);
+#define STORE_OK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
+        struct tm d = {.tm_year=126, .tm_mon=11, .tm_mday=14, .tm_hour=6};
+        hal_set_time(&d);
+        time_t seven = mktime(&d) + 3600;
+        for (int i = 0; i < 8; i++) {
+            noctis_alarm_t a = {7, (uint8_t)i, 0, NOCTIS_EVERY_DAY, 0, 0, 0, 1, 1, "Test"};
+            STORE_OK(noctis_alarm_save(i, &a) == i);
+        }
+        alarm_book_t base = *alarm_book(), flash;
+        for (int j = 0; j < 1000; ++j) {
+            int slot = j % 8;
+            noctis_alarm_t a = *noctis_alarm_at(slot);
+            a.enabled ^= 1;
+            STORE_OK(noctis_alarm_save(slot, &a) == slot);
+            alarm_book_t expected = *alarm_book();
+            sim_alarm_reload();
+            STORE_OK(!memcmp(&expected, alarm_book(), sizeof expected));
+            STORE_OK(hal_settings_load("alarm_book3", &flash, sizeof flash) && !memcmp(&flash, &base, sizeof base));
+        }
+        STORE_OK(alarm_book()->revision == base.revision + 1000 && !alarm_replace(&base));
+        printf("PASS 1000 toggles and reloads, %zu-byte book unchanged, stale edits rejected\n", sizeof base);
+        alarm_book_t draft = *alarm_book();
+        draft.rows[0].enabled = 1;
+        hal_sim_fail_save();
+        STORE_OK(!alarm_replace(&draft) && draft.revision == alarm_book()->revision);
+        sim_alarm_reload();
+        STORE_OK(!noctis_alarm_at(0)->enabled && alarm_replace(&draft));
+        draft = *alarm_book();
+        draft.rows[0].label[0] = 'N';
+        draft.tones[0] = 3;
+        hal_sim_fail_save();
+        STORE_OK(!alarm_replace(&draft) && alarm_replace(&draft));
+        sim_alarm_reload();
+        STORE_OK(!memcmp(&draft, alarm_book(), sizeof draft));
+        puts("PASS failed writes, retry, full edit and old switch record");
+        int left = -1;
+        STORE_OK(noctis_alarm_poll(seven, &left) == 0 && noctis_alarm_poll(seven + 1, &left) < 0);
+        draft = *alarm_book();
+        draft.rows[2].minute = 28;
+        STORE_OK(alarm_replace(&draft));
+        sim_alarm_reload();
+        STORE_OK(noctis_alarm_poll(seven + 20, &left) == 0);
+        hal_sim_fail_save();
+        STORE_OK(!noctis_alarm_rang(0) && noctis_alarm_rang(0));
+        sim_alarm_reload();
+        STORE_OK(noctis_alarm_poll(seven + 30, &left) < 0);
+        puts("PASS unrelated saves preserve pending wake, verified Stop survives restart");
+        draft = *alarm_book();
+        for (int i = 0; i < 8; i++) {
+            draft.rows[i].hour = 8;
+            draft.rows[i].minute = 0;
+            draft.rows[i].enabled = 1;
+        }
+        STORE_OK(alarm_replace(&draft));
+        STORE_OK(noctis_alarm_poll(seven + 3600, &left) == 0);
+        STORE_OK(noctis_alarm_poll(seven + 3601, &left) < 0 && noctis_alarm_rang(0));
+        sim_alarm_reload();
+        STORE_OK(noctis_alarm_poll(seven + 3610, &left) < 0);
+        puts("PASS 8 simultaneous alarms wake once");
+#undef STORE_OK
+        return 0;
+    }
     if (wake_test) {
         /* Real SDL events, including the swipe that used to swallow alarm taps. */
 #define WAKE_CHECK(test) do { if (!(test)) { printf("FAIL %s (mode %s, volume %d)\n", #test, nx_os_mode_name(), hal_volume_get()); return 1; } } while (0)
@@ -134,6 +246,27 @@ int main(int argc, char **argv)
         swipe(240,120,240,400); run_ms(900);
         tap(79,360); run_ms(3500); WAKE_CHECK(WAKE_MODE("idle"));
         puts("PASS End sleep stays awake during night hours");
+
+        /* NOCTIS merge: rapid real input, back-to-back releases, and a finger
+         * spanning the automatic advance. No skipped pages or stale timers. */
+        for (int i = 0; i < 80; ++i) {
+            press(240,240,true); run_ms(45); press(240,240,false); run_ms(45);
+            WAKE_CHECK(nx_os_glance_index() == (i % 4 == 3 ? -1 : i % 4));
+            if (i < 4 && argc > 2) {
+                char path[512]; snprintf(path, sizeof path, "%s/quick_%d.bmp", argv[2], i);
+                save_bmp(lv_screen_active(), path);
+            }
+        }
+        WAKE_CHECK(WAKE_MODE("idle"));
+        for (int i = 0; i < 43; ++i) nx_os_gesture(NX_G_TAP);
+        run_ms(60); WAKE_CHECK(nx_os_glance_index() == 2);
+        nx_os_gesture(NX_G_TAP); run_ms(60); WAKE_CHECK(WAKE_MODE("idle"));
+        nx_os_gesture(NX_G_TAP); run_ms(2850); press(240,240,true); run_ms(220);
+        WAKE_CHECK(nx_os_glance_index() == 0);
+        press(240,240,false); run_ms(80); WAKE_CHECK(nx_os_glance_index() == 1);
+        run_ms(3100); WAKE_CHECK(nx_os_glance_index() == 2);
+        run_ms(3100); WAKE_CHECK(WAKE_MODE("idle"));
+        puts("PASS rapid glances, coalesced releases and timeout during press");
 
         hal_volume_set(10);
         d.tm_hour=7; d.tm_sec=1; hal_set_time(&d);
@@ -543,6 +676,11 @@ int main(int argc, char **argv)
         tap(240, 314); run_ms(2500);
         CHECK("one-off kept while snoozed", nx_os_snooze_time() && noctis_alarm_at(slot) != NULL);
         run_ms(5000); CHECK("snoozed one-off doesn't ring again early", strcmp(nx_os_mode_name(), "alarm") != 0);
+        once.hour = 9;
+        CHECK("move snoozed alarm", noctis_alarm_save(slot, &once) == slot);
+        run_ms(2100);
+        CHECK("moved one-off survives and cancels old countdown",
+              !nx_os_snooze_time() && noctis_alarm_at(slot) && noctis_alarm_at(slot)->hour == 9);
 
         printf(bad ? "%d FAILED\n" : "ALL PASS\n", bad);
         return bad;

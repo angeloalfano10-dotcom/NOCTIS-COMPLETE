@@ -55,7 +55,7 @@ typedef struct {
   bool (*quiet_get)(void);
   void (*quiet_set)(bool on);
   /* NOCTIS Hub: upcoming-first alarms list & direct Bento shortcuts */
-  int (*alarm_list)(nx_alarm_item *out, int max_n);         /* returns count, upcoming enabled alarm first */
+  int (*alarm_list)(nx_alarm_item *out, int max_n);         /* returns count in slot order, UI sorts by time */
   bool (*alarm_toggle_slot)(int slot, bool on);
   void (*alarm_edit_slot)(int slot);                        /* slot = -1 to add a new alarm */
   void (*open_nap)(void);
@@ -102,10 +102,12 @@ void nx_os_gesture(nx_gesture g);
 void nx_os_force(const char *what);                     /* "idle","sleep","clock","controls","picker","alarm","brief","voice","pair","wifi" */
 void nx_os_tick_now(void);                              /* run one frame immediately (headless render) */
 const char *nx_os_mode_name(void);
+int nx_os_glance_index(void); /* NOCTIS merge: 0 time, 1 weather, 2 calendar, -1 outside */
 
 /* NOCTIS merge: driven by the platform when hal.external_alarms is set */
 void nx_os_ring(const char *label);                     /* ring now (label shown above the time; NULL/"" = "Alarm") */
 time_t nx_os_snooze_time(void);                         /* projected wall time, 0 if not snoozing */
+void nx_os_cancel_snooze(void);                         /* NOCTIS merge: removed or moved while snoozing */
 bool nx_os_snooze_due(void);                            /* elapsed countdown, not wall clock */
 void nx_os_pause(bool paused);                          /* another LVGL screen is showing: stop frames, timeouts and slides */
 void nx_os_hello(void);                                 /* first start: NOCTIS wakes up, looks around, introduces itself, "Let's begin" */

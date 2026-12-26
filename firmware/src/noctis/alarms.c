@@ -15,6 +15,10 @@ static alarm_book_t book;
 #define fired book.rang
 static time_t early[8];       /* the ring time each slot last fired for */
 static bool loaded;
+/* NOCTIS merge: a ringing or snoozed occurrence is only reserved in RAM.
+ * Saving a different alarm must not accidentally mark this one stopped. */
+static time_t pending[NOCTIS_ALARM_MAX];
+static bool handled(int i, time_t at) { return fired[i] == at || pending[i] == at; }
 /* Kept separate so existing alarm blobs stay readable across upgrades. */
 static struct { int64_t when; int32_t slot, reserved; } skip;
 /* Erased, not overwritten: that works even when the settings storage is full, so an undone skip can't come back after
@@ -37,6 +41,40 @@ static const char *DAY_LONG[] = { "sunday", "monday", "tuesday", "wednesday", "t
 static const char *MONTH_SHORT[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
 /* ---------------------------------------------------------------- store */
+/* NOCTIS merge: on/off changes use a single NVS entry. The upper word
+ * identifies the exact full snapshot. A newer full save supersedes this
+ * word without a second write or a window where both keys must change.
+ * Bits 8..31 count edits for the phone's stale-write check. */
+#define SWITCH_KEY "alarm_sw1"
+static void restore_switches(alarm_book_t *dst)
+{
+    uint64_t word;
+    if (!hal_settings_load(SWITCH_KEY, &word, sizeof word) ||
+        (uint32_t)(word >> 32) != dst->revision) return;
+    uint32_t edits = (uint32_t)word >> 8;
+    if (!edits) return;
+    for (int i = 0; i < NOCTIS_ALARM_MAX; ++i)
+        if (dst->rows[i].used) dst->rows[i].enabled = (word >> i) & 1u;
+    dst->revision += edits;
+}
+
+static bool switch_only(alarm_book_t *base, const alarm_book_t *next, uint64_t *word)
+{
+    if (!hal_settings_load("alarm_book3", base, sizeof *base)) return false;
+    uint32_t edits = next->revision - base->revision;
+    if (!edits || edits > 0xffffffu) return false;
+    *word = ((uint64_t)base->revision << 32) | (edits << 8);
+    base->revision = next->revision;
+    for (int i = 0; i < NOCTIS_ALARM_MAX; ++i) {
+        if (!base->rows[i].used) continue;
+        base->rows[i].enabled = next->rows[i].enabled;
+        if (next->rows[i].enabled) *word |= 1u << i;
+    }
+    /* Compare against flash, not the live book. A new date, label, tone,
+     * ID or handled occurrence must always reach a full checkpoint. */
+    return !memcmp(base, next, sizeof *base);
+}
+
 static bool persist(alarm_book_t *next)
 {
     next->revision++;
@@ -49,12 +87,21 @@ static bool persist(alarm_book_t *next)
             snprintf(next->links[i].id, 33, "n-%lu", (unsigned long)++next->serial);
         }
     }
-    hal_settings_save("alarm_book3", next, sizeof *next);
     alarm_book_t check;
-    return hal_settings_load("alarm_book3", &check, sizeof check) && !memcmp(&check, next, sizeof check);
+    uint64_t word, readback;
+    bool ok;
+    if (switch_only(&check, next, &word)) {
+        ok = hal_settings_save(SWITCH_KEY, &word, sizeof word) &&
+             hal_settings_load(SWITCH_KEY, &readback, sizeof readback) && word == readback;
+    } else {
+        ok = hal_settings_save("alarm_book3", next, sizeof *next) &&
+             hal_settings_load("alarm_book3", &check, sizeof check) && !memcmp(&check, next, sizeof check);
+    }
+    if (!ok) next->revision--;   /* failed saves must not poison the draft or the phone revision */
+    return ok;
 }
 
-static void save_all(void) { persist(&book); }
+static bool save_all(void) { return persist(&book); }
 
 static time_t ring_on(const noctis_alarm_t *a, time_t now, int days_ahead);
 
@@ -63,11 +110,11 @@ static void start_fresh(alarm_book_t *next, int i)
 {
     struct tm t;
     hal_get_time(&t);
-    if (!next->rows[i].used || t.tm_year < 125) return;
+    if (!next->rows[i].used || !next->rows[i].enabled || t.tm_year < 125) return;
     time_t now = mktime(&t);
     for (int k = -1; k <= 0; k++) {
         time_t at = ring_on(&next->rows[i], now, k);
-        if (at && at + 60 <= now && at > next->rang[i]) next->rang[i] = at;
+        if (at && at + 60 <= now && now < at + LATE_S && at > next->rang[i]) next->rang[i] = at;
     }
 }
 
@@ -81,7 +128,7 @@ bool alarm_replace(alarm_book_t *next)
         if (memcmp(&book.rows[i], &next->rows[i], sizeof book.rows[i]) ||
             strcmp(book.links[i].id, next->links[i].id)) {
             clear_skip(i);
-            early[i] = 0;
+            early[i] = pending[i] = 0;
         }
     }
     book = *next;
@@ -94,7 +141,10 @@ static void load(void)
     loaded = true;
     if (!hal_settings_load("skip_v1", &skip, sizeof skip) || skip.slot < 0 ||
         skip.slot >= NOCTIS_ALARM_MAX || skip.when < 1735689600) skip.when = 0;
-    if (hal_settings_load("alarm_book3", &book, sizeof book)) return;
+    if (hal_settings_load("alarm_book3", &book, sizeof book)) {
+        restore_switches(&book);
+        return;
+    }
     if (hal_settings_load("alarm_book2", &book, offsetof(alarm_book_t, tones))) {
         save_all();
         return;
@@ -122,6 +172,19 @@ static void load(void)
 }
 
 const alarm_book_t *alarm_book(void) { load(); return &book; }
+
+#ifndef ESP_PLATFORM
+/* Simulator-only cold boot of the alarm engine, retaining the HAL store. */
+void sim_alarm_reload(void)
+{
+    loaded = false;
+    memset(&book, 0, sizeof book);
+    memset(early, 0, sizeof early);
+    memset(pending, 0, sizeof pending);
+    memset(&skip, 0, sizeof skip);
+    load();
+}
+#endif
 
 const noctis_alarm_t *noctis_alarm_at(int slot)
 {
@@ -253,7 +316,7 @@ bool noctis_alarm_next(time_t now, time_t *when, int *slot)
         else
             for (int k = 0; k <= 14 && t <= now; k++) {
                 t = ring_on(a, now, k);
-                if ((skip.slot == i && skip.when == t) || fired[i] == t) t = 0;
+                if ((skip.slot == i && skip.when == t) || handled(i, t)) t = 0;
             }
         if (t > now && (!found || t < *when)) {
             *when = t;
@@ -277,7 +340,7 @@ bool alarm_early(const char *id, time_t now)
             (id && strcmp(id, link->id))) continue;
         for (int k = 0; k < 2; k++) {
             time_t t = ring_on(&alarms[i], now, k);
-            if (t <= now || t - now > link->window * 60 || fired[i] == t ||
+            if (t <= now || t - now > link->window * 60 || handled(i, t) ||
                 (skip.slot == i && skip.when == t)) continue;
             if (!at || t < at) { pick = i; at = t; }
         }
@@ -301,21 +364,22 @@ static int due(time_t now, int *seconds_to_ring, bool reserve)
         for (int k = -1; k <= 1; k++) {  /* midnight may fall inside the late window */
             time_t t = ring_on(a, now, k);
             /* No sunrise light hardware on shipping NOCTIS: do not trigger phantom sunrise_min * 60 pre-ring window. */
-            if (!t || (skip.slot == i && skip.when == t) || fired[i] == t || (early[i] != t && now < t) || now >= t + LATE_S) continue;
+            if (!t || (skip.slot == i && skip.when == t) || handled(i, t) || (early[i] != t && now < t) || now >= t + LATE_S) continue;
             if (early[i] == t || slot < 0 || (early[slot] != earliest && t < earliest)) { earliest = t; slot = i; }
         }
     }
     if (slot >= 0) {
         *seconds_to_ring = early[slot] != earliest && earliest > now ? (int)(earliest - now) : 0;
         if (reserve || !*seconds_to_ring) {
-            fired[slot] = earliest;
+            if (reserve) fired[slot] = earliest;
+            else pending[slot] = earliest;
             early[slot] = 0;
             /* several missed together: one wake-up is enough */
             for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
                 if (i == slot || !alarms[i].used || !alarms[i].enabled) continue;
                 for (int k = -1; k <= 0; k++) {
                     time_t t = ring_on(&alarms[i], now, k);
-                    if (t && t + 60 <= now && now < t + LATE_S && t > fired[i]) fired[i] = t;
+                    if (t && t <= now && now < t + LATE_S && t > fired[i] && !pending[i]) fired[i] = t;
                 }
             }
         }
@@ -357,11 +421,19 @@ void noctis_alarm_tidy(time_t now)
     if (changed) save_all();
 }
 
-void noctis_alarm_rang(int slot)
+bool noctis_alarm_pending(int slot)
 {
-    if (slot >= 0 && slot < NOCTIS_ALARM_MAX && alarms[slot].used && !alarms[slot].days)
-        noctis_alarm_remove(slot);                    /* a one-off is done */
-    else if (slot >= 0 && slot < 8) save_all();
+    return slot >= 0 && slot < NOCTIS_ALARM_MAX && pending[slot] != 0;
+}
+
+bool noctis_alarm_rang(int slot)
+{
+    if (slot < 0 || slot >= NOCTIS_ALARM_MAX || !alarms[slot].used) return true;
+    if (!alarms[slot].days) return noctis_alarm_remove(slot);
+    if (pending[slot]) fired[slot] = pending[slot];
+    if (!save_all()) return false;
+    pending[slot] = 0;
+    return true;
 }
 
 void noctis_alarm_describe(const noctis_alarm_t *a, char *buf, size_t n)
