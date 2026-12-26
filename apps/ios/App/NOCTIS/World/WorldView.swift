@@ -18,8 +18,9 @@ final class WorldView: UIView {
     private var last = 0.0
     /// The motion sensor is on for the world.
     private var leans = false
-    /// What was drawn last, while the world stands still.
+    /// What was drawn last, while the world stands still, and when.
     private var drawn: WorldFrame?
+    private var drawnAt = 0.0
     private var world: World { .shared }
 
     private init() {
@@ -56,6 +57,8 @@ final class WorldView: UIView {
         set(sky.metal, min(points, 2))
         set(stage.metal, min(points, 2.5))
         world.pageHeight = Double(bounds.height / bounds.width) * 402
+        // The layers may have a new size: draw again even when nothing in the world moved.
+        drawn = nil
         world.stir()
     }
 
@@ -121,20 +124,28 @@ final class WorldView: UIView {
         CATransaction.commit()
         guard gone > 0.01 else { return }
         let frame = world.frame()
-        if world.still {
-            // Standing still, the picture on the screen stays until something in it changes.
-            if calm, let drawn, frame.looks(like: drawn) { return }
-            drawn = frame
-        } else {
-            drawn = nil
-        }
-        WorldRenderer.shared?.draw(frame, sky: sky.metal, stage: stage.metal)
+        // Standing still, the picture on the screen stays until something in it changes. It is still drawn again once a second:
+        // a frame the phone dropped, at launch say, would otherwise stay without its mountains.
+        if world.still, calm, link.targetTimestamp - drawnAt < 1, let drawn, frame.looks(like: drawn) { return }
+        let sent = WorldRenderer.shared?.draw(frame, sky: sky.metal, stage: stage.metal) ?? false
+        drawn = sent && world.still ? frame : nil
+        drawnAt = link.targetTimestamp
     }
 }
 
-/// Puts the world behind a page. The active page that came on screen last has it.
-struct WorldBackdrop: UIViewRepresentable {
-    var active = true
+/// Puts the world behind a page. The active page that came on screen last has it. The sky takes the weather from the app.
+struct WorldBackdrop: View {
+    private let active: Bool
+    @Environment(AppModel.self) private var model: AppModel?
+
+    init(active: Bool = true) { self.active = active }
+
+    var body: some View { WorldSurface(active: active, weather: model?.current?.condition) }
+}
+
+private struct WorldSurface: UIViewRepresentable {
+    var active: Bool
+    var weather: SkyCondition?
 
     final class Holder: UIView {
         private static let all = NSHashTable<Holder>.weakObjects()
@@ -184,5 +195,8 @@ struct WorldBackdrop: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: Holder, context: Context) { view.active = active }
+    func updateUIView(_ view: Holder, context: Context) {
+        World.shared.weather(weather)
+        view.active = active
+    }
 }

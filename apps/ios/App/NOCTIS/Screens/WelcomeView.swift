@@ -61,8 +61,8 @@ private struct SignInPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .secretDemoUnlock()
-                Text("Your clock stays linked to this phone.")
-                    .noctis(.body, .nightSecondary)
+                Text("Optional. An account tells NOCTIS your name. Your settings stay on this phone and your clock.")
+                    .noctis(.body, .night)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .arrives(2)
@@ -102,7 +102,7 @@ private struct SignInPage: View {
                 QuietButton(title: "Cancel") { dismiss() }
                 Spacer(minLength: 12)
                 SwiftUI.Link(destination: Legal.privacy) {
-                    Text("Privacy").noctis(.small, .nightSecondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    Text("Privacy").underline().noctis(.small, .night).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
             }

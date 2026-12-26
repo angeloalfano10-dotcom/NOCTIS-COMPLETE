@@ -122,7 +122,9 @@ final class ClockFace: UIView {
         let wide = digit * CGFloat(shown.count)
         hourWidth = hourWidth == 0 || world.still ? wide : hourWidth + (wide - hourWidth) * CGFloat(1 - exp(-dt * 16))
         let l = CGFloat(length), gap = digit * 0.42 * (1 - l) + 34 * l, tail = 30 * l
-        var x = (402 - hourWidth - gap - digit * 2 - tail) / 2
+        // A length with no spare minutes reads "7 h", as it does everywhere else.
+        let bare = isLength && Int(v.rounded()) % 60 == 0
+        var x = bare ? (402 - hourWidth - 30) / 2 : (402 - hourWidth - gap - digit * 2 - tail) / 2
         hours.place(CGRect(x: x, y: 0, width: hourWidth, height: 124))
         x += hourWidth
         colon.frame = CGRect(x: x + digit * 0.21 - 30, y: -8, width: 60, height: 124)
@@ -140,7 +142,9 @@ final class ClockFace: UIView {
             end.font = isLength ? h.font : .systemFont(ofSize: 21, weight: .medium)
             end.sizeToFit()
         }
-        end.alpha = 0.75
+        end.alpha = bare ? 0 : 0.75
+        tens.alpha = bare ? 0 : 1
+        ones.alpha = bare ? 0 : 1
         end.center = CGPoint(x: x + (isLength ? 3 : 8) + end.bounds.width / 2, y: isLength ? 82 : 86)
     }
 }

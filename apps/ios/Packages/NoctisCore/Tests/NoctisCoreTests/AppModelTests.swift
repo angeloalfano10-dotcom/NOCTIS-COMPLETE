@@ -279,7 +279,7 @@ final class AppModelTests: XCTestCase {
         var ai = h.model.local.ai
         ai.personality = .calm
         ai.about = "I like quiet mornings."
-        h.model.saveAi(ai)
+        h.model.saveAi(ai, confirm: Say.settingsSaved)
         XCTAssertTrue(h.model.local.aiPending)
         XCTAssertTrue(h.model.hasPendingChanges)
         await h.until("saved for later") { h.model.toast == Say.savedForLater }

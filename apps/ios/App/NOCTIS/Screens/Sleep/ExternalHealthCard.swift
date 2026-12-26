@@ -6,6 +6,8 @@ import NoctisCore
 /// Refusing Health access leaves alarms, Tonight, and room-sound reviews unaffected.
 struct ExternalHealthCard: View {
     let referenceNight: SleepNight?
+    /// Offered once: with this, the card can also be put away before connecting.
+    var notNow: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var busy = false
@@ -80,6 +82,12 @@ struct ExternalHealthCard: View {
     /// Asked, and no night to compare yet. Apple never tells an app whether reading was allowed, so the words don't claim it was.
     private static let waiting = "Sleep from Apple Health appears here after your first tracked night, if you allowed it."
 
+    /// NOCTIS's own figure for the same night, to stand beside Apple Health's.
+    private var ours: Double? {
+        SleepDesk.shared.insights.nights
+            .first { $0.id == referenceNight?.id && $0.estimate.isReadable }?.estimate.asleep
+    }
+
     var body: some View {
         Tile {
             VStack(alignment: .leading, spacing: 14) {
@@ -107,6 +115,10 @@ struct ExternalHealthCard: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Source: Apple Health")
                                 .noctis(.footnote, .secondary)
+                            if let ours {
+                                Text("NOCTIS’s estimate: \(sleepDuration(ours * 60))")
+                                    .noctis(.small, .primary, tabular: true)
+                            }
                             if summary.asleepDuration > 0 {
                                 Text("Asleep in Health: \(sleepDuration(summary.asleepDuration))")
                                     .noctis(.small, .primary, tabular: true)
@@ -122,7 +134,7 @@ struct ExternalHealthCard: View {
                     } else if referenceNight == nil {
                         line(Self.waiting)
                     } else {
-                        line("Tap Refresh to check this night. Nothing shows if Apple Health has no sleep for it, or if reading is turned off.")
+                        line(busy ? "Checking Apple Health for this night." : "Apple Health has no sleep for this night, or reading is turned off in the Health app.")
                     }
                 case .requestedNoData:
                     line(referenceNight == nil ? Self.waiting
@@ -131,10 +143,21 @@ struct ExternalHealthCard: View {
                     line("Check Health access in Settings. Your nights and alarms work without it.")
                 case .notAsked:
                     line("See the sleep Apple Health has for a night next to what NOCTIS estimates. The app only reads it, keeps it on this phone and never mixes the two.")
+                    if let notNow {
+                        SmallPill(title: "Not now") { notNow() }
+                    }
                 case .unavailable:
                     line("This device has no Apple Health. Your nights and alarms work without it.")
                 }
             }
+        }
+        // A night that changes is looked up by itself once Health has been connected: no tap per night.
+        .task(id: referenceNight?.id) {
+            guard let night = referenceNight,
+                  model.externalSleepAccess == .allowed || model.externalSleepAccess == .requestedNoData else { return }
+            busy = true
+            await model.loadExternalSleep(for: night)
+            busy = false
         }
     }
 }

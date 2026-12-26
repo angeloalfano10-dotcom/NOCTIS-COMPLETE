@@ -11,12 +11,14 @@ struct ConnectionsTab: View {
     var pushed = false
 
     var body: some View {
-        TabPage(title: "Connections", pushed: pushed) {
+        TabPage(title: "Calendar and email", pushed: pushed) {
             PageIntro("Say “move my dentist to Friday” or “tell Maya I’m late”. NOCTIS uses these to do it. Disconnect any time.")
                 .arrives(0)
             if model.linked {
                 if model.reach == .offline {
-                    Notice(text: "\(model.reachNote ?? "NOCTIS isn’t answering right now.") Connecting waits until it’s back.")
+                    Notice(text: "\(model.outNote ?? "NOCTIS isn’t answering right now.") Connecting waits until it’s back.")
+                } else if let note = model.outNote {
+                    Notice(text: note)
                 }
                 LabeledSection("Calendar") { calendar }.arrives(1)
                 LabeledSection("Email") { email }.arrives(2)
@@ -31,7 +33,7 @@ struct ConnectionsTab: View {
                 .arrives(2)
             }
             LabeledSection("Apple Health") { ExternalHealthCard(referenceNight: sleep.book.latest) }.arrives(3)
-            LabeledSection("Weather") { weather }.arrives(4)
+            LabeledSection("Weather in this app") { weather }.arrives(4)
         }
     }
 
@@ -131,16 +133,32 @@ struct ConnectionsTab: View {
         VStack(alignment: .leading, spacing: 12) {
             Button(action: actions.place) {
                 Tile(padding: 0) {
-                    RowItem(glyph: .sun, title: model.local.place?.name ?? "Choose a place",
-                            detail: model.local.place.map { $0.detail.isEmpty ? "For tomorrow’s forecast in this app" : $0.detail }
-                                ?? "For tomorrow’s forecast in this app") { Chevron() }
+                    RowItem(glyph: .sun, title: placeTitle, detail: placeDetail) { Chevron() }
                 }
             }
             .buttonStyle(RowPressStyle())
             .accessibilityElement(children: .combine)
             .accessibilityHint("Choose where the forecast is for")
-            Footnote("Forecasts come from Open-Meteo. It gets the town you search for and the coordinates of your place. Until you choose, the app starts with the city in your phone’s time zone. NOCTIS finds its own weather.")
+            Footnote("This changes the forecast in this app, not on the clock: NOCTIS finds its own weather. Forecasts come from Open-Meteo. It gets the town you search for and the coordinates of your place.")
         }
+    }
+
+    /// The app started with the city in the phone's time zone, and nobody has chosen since.
+    private var placeIsGuess: Bool {
+        guard let place = model.local.place else { return false }
+        return place.isTimeZoneCity(TimeZone.current.identifier)
+            && UserDefaults.standard.string(forKey: PlaceSheet.chosenKey) != place.id
+    }
+
+    private var placeTitle: String {
+        guard let place = model.local.place else { return "Choose a place" }
+        return placeIsGuess ? "Guessed: \(place.name)" : place.name
+    }
+
+    private var placeDetail: String {
+        guard let place = model.local.place else { return "For tomorrow’s forecast in this app" }
+        if placeIsGuess { return "From your phone’s time zone. Tap to change." }
+        return place.detail.isEmpty ? "For tomorrow’s forecast in this app" : place.detail
     }
 }
 
@@ -166,7 +184,9 @@ private struct UpcomingTile: View {
 private struct EventList: View {
     @Environment(AppModel.self) private var model
     @Environment(\.noctisNow) private var adjustNow
-    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 62
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 76
+    /// A check has ended and there is still nothing to show.
+    @State private var gaveUp = false
 
     private struct Day: Identifiable {
         let key: String
@@ -186,8 +206,34 @@ private struct EventList: View {
     }
 
     var body: some View {
-        content
-            .animation(Pace.state, value: model.events?.count)
+        VStack(alignment: .leading, spacing: 12) {
+            content
+            if model.events != nil && model.remote?.calendar.linked == true
+                && (model.calendarFailed || (gaveUp && model.googleEvents == nil && model.reach == .online)) {
+                failed("Couldn’t load Google Calendar.")
+            }
+        }
+        .animation(Pace.state, value: model.events?.count)
+        .task(id: model.isRefreshing) {
+            gaveUp = false
+            guard !model.isRefreshing else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { gaveUp = true }
+        }
+    }
+
+    private func failed(_ words: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(words).noctis(.small)
+            SmallPill(title: "Try again", busy: model.isRefreshing) { Task { await model.retryCalendar() } }
+        }
+    }
+
+    /// The way the phone writes times: 17:30 or 5:30 PM.
+    private func time(_ event: CalendarEvent) -> String {
+        let parts = event.time.split(separator: ":").compactMap { Int($0) }
+        guard !event.allDay, parts.count == 2 else { return event.time }
+        return AlarmFace.clock(minutes: parts[0] * 60 + parts[1])
     }
 
     @ViewBuilder private var content: some View {
@@ -201,7 +247,8 @@ private struct EventList: View {
                             Text(Words.dayLabel(day.key, now: adjustNow(Date()))).noctis(.eyebrow, .accent)
                             ForEach(day.events) { event in
                                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                    Text(event.time).noctis(.small, .secondary, tabular: true)
+                                    Text(time(event)).noctis(.small, .secondary, tabular: true)
+                                        .minimumScaleFactor(0.8)
                                         .frame(width: timeWidth, alignment: .leading)
                                     Text(event.title).noctis(.label).fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 0)
@@ -211,10 +258,15 @@ private struct EventList: View {
                         }
                         .arrives(index, rise: 10)
                     }
+                    if events.count > 6 {
+                        Text("And \(events.count - 6) more this week.").noctis(.small, .secondary)
+                    }
                 }
             }
         } else if model.reach == .offline {
             Text("Can’t reach NOCTIS right now.").noctis(.small, .secondary)
+        } else if model.calendarFailed || (gaveUp && model.reach == .online) {
+            failed("Couldn’t load your calendar.")
         } else {
             HStack(spacing: 12) {
                 EyesLoader(width: 40, color: Ink.secondary)

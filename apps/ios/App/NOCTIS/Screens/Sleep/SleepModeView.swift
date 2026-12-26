@@ -24,12 +24,16 @@ private struct NightView: View {
     @Environment(\.noctisNow) private var adjustNow
     @State private var awake = true
     @State private var fade: Task<Void, Never>?
+    @State private var confirmCancel = false
+    /// The report has taken long enough to offer a way out.
+    @State private var slow = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.opacity(awake ? 0 : 0.72)
                 .ignoresSafeArea()
-                .animation(awake ? Pace.page : Pace.sunrise, value: awake)
+                .animation(reduceMotion ? nil : awake ? Pace.page : Pace.sunrise, value: awake)
                 .accessibilityHidden(true)
             TimelineView(.everyMinute) { tick in
                 let now = adjustNow(tick.date)
@@ -43,10 +47,35 @@ private struct NightView: View {
             .ignoresSafeArea()
             VStack(spacing: 16) {
                 SampleBanner()
+                if sleep.closable {
+                    HStack {
+                        Spacer()
+                        QuietButton(title: "Close") { sleep.closeNight() }
+                            .accessibilityHint("The night goes on being tracked")
+                    }
+                    .padding(.horizontal, Metric.margin)
+                }
                 Spacer()
+                if sleep.syncError == nil && !sleep.syncing {
+                    Text("NOCTIS is tracking your night. You can lock your phone.")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 32)
+                    // Too short to be kept yet: a start by mistake can simply be taken back.
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in
+                        if sleep.elapsed() < SleepSession.shortest {
+                            QuietButton(title: "Cancel night") { confirmCancel = true }
+                        }
+                    }
+                    .frame(height: 44)
+                }
                 if let error = sleep.syncError {
                     VStack(spacing: 6) {
                         Text(error).noctis(.small, .night).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        Text("Leaving keeps the night on NOCTIS. You can get its report from the Sleep tab until your next night.")
+                            .noctis(.small, .night).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         QuietButton(title: "Leave without report") { sleep.leaveReport() }
                     }
                     .padding(.horizontal, 32)
@@ -55,15 +84,26 @@ private struct NightView: View {
                 Group {
                     if sleep.syncing {
                         VStack(spacing: 12) {
-                            EyesLoader(width: 52, color: .white)
-                            Text("Bringing your night home").noctis(.small, .night)
+                            VStack(spacing: 12) {
+                                EyesLoader(width: 52, color: .white)
+                                Text(sleep.cancelling ? "Cancelling the night" : "Bringing your night home").noctis(.small, .night)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(sleep.cancelling ? "Cancelling the night" : "Bringing your night home")
+                            if slow && !sleep.cancelling {
+                                QuietButton(title: "Get it later") { sleep.getLater() }
+                                    .accessibilityHint("Closes the night. Its report is on the Sleep tab until your next night.")
+                            }
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Bringing your night home")
                         .transition(.opacity)
+                        .task {
+                            slow = false
+                            try? await Task.sleep(for: .seconds(8))
+                            if !Task.isCancelled { slow = true }
+                        }
                     } else {
-                        HoldButton(title: sleep.syncError == nil ? "Hold to wake up" : "Hold to try again",
-                                   done: sleep.syncError == nil ? "I’m up" : "Retry report",
+                        HoldButton(title: sleep.syncError == nil ? "Hold to end the night" : "Hold to try again",
+                                   done: sleep.syncError == nil ? "End the night" : "Retry report",
                                    retry: sleep.syncError != nil) { sleep.wakeUp() }
                     }
                 }
@@ -72,13 +112,19 @@ private struct NightView: View {
                 .padding(.bottom, 22)
             }
             .opacity(awake ? 1 : 0.3)
-            .animation(awake ? Pace.page : Pace.sunrise, value: awake)
+            .animation(reduceMotion ? nil : awake ? Pace.page : Pace.sunrise, value: awake)
             .animation(Pace.state, value: sleep.syncing)
         }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { wake() })
         .onAppear { wake() }
         .onDisappear { fade?.cancel() }
+        .confirmationDialog("Cancel this night?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button("Cancel night", role: .destructive) { sleep.cancelNight() }
+            Button("Keep tracking", role: .cancel) {}
+        } message: {
+            Text("Nothing is saved.")
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }
@@ -95,7 +141,7 @@ private struct NightView: View {
         fade?.cancel()
         fade = Task {
             try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled, !World.shared.still else { return }
+            guard !Task.isCancelled, !OnboardingScene.still else { return }
             awake = false
         }
     }
@@ -184,15 +230,15 @@ struct HoldButton: View {
                 guard !held else { return }
                 confirmEnd = true
             })
-            .confirmationDialog(retry ? "Try to finish and collect the report again?" : "End the night on NOCTIS?",
+            .confirmationDialog(retry ? "Try to finish and collect the report again?" : "End the night?",
                                 isPresented: $confirmEnd, titleVisibility: .visible) {
-                Button(retry ? "Retry" : "End the night") { action() }
+                Button(retry ? "Retry" : "Yes, end the night") { action() }
                 Button("Cancel", role: .cancel) {}
             }
             .accessibilityElement()
             .accessibilityIdentifier("night.end")
             .accessibilityLabel(done)
-            .accessibilityHint("Ends the night and shows how it went")
+            .accessibilityHint(retry ? "Tries again to get the report" : "Ends the night and shows how it went")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }
     }
@@ -248,6 +294,14 @@ private struct MorningView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(reading?.summary ?? " ").font(.body).foregroundStyle(.white.opacity(0.82))
                         .rises(risen, after: 0.18)
+                    if let read {
+                        let left = desk.insights.nightsUntilUsual(read)
+                        if left > 0 {
+                            Text("\(left) more \(left == 1 ? "night" : "nights") and NOCTIS can compare with your usual.")
+                                .font(.subheadline).foregroundStyle(.white)
+                                .rises(risen, after: 0.3)
+                        }
+                    }
                 } else {
                     Text("No report this time").font(.title.weight(.bold)).foregroundStyle(.white)
                     Text("NOCTIS only caught a few minutes of the room. Leave it plugged in by the bed tonight.")
@@ -259,7 +313,8 @@ private struct MorningView: View {
             VStack(spacing: 2) {
                 if readable {
                     StageButton(title: "See your night") {
-                        finish()
+                        // Not now: the rating question would cover what was just asked for.
+                        finish(mayAsk: false)
                         actions.tab(.sleep)
                     }
                     PillButton(title: "Start my day", kind: .quiet) { finish() }.tint(.white)
@@ -295,9 +350,9 @@ private struct MorningView: View {
         risen = true
     }
 
-    private func finish() {
+    private func finish(mayAsk: Bool = true) {
         Haptics.success()
-        let ask = readable && !askedForRating && !preview.isOn && !sleep.book.showsSamples
+        let ask = mayAsk && readable && !askedForRating && !preview.isOn && !sleep.book.showsSamples
         desk.chosen = nil
         sleep.closeMorning()
         if ask {

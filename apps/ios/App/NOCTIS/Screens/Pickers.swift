@@ -22,10 +22,11 @@ struct PersonalityPicker: View {
 
     static func sample(_ p: Personality, name: String) -> String {
         let who = name.trimmingCharacters(in: .whitespaces)
+        let nine = AlarmFace.clock(minutes: 9 * 60)
         switch p {
         case .warm: return "Morning" + (who.isEmpty ? "" : ", \(who)") + ". Coffee with Sam at nine, so there’s time for a slow breakfast."
         case .calm: return "Coffee with Sam, at nine. Nothing before that. Take your time."
-        case .professional: return "09:00, coffee with Sam. Nothing before it."
+        case .professional: return "\(nine), coffee with Sam. Nothing before it."
         }
     }
 
@@ -85,6 +86,7 @@ struct PersonalityPicker: View {
                 .noctis(.small, .secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
+            Text("Example").noctis(.eyebrow, .accent)
             HStack(alignment: .top, spacing: 10) {
                 Glyph(name: .quote, size: 15, color: Ink.accent).padding(.top, 4)
                 ZStack(alignment: .topLeading) {

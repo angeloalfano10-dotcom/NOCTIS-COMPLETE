@@ -173,7 +173,7 @@ struct WakeWindowTrack: View {
     private var labels: some View {
         HStack(spacing: 0) {
             ForEach(stops.indices, id: \.self) { i in
-                Text(stops[i] == 0 ? "Off" : "\(stops[i])")
+                Text(stops[i] == 0 ? "Off" : "\(stops[i]) min")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)

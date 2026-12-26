@@ -121,6 +121,36 @@ final class AlarmSavingTests: XCTestCase {
         XCTAssertEqual(message, Say.alarmsMoved)
     }
 
+    // MARK: What is said about a change
+
+    func testEveryChangeSaysWhatReallyHappened() async throws {
+        let h = try await Harness(linked: true)
+        await h.start()
+        let alarm = DeviceAlarm(id: "a", hour: 6, minute: 45, days: [1, 2, 3, 4, 5])
+        var said = h.model.toastCount
+        _ = await h.model.saveAlarmsWithOutcome([alarm])
+        XCTAssertEqual(h.model.toastCount, said, "a set alarm has its own moment on screen")
+        var off = alarm
+        off.on = false
+        _ = await h.model.saveAlarmsWithOutcome([off])
+        XCTAssertEqual(h.model.toast, "\(AlarmChange.time(alarm)) alarm is off")
+        _ = await h.model.saveAlarmsWithOutcome([])
+        XCTAssertEqual(h.model.toast, "\(AlarmChange.time(alarm)) alarm deleted")
+        said = h.model.toastCount
+        _ = await h.model.saveAlarmsWithOutcome([])
+        XCTAssertEqual(h.model.toastCount, said, "nothing changed, nothing to say")
+    }
+
+    func testAWaitingChangeCanBeCalledOff() async throws {
+        let h = try await waiting()
+        XCTAssertNotNil(h.model.waitingAlarmSummary)
+        XCTAssertTrue(h.model.cancelWaitingAlarms())
+        XCTAssertNil(h.model.waitingAlarms)
+        XCTAssertFalse(h.model.alarmsWaiting)
+        await h.model.refreshAndWait()
+        XCTAssertFalse(h.noctis.alarms.contains { $0.id == "a" }, "a cancelled change is not sent later")
+    }
+
     // MARK: Alarms that wait
 
     /// A linked phone with one alarm it could not send.

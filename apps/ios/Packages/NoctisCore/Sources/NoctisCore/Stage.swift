@@ -98,7 +98,7 @@ public enum MoonPhase {
 // MARK: - The words on a page's sky
 
 public enum StageWords {
-    /// "in 15 min", "in 8 h 15 min", "in 18 h": exact while it is close, rounded once it is far.
+    /// "in 15 min", "in 8 h 15 min", "in 18 h", "in 2 days": exact while it is close, rounded once it is far.
     public static func until(_ seconds: TimeInterval) -> String {
         let minutes = Int((max(0, seconds) / 60).rounded())
         if minutes < 1 { return "now" }
@@ -107,7 +107,9 @@ public enum StageWords {
             let h = minutes / 60, m = minutes % 60
             return m == 0 ? "in \(h) h" : "in \(h) h \(m) min"
         }
-        return "in \(Int((Double(minutes) / 60).rounded())) h"
+        if minutes < 24 * 60 { return "in \(Int((Double(minutes) / 60).rounded())) h" }
+        let days = Int((Double(minutes) / (24 * 60)).rounded())
+        return days == 1 ? "in 1 day" : "in \(days) days"
     }
 
     /// "Today", "Tomorrow", or the day's name.
@@ -189,7 +191,7 @@ public struct TonightPanel: Equatable, Sendable {
         case .startSleep: return "Start sleep"
         case .returnToSleepMode: return "Back to the night"
         case .setAlarm: return "Set an alarm"
-        case .refreshDevice: return "Refresh NOCTIS"
+        case .refreshDevice: return "Try again"
         case .linkDevice: return "Link NOCTIS"
         case .reviewLastNight: return "See last night"
         }

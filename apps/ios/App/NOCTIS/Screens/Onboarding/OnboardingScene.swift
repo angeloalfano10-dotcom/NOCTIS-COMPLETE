@@ -24,6 +24,9 @@ final class OnboardingScene {
     @ObservationIgnored private var opening: Task<Void, Never>?
     private var world: World { .shared }
 
+    /// Set on the way back from the preview: the welcome has been seen, so it is simply there.
+    static var skipOpening = false
+
     /// The demo holds still for its pictures, unless it is being filmed.
     static var still: Bool {
         #if DEBUG
@@ -41,7 +44,9 @@ final class OnboardingScene {
         begun = true
         step = first
         world.arrive(place(first))
-        guard first == .welcome, !holdsStill else {
+        let seen = Self.skipOpening
+        Self.skipOpening = false
+        guard first == .welcome, !holdsStill, !seen else {
             settle()
             return
         }
@@ -92,6 +97,12 @@ final class OnboardingScene {
         world.day.feel(11, 6.6)
         if step == .welcome { world.day.target = world.dawnNow + 8 }
         show(mood)
+    }
+
+    /// One step back during setup.
+    func back(to step: Step) {
+        world.comeBack()
+        go(step)
     }
 
     func go(_ next: Step) {

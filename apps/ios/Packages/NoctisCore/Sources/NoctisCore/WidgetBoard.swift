@@ -24,10 +24,14 @@ public struct WidgetBoard: Codable, Equatable, Sendable {
     public var longitude: Double?
     public var lastNight: WidgetNight?
     public var moments: [WidgetMoment]
+    /// The alarms NOCTIS last had, so a repeating one can still be shown, as old news, after a day without the app.
+    /// Boards from older versions of the app don't have them.
+    public var alarms: [DeviceAlarm]?
 
     public init(savedAt: Date, linked: Bool, alarmAt: Date? = nil, bedtime: Date? = nil, firstEvent: String? = nil,
                 weather: WidgetWeather? = nil, latitude: Double? = nil, longitude: Double? = nil,
-                lastNight: WidgetNight? = nil, moments: [WidgetMoment] = []) {
+                lastNight: WidgetNight? = nil, moments: [WidgetMoment] = [], alarms: [DeviceAlarm]? = nil) {
+        self.alarms = alarms
         self.savedAt = savedAt
         self.linked = linked
         self.alarmAt = alarmAt
@@ -62,6 +66,20 @@ public struct WidgetBoard: Codable, Equatable, Sendable {
     /// The weather, nil once it is too old to stand for the weather at `date`.
     public func freshWeather(at date: Date) -> WidgetWeather? {
         date.timeIntervalSince(savedAt) <= Self.weatherLasts ? weather : nil
+    }
+
+    /// The weather to show at `date`: one the widget fetched for this place since the app wrote the board, else the app's own.
+    public func freshWeather(at date: Date, fetched: WidgetForecast?) -> WidgetWeather? {
+        if let fetched, fetched.fetchedAt > savedAt, fetched.latitude == latitude, fetched.longitude == longitude,
+           date.timeIntervalSince(fetched.fetchedAt) <= Self.weatherLasts {
+            return fetched.weather
+        }
+        return freshWeather(at: date)
+    }
+
+    /// The next ring of a repeating alarm NOCTIS last had. Old news: never to be called set.
+    public func lastKnownRepeat(after date: Date, calendar: Calendar = .current) -> Date? {
+        (alarms ?? []).filter { !$0.days.isEmpty }.compactMap { $0.next(after: date, calendar: calendar) }.min()
     }
 
     public func encoded() -> Data? {
@@ -100,13 +118,36 @@ public enum WidgetAlarm: Equatable, Sendable {
         guard snapshot.linked else { return .unknown }
         let trusted = holds(snapshot, at: date)
         if let at = snapshot.nextRingAt, at > date { return .at(at, trusted: trusted) }
-        guard trusted else { return .unknown }
+        guard trusted else {
+            // NOCTIS rings a repeating alarm whether or not the phone looks. A board written before NOCTIS's last word may
+            // hold an alarm that has since gone, so it doesn't count.
+            guard let rang = snapshot.nextRingAt, let confirmed = snapshot.confirmedAt, let board, board.savedAt >= confirmed,
+                  let at = board.lastKnownRepeat(after: max(date, rang)) else { return .unknown }
+            return .at(at, trusted: false)
+        }
         guard snapshot.nextRingAt != nil else { return .off }
         guard let board, board.moment(at: date) != nil else { return .unknown }
         let rings = board.moments.compactMap(\.alarmAt)
         if let at = rings.first(where: { $0 > date }) { return .at(at, trusted: true) }
         // A board from an older app doesn't say when its alarms ring.
         return rings.isEmpty && board.alarmAt != nil ? .unknown : .off
+    }
+}
+
+/// A forecast the widget fetched by itself for the saved place, kept beside the app's board.
+public struct WidgetForecast: Codable, Equatable, Sendable {
+    public static let storageKey = "noctis.widgetForecast.v1"
+
+    public var fetchedAt: Date
+    public var latitude: Double
+    public var longitude: Double
+    public var weather: WidgetWeather
+
+    public init(fetchedAt: Date, latitude: Double, longitude: Double, weather: WidgetWeather) {
+        self.fetchedAt = fetchedAt
+        self.latitude = latitude
+        self.longitude = longitude
+        self.weather = weather
     }
 }
 
@@ -279,6 +320,8 @@ public struct WidgetMoment: Codable, Equatable, Sendable {
     public var countsDown: Bool
     /// The next ring after this moment. Boards from older versions of the app don't have it.
     public var alarmAt: Date?
+    /// "No alarm tomorrow", when there is a plan that morning and the next alarm only rings later.
+    public var gap: String?
 
     public init(at: Date, numerals: String, caption: String, strong: String, soft: String? = nil, rows: [Row] = [],
                 button: String, action: WidgetLink, mood: WidgetMood, countsDown: Bool, alarmAt: Date? = nil) {
@@ -437,10 +480,19 @@ public enum WidgetPlanner {
         }
         let mood = WidgetMoment.mood(for: presentation.kind, untilAlarm: next.map { $0.at.timeIntervalSince(t) },
                                      condition: inputs.weather?.condition)
-        return WidgetMoment(
+        var result = WidgetMoment(
             at: t, numerals: inputs.clock(next?.at ?? t), caption: caption, strong: panel.strong, soft: panel.soft,
             rows: panel.rows.map { WidgetMoment.Row(label: $0.label, value: $0.value) }, button: panel.button,
             action: WidgetMoment.link(for: presentation.primaryAction), mood: mood,
             countsDown: next != nil && presentation.kind != .activeTracking, alarmAt: next?.at)
+        // The coming morning is tomorrow's, or today's for someone still up after midnight.
+        let pastMidnight = Words.isPastMidnight(t, calendar: calendar), today = calendar.startOfDay(for: t)
+        if presentation.kind == .evening, let next, inputs.firstEvent(t) != nil,
+           let after = calendar.date(byAdding: .day, value: pastMidnight ? 1 : 2, to: today), next.at >= after {
+            result.gap = pastMidnight ? "No alarm today" : "No alarm tomorrow"
+            result.button = "Set alarm"
+            result.action = .wakeTime
+        }
+        return result
     }
 }

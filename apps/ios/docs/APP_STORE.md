@@ -37,7 +37,7 @@ bridge's status page checked the day before submitting.
 
 | Guideline | What Apple wants | What the app does | Where to see it |
 | --- | --- | --- | --- |
-| **2.1** App completeness | No crashes or placeholders. If hardware is needed, a way to review without it. Backend live | No placeholders (store check). **Explore without a device** on the first screen shows every screen on invented data | The first screen, or "Look around with sample data" where the app asks for the code |
+| **2.1** App completeness | No crashes or placeholders. If hardware is needed, a way to review without it. Backend live | No placeholders (store check). **Look around with sample data** on the first screen shows every screen on invented data | The first screen, or "Look around with sample data" where the app asks for the code |
 | **2.3.1, 2.5.19** Hidden features | Nothing undocumented | The preview is named in the review notes below. The debug demo is compiled out of release builds (store check). The secret demo (7 quick taps on "Own your off hours." or on the version line in Account & Privacy) opens that same preview, and works only in Xcode builds, never in one that goes to Apple (`TestBuild.allowsSecretDemo`). Testing mode (`TestLabView`) is compiled out in the same way | |
 | **2.3.3, 2.3.9** Screenshots | Show the app in use; fictional people | Screenshots come from the same sample data: Sam, Maya, Dad, example.com | Section 5 |
 | **4.2** Minimum functionality | More than a website | Native app: sets up and customises a device, connects Calendar and Gmail, edits who it may write to, forecast | |

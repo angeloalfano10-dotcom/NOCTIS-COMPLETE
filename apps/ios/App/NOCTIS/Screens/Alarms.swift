@@ -22,16 +22,20 @@ struct AlarmsSection: View {
 
     var body: some View {
         LabeledSection("Alarms", trailing: confirmedBadge, detail: "Set on NOCTIS. Rings even if your phone is off.") {
+            WaitingAlarmNote()
             if model.displayedAlarms == nil {
                 Tile(padding: 0) {
-                    if model.remote?.boardOffline == true {
-                        RowItem(glyph: .moon, title: "Alarms aren’t loaded", detail: Say.noAnswer)
+                    if model.outOfReach {
+                        RowItem(glyph: .moon, title: "Alarms aren’t loaded", detail: "They show here once NOCTIS answers. Alarms saved on it still ring.")
                     } else {
                         RowItem(glyph: .moon, title: "Alarms aren’t loaded yet",
-                                detail: "Pull down to try again, or swipe up on NOCTIS’s face to set one there.")
+                                detail: "You can also swipe up on NOCTIS’s face to set one there.")
                     }
                 }
-                SmallPill(title: "Refresh alarms") { model.refresh(force: true) }
+                // Out of reach, the one "Try again" is the button at the top of the page.
+                if !model.outOfReach {
+                    SmallPill(title: "Try again", busy: model.isRefreshing) { model.refresh(force: true) }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let inlineFeedback {
@@ -52,7 +56,9 @@ struct AlarmsSection: View {
                     } else {
                         rows
                     }
-                    if list.count < DeviceAlarm.limit {
+                    if model.outOfReach {
+                        Notice(text: "You can change alarms when NOCTIS is back. The ones saved on it still ring.")
+                    } else if list.count < DeviceAlarm.limit {
                         Button { actions.editAlarm(nil) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "plus").font(.headline)
@@ -72,7 +78,7 @@ struct AlarmsSection: View {
                     if saving || justConfirmed { SaveLine(saving: saving).transition(.opacity) }
                     Footnote("Times follow the clock on NOCTIS. Hold an alarm to skip or delete it.")
                 }
-                .disabled(model.isSavingAlarms || model.reach != .online || model.remote?.boardOffline == true || model.alarms == nil)
+                .disabled(model.isSavingAlarms || !model.canEditAlarms)
                 .animation(reduceMotion ? Pace.state : Pace.settle, value: list)
                 .animation(Pace.page, value: inlineFeedback)
                 .animation(Pace.state, value: saving)
@@ -94,8 +100,19 @@ struct AlarmsSection: View {
 
     private var confirmedBadge: String? {
         guard let confirmedAt = model.alarmsConfirmedAt else { return nil }
+        let calendar = Calendar.current
+        let now = adjustNow(Date())
         let time = confirmedAt.formatted(date: .omitted, time: .shortened)
-        return "Last checked \(time)"
+        let day: String
+        if calendar.isDate(confirmedAt, inSameDayAs: now) {
+            day = time
+        } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+                  calendar.isDate(confirmedAt, inSameDayAs: yesterday) {
+            day = "yesterday \(time)"
+        } else {
+            day = "\(confirmedAt.formatted(.dateTime.day().month(.abbreviated))), \(time)"
+        }
+        return model.outOfReach ? "Saved copy from \(day)" : "Last checked \(day)"
     }
 
     private var rows: some View {
@@ -222,11 +239,18 @@ enum AlarmCoordinator {
         case .delete(let id):
             next.removeAll { $0.id == id }
         }
+        // Only skipping (or unskipping) one morning isn't a newly set alarm, so it gets no "Alarm set" moment.
+        var onlySkips = false
+        if case .save(let edited) = result, var before = model.alarms?.first(where: { $0.id == edited.id }),
+           before.omit != edited.omit {
+            before.omit = edited.omit
+            onlySkips = before == edited
+        }
         let outcome = await model.saveAlarmsWithOutcome(next)
         switch outcome {
         case .saved:
             // The celebration brings its own haptic, timed with the tick.
-            if case .save(let edited) = result, edited.on { AlarmCelebration.shared.show(edited) } else { Haptics.success() }
+            if case .save(let edited) = result, edited.on, !onlySkips { AlarmCelebration.shared.show(edited) } else { Haptics.success() }
         case .conflict, .failed: Haptics.warning()
         }
         return outcome

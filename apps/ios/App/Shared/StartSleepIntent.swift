@@ -11,6 +11,8 @@ struct StartSleepIntent: AppIntent {
     static var title: LocalizedStringResource = "Start sleep"
     static var description = IntentDescription("Opens NOCTIS and starts tonight’s sleep.")
     static var openAppWhenRun: Bool = true
+    /// Only for the control: the Shortcuts app lists the one in NoctisShortcuts, so there aren't two that look alike.
+    static var isDiscoverable: Bool = false
 
     init() {}
 

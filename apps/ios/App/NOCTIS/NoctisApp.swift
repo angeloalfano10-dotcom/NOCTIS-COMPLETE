@@ -1,6 +1,7 @@
 import GoogleSignIn
 import NoctisCore
 import SwiftUI
+import UserNotifications
 
 @main
 struct NoctisApp: App {
@@ -14,6 +15,8 @@ struct NoctisApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // Set before launch ends, so a tap on the bedtime reminder that opens the app is not lost.
+        NotificationTaps.shared.register()
         // The sleep coach's sentences tell the time the way the phone does (12 or 24 hour).
         #if DEBUG
         if let scenario = Demo.scenario {
@@ -50,6 +53,10 @@ struct NoctisApp: App {
             if real.linked { SharedSnapshotStore.save(real.nextAlarmSnapshot()) }
             return result
         }
+        ShortcutRuntime.nextAlarm = { [weak real] in
+            guard let real else { return ShortcutFailure.notLinked.message }
+            return await ShortcutRuntime.answerNextAlarm(real)
+        }
     }
 
     /// The widgets show the owner's own NOCTIS: never the sample app, nor the demo the screenshots use.
@@ -84,6 +91,9 @@ struct NoctisApp: App {
                 sampleSleep = PreviewMode.makeSleep(model: preview)
             },
             leave: {
+                // Back to where they were: from the app itself the preview is only offered on the NOCTIS tab.
+                LaunchState.returnTab = model.gate == .main ? .device : nil
+                OnboardingScene.skipOpening = model.gate != .main
                 sampleSleep?.eraseAll()
                 sampleSleep = nil
                 sample = nil
@@ -146,6 +156,33 @@ struct NoctisApp: App {
                         night.tick()
                     }
                 }
+        }
+    }
+}
+
+/// A tap on the bedtime reminder lands on Tonight; its Start sleep button begins the night.
+private final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationTaps()
+    /// The same words BedtimeReminder files its notification under.
+    private static let reminder = "noctis.bedtime", start = "noctis.bedtime.start"
+
+    func register() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let action = UNNotificationAction(identifier: Self.start, title: "Start sleep", options: [.foreground])
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.reminder, actions: [action],
+                                                                 intentIdentifiers: [])])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let ours = response.notification.request.identifier == Self.reminder
+        let action = response.actionIdentifier
+        DispatchQueue.main.async {
+            if ours && action != UNNotificationDismissActionIdentifier {
+                MainActor.assumeIsolated { WidgetInbox.shared.pending = action == Self.start ? .startSleep : .tonight }
+            }
+            completionHandler()
         }
     }
 }

@@ -31,7 +31,7 @@ public enum AccountError: Error, Equatable, Sendable {
     case notAvailableHere
     case failed(String)
 
-    public static let notSetUp = "Sign-in isn’t set up in this build yet. You can use NOCTIS without an account for now."
+    public static let notSetUp = "Sign-in isn’t set up yet. You can use NOCTIS without an account for now."
 
     /// Calm, specific copy for what went wrong.
     public var message: String {
@@ -47,7 +47,7 @@ public enum AccountError: Error, Equatable, Sendable {
         case .offline: return "No connection. Check this phone is online."
         case .tooManyAttempts: return "Too many tries. Wait a few minutes, then try again."
         case .disabled: return "This account has been turned off. Contact us if that’s a mistake."
-        case .notAvailableHere: return "That isn’t available in this build yet. Use email or Google instead."
+        case .notAvailableHere: return "That isn’t available yet. Use email or Google instead."
         case .failed(let text): return text.isEmpty || text.count > 120 ? "That didn’t work. Try again." : text
         }
     }

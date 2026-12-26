@@ -35,7 +35,7 @@ struct FaceLife {
         case .happy: return 0.96
         case .sleepy: return 0.5
         case .asleep: return 0
-        case .sad: return 0.74
+        case .sad: return 0.62
         }
     }
 
@@ -43,7 +43,7 @@ struct FaceLife {
         left.target = restOpen
         right.target = restOpen
         smile.target = feeling == .happy ? 1 : 0
-        slant.target = feeling == .sad ? -0.42 : 0
+        slant.target = feeling == .sad ? -0.68 : 0
         size.target = 1
         wide.target = 1
         lean.target = 0
@@ -134,9 +134,15 @@ struct FaceLife {
             script.removeAll { $0.at <= clock }
             for item in due { item.run(&self) }
         }
-        if !still && feeling != .asleep { live() }
+        // Sad, it only blinks: no glancing about.
+        if !still && feeling != .asleep {
+            if feeling != .sad { live() } else if clock > nextBlink {
+                nextBlink = clock + .random(in: 4...8)
+                blink()
+            }
+        }
 
-        var to = gaze
+        var to = feeling == .sad ? (x: 0.0, y: -0.75) : gaze
         if let a = attention {
             if a.until > clock { to = (a.x, a.y) } else { attention = nil }
         }

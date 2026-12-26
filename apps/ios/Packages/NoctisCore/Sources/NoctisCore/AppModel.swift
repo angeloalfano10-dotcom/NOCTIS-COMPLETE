@@ -34,9 +34,15 @@ public enum Say {
     public static let alarmsMoved = "The alarms on NOCTIS changed since this phone last saw them. Check them, then try again."
     public static let queuedAlarmsDropped = "The alarms on NOCTIS changed in the meantime, so your waiting change wasn’t sent. Check your alarms."
     public static let notTaken = "NOCTIS didn’t take your settings or people from this phone. They stay here, and alarms still work."
-    public static let alarmsSet = "Alarm set. NOCTIS has you covered"
     public static let alarmsKept = "Not on NOCTIS yet. The app sends it when NOCTIS is back."
     public static let alarmsLanded = "Your waiting alarm change is now on NOCTIS"
+    public static let alarmsSaved = "Alarm changes saved on NOCTIS"
+    public static let waitingCancelled = "Cancelled. The app won’t send that change again"
+    public static let waitingCancelledCheck = "Cancelled. The app won’t send it again. Check your alarms when NOCTIS is back"
+    public static let gettingAlarms = "Getting your alarms from NOCTIS"
+    public static let linkFirstAlarms = "Link your NOCTIS first, then set alarms from here"
+    public static let linkFirstSleep = "Link your NOCTIS first, then start sleep from your phone"
+    public static let sending = "Sending to NOCTIS…"
     /// The one place the app says NOCTIS went quiet, and where to look.
     public static let noAnswer = "NOCTIS isn’t answering. Is it plugged in and on Wi-Fi? Saved alarms still ring either way."
     public static let appleCalendarOn = "Apple Calendar connected. NOCTIS can see your day now"
@@ -44,6 +50,67 @@ public enum Say {
     public static let appleCalendarDenied = "Calendar access is off. Turn it on in Settings > Privacy & Security > Calendars."
     public static let updatesNotYet = "This NOCTIS hasn’t reported Wi-Fi update support. Older clocks may need a one-time cable update."
     public static let alarmsNotYet = "This NOCTIS can’t take alarms from the phone yet. Set them on its face or by voice."
+}
+
+/// What one change did to the list of alarms, for the words about it.
+enum AlarmChange: Equatable {
+    case none, several
+    case set(DeviceAlarm), savedOff(DeviceAlarm), off(DeviceAlarm), deleted(DeviceAlarm)
+    case skipped(DeviceAlarm), unskipped(DeviceAlarm)
+
+    static func between(_ old: [DeviceAlarm], _ new: [DeviceAlarm]) -> AlarmChange {
+        let deleted = old.filter { a in !new.contains { $0.id == a.id } }
+        let changed = new.filter { !old.contains($0) }
+        if deleted.count + changed.count > 1 {
+            // One morning moved: the usual alarm is skipped and a new one rings in its place. The new one is the news.
+            if let added = changed.first(where: { a in a.on && !old.contains { $0.id == a.id } }), deleted.isEmpty { return .set(added) }
+            return .several
+        }
+        if let gone = deleted.first { return .deleted(gone) }
+        guard let now = changed.first else { return .none }
+        guard let was = old.first(where: { $0.id == now.id }) else { return now.on ? .set(now) : .savedOff(now) }
+        if !now.on { return was.on ? .off(now) : .savedOff(now) }
+        var same = was
+        same.omit = now.omit
+        if was.on && same == now { return now.omit == nil ? .unskipped(now) : .skipped(now) }
+        return .set(now)
+    }
+
+    /// Said once NOCTIS has confirmed. Nil when there is nothing to add: the screen shows a set alarm itself.
+    var said: String? {
+        switch self {
+        case .none, .set: return nil
+        case .several: return Say.alarmsSaved
+        case .savedOff(let a): return "Saved. The \(Self.time(a)) alarm is still off"
+        case .off(let a): return "\(Self.time(a)) alarm is off"
+        case .deleted(let a): return "\(Self.time(a)) alarm deleted"
+        case .skipped(let a): return "\(Self.time(a)) alarm skipped once"
+        case .unskipped(let a): return "\(Self.time(a)) alarm rings as usual again"
+        }
+    }
+
+    /// The same change while it hasn't reached NOCTIS.
+    var waiting: String {
+        switch self {
+        case .none, .several: return "Alarm changes"
+        case .set(let a): return "\(Self.time(a)) alarm"
+        case .savedOff(let a): return "Changes to the \(Self.time(a)) alarm"
+        case .off(let a): return "Turning off the \(Self.time(a)) alarm"
+        case .deleted(let a): return "Deleting the \(Self.time(a)) alarm"
+        case .skipped(let a): return "Skipping the \(Self.time(a)) alarm once"
+        case .unskipped(let a): return "Ringing the \(Self.time(a)) alarm as usual"
+        }
+    }
+
+    /// The time the way the phone writes it.
+    static func time(_ alarm: DeviceAlarm) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15, hour: alarm.hour, minute: alarm.minute)) ?? Date()
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = calendar.timeZone
+        return date.formatted(style)
+    }
 }
 
 /// Everything the screens show and do. Runs on the main actor. The slow work (talking to NOCTIS, the forecast) happens in
@@ -82,6 +149,11 @@ public final class AppModel {
             .sorted { $0.start < $1.start }
             .filter { seen.insert($0.start + "|" + $0.title.lowercased()).inserted }
     }
+
+    /// Google Calendar is connected but its events couldn't be loaded, so a screen can say so and offer `retryCalendar()`
+    /// instead of loading for ever.
+    public var calendarFailed: Bool { eventsFailed && googleEvents == nil }
+    private var eventsFailed = false
 
     /// Apple Calendar is on and allowed.
     public var appleCalendarOn: Bool { local.appleCalendar && appleCalendarAccess == .allowed }
@@ -188,6 +260,36 @@ public final class AppModel {
     public var alarmsWaiting: Bool { linked && local.pendingAlarms != nil }
     public var hasPendingChanges: Bool { linked && (aiToSend || contactsToSend || local.pendingAlarms != nil) }
 
+    /// The list of alarms still to be sent to NOCTIS. It isn't on the clock: screens show it as waiting, never as set.
+    public var waitingAlarms: [DeviceAlarm]? { linked ? local.pendingAlarms : nil }
+    /// What the waiting change is, in words ("6:45 AM alarm off"). Nil when nothing is waiting.
+    public var waitingAlarmSummary: String? {
+        waitingAlarms.map { AlarmChange.between(displayedAlarms ?? [], $0).waiting }
+    }
+    /// The waiting change is on its way right now, so it can no longer be called back.
+    public private(set) var isSendingWaitingAlarms = false
+    public var canCancelWaitingAlarms: Bool { alarmsWaiting && !isSendingWaitingAlarms && !isSavingAlarms }
+
+    /// Stops the app sending the waiting change. A send whose answer got lost may still have reached NOCTIS, so the words
+    /// never promise that the clock doesn't have it.
+    @discardableResult
+    public func cancelWaitingAlarms() -> Bool {
+        guard canCancelWaitingAlarms else { return false }
+        dropQueuedAlarms()
+        say(outOfReach ? Say.waitingCancelledCheck : Say.waitingCancelled)
+        return true
+    }
+
+    /// The alarms on NOCTIS can be changed from here at this moment.
+    public var canEditAlarms: Bool { alarms != nil && reach == .online && remote?.boardOffline != true }
+    /// Why they can't, in words for the screen. Nil when they can.
+    public var alarmsBlockedNote: String? {
+        if canEditAlarms { return nil }
+        if !linked { return Say.linkFirstAlarms }
+        if let outNote { return outNote }
+        return reach == .online ? Say.alarmsNotYet : Say.noAnswer
+    }
+
     private var aiToSend: Bool { local.aiPending && local.aiRevision != refusedAi }
     private var contactsToSend: Bool { local.contactsPending && local.contactsRevision != refusedContacts }
 
@@ -200,7 +302,9 @@ public final class AppModel {
         link = secrets.loadLink()
         if let link {
             if local.alarmReceipt?.linkedAt == link.linkedAt { alarmsConfirmedAt = local.alarmReceipt?.confirmedAt }
-            if !local.onboarded { finishSetup() }
+            // A link that outlived a reinstall skips setup. One made during a setup that was left half way (sharing was
+            // agreed to on this install) goes back to it, so the first alarm isn't skipped for good.
+            if !local.onboarded && local.sharingAllowedAt == nil { finishSetup() }
         }
         person = account.current
         if let p = person { defaultNickname(p) }          // a session that outlived a reinstall has no settings yet
@@ -229,11 +333,19 @@ public final class AppModel {
         toastTask?.cancel()
         toast = text
         toastCount += 1
-        toastTask = Task { [weak self, seconds = toastSeconds] in
+        // A long line stays up long enough to be read.
+        let seconds = toastSeconds * min(4, max(1, Double(text.count) / 36))
+        toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             self?.toast = nil
         }
+    }
+
+    /// Someone tapped the line away.
+    public func dismissToast() {
+        toastTask?.cancel()
+        toast = nil
     }
 
     // MARK: The account
@@ -338,6 +450,7 @@ public final class AppModel {
         alarmsConfirmedAt = nil
         remote = nil
         googleEvents = nil
+        eventsFailed = false
         appleEvents = nil
         agendaSent = nil
         morning = nil
@@ -454,6 +567,7 @@ public final class AppModel {
                 self.link = new
                 self.remote = nil
                 self.googleEvents = nil
+                self.eventsFailed = false
                 // Settings the owner already chose on this phone go to NOCTIS. A phone that never had any takes NOCTIS's.
                 self.mutate { d in
                     d.alarmReceipt = nil
@@ -501,6 +615,7 @@ public final class AppModel {
         alarmsConfirmedAt = nil
         remote = nil
         googleEvents = nil
+        eventsFailed = false
         agendaSent = nil
         reach = .unlinked
         reachNote = nil
@@ -701,7 +816,8 @@ public final class AppModel {
     private func finishToast() {
         guard let text = pendingToast else { return }
         pendingToast = nil
-        say(hasPendingChanges ? Say.savedForLater : text)
+        // Only what this save sent counts: an alarm that is waiting says so itself.
+        say(aiToSend || contactsToSend ? (outOfReach ? Say.savedForLater : Say.sending) : text)
     }
 
     /// Sends settings and people that changed while NOCTIS couldn't be reached. An edit made while one is on its way
@@ -746,6 +862,8 @@ public final class AppModel {
                     return
                 }
                 let state: RemoteState
+                isSendingWaitingAlarms = true
+                defer { isSendingWaitingAlarms = false }
                 do {
                     if let device = bridge as? SealedBridge, let baseRevision {
                         state = try await device.replace(queuedAlarms, revision: baseRevision)
@@ -834,18 +952,28 @@ public final class AppModel {
             link = l
             try? secrets.saveLink(l)
         }
-        if state.calendar.linked != true { googleEvents = nil }
+        if state.calendar.linked != true { googleEvents = nil; eventsFailed = false }
     }
 
     private func loadEvents(_ bridge: any BridgeAPI, channel: String) async {
-        guard remote?.calendar.linked == true else { googleEvents = nil; return }
+        guard remote?.calendar.linked == true else { googleEvents = nil; eventsFailed = false; return }
         do {
             let list = try await bridge.events(days: 7)
             guard link?.channel == channel else { return }
             googleEvents = list
+            eventsFailed = false
+        } catch is CancellationError {
+            // Stopped, not failed.
         } catch {
-            // keep the last list
+            guard link?.channel == channel else { return }
+            eventsFailed = true                 // the last list, if any, is kept
         }
+    }
+
+    /// Asks for the calendar again after `calendarFailed`.
+    public func retryCalendar() async {
+        eventsFailed = false
+        await refreshAndWait(force: true)
     }
 
     // MARK: The assistant and its people
@@ -859,7 +987,7 @@ public final class AppModel {
     /// Keeps the settings on the phone and sends them to NOCTIS when it can be reached. False, with nothing changed,
     /// when it is more than NOCTIS can keep.
     @discardableResult
-    public func saveAi(_ ai: AiSettings, confirm: String? = Say.settingsSaved) -> Bool {
+    public func saveAi(_ ai: AiSettings, confirm: String? = nil) -> Bool {
         guard fits(ai: ai) else { say(WireBudget.tooMuch); return false }
         mutate { $0.ai = ai; $0.aiRevision += 1 }
         saved(confirm)
@@ -1008,6 +1136,7 @@ public final class AppModel {
         isSavingAlarms = true
         defer { isSavingAlarms = false }
         let baseRevision = remote?.revision
+        let before = remote?.alarms ?? []
         do {
             let bridge = bridges.bridge(for: l)
             let state = try await Task { () async throws -> RemoteState in
@@ -1030,7 +1159,9 @@ public final class AppModel {
                                  message: "The clock returned different alarms. Review its changes before retrying.")
             }
             dropQueuedAlarms()
-            say(Say.alarmsSet)
+            // Say what really happened. An alarm that is now set has its own moment on screen, so no line lands on top.
+            let change = AlarmChange.between(before, list)
+            if let said = change.said { say(said) } else if case .set = change { dismissToast() }
             return .saved(acknowledged)
         } catch let e as BridgeError {
             if e == .forgotten {

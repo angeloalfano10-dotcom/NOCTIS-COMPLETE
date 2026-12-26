@@ -46,6 +46,7 @@ final class AlarmCelebration {
 }
 
 struct AlarmSetOverlay: View {
+    @Environment(AppModel.self) private var model
     @State private var celebration = AlarmCelebration.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if DEBUG
@@ -59,6 +60,8 @@ struct AlarmSetOverlay: View {
             if let moment = celebration.moment {
                 AlarmSetCard(moment: moment) { celebration.dismiss() }
                     .id(moment.id)
+                    // A line saying something else may be at the top: the card waits under it.
+                    .padding(.top, model.toast == nil ? 0 : 64)
                     .transition(reduceMotion ? AnyTransition.opacity
                                 : AnyTransition.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94)))
             }

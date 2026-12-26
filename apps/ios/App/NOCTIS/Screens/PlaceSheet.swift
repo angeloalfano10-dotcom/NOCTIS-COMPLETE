@@ -5,6 +5,7 @@ import NoctisCore
 struct PlaceSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.preview) private var preview
 
     private enum Phase: Equatable { case idle, searching, found, failed }
     private enum Tag: Hashable { case query }
@@ -17,10 +18,13 @@ struct PlaceSheet: View {
     @State private var chosen: Place?
     @FocusState private var focus: Tag?
 
+    /// Which place the owner picked themselves, so a guessed one can say it is a guess.
+    static let chosenKey = "noctis.place.chosen"
+
     private var trimmedQuery: String { query.trimmed }
 
     var body: some View {
-        SheetPage(title: "Weather", detail: "Search for the town or city you wake up in. This sets the forecast in this app.",
+        SheetPage(title: "Weather in this app", detail: "Search for the town or city you wake up in. This sets the forecast in this app, not on the clock.",
                   onClose: { dismiss() }) {
             VStack(alignment: .leading, spacing: 22) {
                 if let place = model.local.place { CurrentPlace(name: place.name) }
@@ -123,6 +127,7 @@ struct PlaceSheet: View {
         focus = nil
         withAnimation(Pace.state) { chosen = place }
         model.setPlace(place)
+        if !preview.isOn { UserDefaults.standard.set(place.id, forKey: Self.chosenKey) }
         Haptics.success()
         Task {
             try? await Task.sleep(for: .milliseconds(520))

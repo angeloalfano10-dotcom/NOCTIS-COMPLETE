@@ -132,6 +132,9 @@ public struct Place: Codable, Equatable, Sendable, Identifiable {
         self.lat = lat
         self.lon = lon
     }
+
+    /// Whether this is the city named by the time zone, which is what the app starts with before anyone chooses.
+    public func isTimeZoneCity(_ identifier: String) -> Bool { OpenMeteo.city(fromTimeZone: identifier) == name }
 }
 
 // MARK: - The link to one NOCTIS

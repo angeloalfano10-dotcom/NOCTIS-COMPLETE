@@ -45,7 +45,8 @@ struct Island: View {
     }
 
     private static let done: Set<String> = [
-        Say.settingsSaved, Say.savedOnPhone, Say.peopleUpdated, Say.linked, Say.appleCalendarOn, Say.alarmsSet,
+        Say.settingsSaved, Say.savedOnPhone, Say.peopleUpdated, Say.linked, Say.appleCalendarOn, Say.alarmsSaved,
+        Say.alarmsLanded, Say.waitingCancelled, Say.waitingCancelledCheck,
         "Next alarm skipped on NOCTIS", "Skipped alarm restored on NOCTIS", "Sleep history erased", "Confirmation email sent",
     ]
 
@@ -53,6 +54,8 @@ struct Island: View {
     static func confirms(_ text: String) -> Bool {
         done.contains(text) || text.hasSuffix(" connected") || text.hasSuffix(" voice. It starts next conversation")
             || text.hasPrefix("Weather for ") || text.hasPrefix("Link sent to ")
+            || [" alarm deleted", " alarm is off", " alarm is still off", " alarm skipped once", " rings as usual again"]
+                .contains { text.hasSuffix($0) }
     }
 }
 
@@ -91,13 +94,17 @@ private struct ToastLayer: ViewModifier {
                     if let text = model.toast {
                         Island(text: text)
                             .id(model.toastCount)
+                            // Tapped or flicked up, it goes.
+                            .onTapGesture { model.dismissToast() }
+                            .gesture(DragGesture(minimumDistance: 8).onEnded { value in
+                                if value.translation.height < 0 { model.dismissToast() }
+                            })
                             .transition(drop)
                     }
                 }
                 .padding(.top, 6)
                 .animation(reduceMotion ? Pace.state : Pace.settle, value: model.toastCount)
                 .animation(Pace.page, value: model.toast == nil)
-                .allowsHitTesting(false)
             }
             .onChange(of: model.toastCount) { _, count in
                 guard Announced.count != count, let text = model.toast else { return }

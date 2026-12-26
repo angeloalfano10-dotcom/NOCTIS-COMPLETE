@@ -128,6 +128,51 @@ final class WidgetBoardTests: XCTestCase {
         XCTAssertEqual(next(at(17, 23)), .unknown, "a day after NOCTIS last said something")
     }
 
+    func testARepeatingAlarmStaysAsOldNewsAfterADayWithoutTheApp() {
+        var alarm = DeviceAlarm(id: "a1", hour: 6, minute: 50, days: [1, 2, 3, 4, 5, 6, 7], on: true)
+        alarm.zone = "Europe/Nicosia"
+        var board = board(alarms: [alarm])
+        board.alarms = [alarm]
+        let snapshot = NextAlarmSnapshot(linked: true, nextRingAt: at(17, 6, 50), confirmedAt: evening)
+        XCTAssertEqual(WidgetAlarm.next(after: at(19, 12), snapshot: snapshot, board: board), .at(at(20, 6, 50), trusted: false))
+        // A board older than NOCTIS's last word may hold an alarm that has gone since.
+        let newer = NextAlarmSnapshot(linked: true, nextRingAt: at(17, 6, 50), confirmedAt: evening.addingTimeInterval(60))
+        XCTAssertEqual(WidgetAlarm.next(after: at(19, 12), snapshot: newer, board: board), .unknown)
+    }
+
+    func testAPlanBeforeTheNextAlarmSaysThereIsNone() {
+        // 16 Dec 2026 is a Wednesday: an alarm for Mondays only leaves tomorrow without one.
+        let monday = [DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [1], on: true)]
+        let m = WidgetPlanner.moments(from: evening, horizon: 0, inputs: inputs(alarms: monday), calendar: calendar)[0]
+        XCTAssertEqual(m.gap, "No alarm tomorrow")
+        XCTAssertEqual(m.action, .wakeTime)
+        XCTAssertNil(WidgetPlanner.moments(from: evening, horizon: 0, inputs: inputs(), calendar: calendar)[0].gap)
+    }
+
+    func testAForecastTheWidgetFetchedStandsInForAnOldOne() {
+        let old = WidgetWeather(place: "Limassol", condition: .clear, temperature: 14)
+        let new = WidgetWeather(place: "Limassol", condition: .rain, temperature: 11)
+        let board = WidgetBoard(savedAt: evening, linked: true, weather: old, latitude: 34.7, longitude: 33.0)
+        let later = evening.addingTimeInterval(5 * 3600)
+        let fetched = WidgetForecast(fetchedAt: later, latitude: 34.7, longitude: 33.0, weather: new)
+        XCTAssertNil(board.freshWeather(at: later, fetched: nil))
+        XCTAssertEqual(board.freshWeather(at: later, fetched: fetched), new)
+        var moved = board
+        moved.latitude = 51.5
+        XCTAssertNil(moved.freshWeather(at: later, fetched: fetched), "another place's weather")
+    }
+
+    func testSiriOnlyCallsAnAlarmSetWhenNoctisJustAnswered() {
+        func words(linked: Bool = true, answering: Bool, next: Date?) -> String {
+            NextAlarmAnswer.words(linked: linked, answering: answering, next: next, now: evening, calendar: calendar,
+                                  time: { _ in "6:45" })
+        }
+        XCTAssertEqual(words(answering: true, next: at(17, 6, 45)), "Your next NOCTIS alarm is tomorrow at 6:45.")
+        XCTAssertEqual(words(answering: true, next: nil), "NOCTIS has no alarm set.")
+        XCTAssertTrue(words(answering: false, next: at(17, 6, 45)).hasPrefix("NOCTIS isn’t answering"))
+        XCTAssertEqual(words(linked: false, answering: false, next: nil), ShortcutFailure.notLinked.message)
+    }
+
     func testAnAlarmThatRingsOnceIsGoneAfterIt() {
         let board = board(alarms: [DeviceAlarm(id: "a1", hour: 6, minute: 45, days: [], on: true)])
         let snapshot = NextAlarmSnapshot(linked: true, nextRingAt: at(17, 6, 45), confirmedAt: evening)

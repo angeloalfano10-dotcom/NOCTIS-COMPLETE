@@ -13,6 +13,8 @@ final class LinkFlow {
     private(set) var cleared = false
     /// The last code didn't get through, but it may well be right: it stays in the domes.
     private(set) var kept = false
+    /// The owner closed the sharing sheet without agreeing, so the code is still waiting.
+    var declined = false
     /// From the moment a code is sent until its answer has been shown.
     private var sent = false
     @ObservationIgnored private weak var model: AppModel?
@@ -27,7 +29,7 @@ final class LinkFlow {
     func submit(_ model: AppModel) {
         guard model.pairing != .working, !model.linked else { return }
         guard let normalized = Pairing.parseCodeOrLink(code) else {
-            localError = "Enter the six-digit code or paste a pairing link."
+            localError = "Enter the six-digit code NOCTIS reads out."
             Haptics.warning()
             return
         }
@@ -37,6 +39,7 @@ final class LinkFlow {
             return
         }
         localError = nil
+        declined = false
         cleared = false
         kept = false
         self.model = model
@@ -89,6 +92,7 @@ final class LinkFlow {
     /// Something was typed: the last error is over.
     fileprivate func typed(_ model: AppModel) {
         guard !code.isEmpty else { return }
+        declined = false
         localError = nil
         model.dismissPairingError()
         cleared = false
@@ -122,9 +126,18 @@ struct LinkCode: View {
                     .id(problem)
                     .transition(.opacity)
             }
+            if flow.declined && !model.sharingAllowed {
+                VStack(alignment: .leading, spacing: 6) {
+                    Notice(text: "NOCTIS can’t be linked until you agree to sharing.")
+                    SmallPill(title: "See what’s shared") { flow.showsConsent = true }
+                }
+                .transition(.opacity)
+            }
+            if !model.linked { CodeHelp() }
         }
         .animation(Pace.state, value: flow.problem(model))
-        .sheet(isPresented: $flow.showsConsent) {
+        .animation(Pace.state, value: flow.declined)
+        .sheet(isPresented: $flow.showsConsent, onDismiss: { flow.declined = !model.sharingAllowed }) {
             ShareConsentSheet(mode: .ask) { flow.submit(model) }
         }
         .onOpenURL { url in
@@ -173,7 +186,7 @@ struct LinkPanel: View {
                 PageHeading("Linked to \(model.boardName).", spec: headingSpec)
                 Text(model.clockSilent
                      ? "This phone is linked, but NOCTIS isn’t answering yet. Check that it’s switched on and on Wi-Fi."
-                     : "This phone can change NOCTIS’s settings. You can unlink it any time in Settings.")
+                     : "This phone can change NOCTIS’s settings. You can unlink it any time on the NOCTIS tab.")
                     .noctis(.body, .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -186,6 +199,47 @@ struct LinkPanel: View {
                 }
                 LinkCode(flow: flow, focus: focus, onLinked: onLinked)
                 LookAround()
+            }
+        }
+    }
+}
+
+/// For a clock that reads out no code: it isn't plugged in, or isn't on Wi-Fi yet. Opens in place.
+struct CodeHelp: View {
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let steps = [
+        "Plug NOCTIS in with a USB-C cable and wait for its eyes.",
+        "Swipe down on the clock, tap Wi-Fi and choose your network. It needs a 2.4 GHz one.",
+        "Hold its face again and say “Link my phone.”",
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                Haptics.selection()
+                withAnimation(reduceMotion ? nil : Pace.page) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("It doesn’t read out a code?").underline().multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .noctis(.small, .primary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                    Text("\(i + 1). \(step)")
+                        .noctis(.small, .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .transition(.opacity)
             }
         }
     }

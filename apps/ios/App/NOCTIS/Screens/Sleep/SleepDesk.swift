@@ -14,14 +14,19 @@ final class SleepDesk {
     /// Every night, one range behind the other, is open.
     var showsNights = false
 
+    /// The nights flown over in "All your nights": the newest ones, so the mountains don't fill the phone's memory.
+    var flyover: [ReadNight] { Array(insights.nights.suffix(28)) }
+
     var night: ReadNight? { insights.nights.first { $0.id == chosen } ?? insights.last }
 
     func read(_ nights: [SleepNight]) async {
         let made = await Task.detached(priority: .userInitiated) { SleepInsights.build(nights) }.value
         guard !Task.isCancelled else { return }
+        // A newer night takes over from an older one that was being looked at.
+        if let new = made.last?.id, new != insights.last?.id { chosen = nil }
         insights = made
         ready = true
-        World.shared.ranges.set(made.nights)
+        World.shared.ranges.set(flyover)
         if made.nights.isEmpty { World.shared.ranges.clear() }
     }
 

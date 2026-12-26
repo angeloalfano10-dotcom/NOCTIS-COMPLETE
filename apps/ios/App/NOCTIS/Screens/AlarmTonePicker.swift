@@ -3,14 +3,16 @@ import Combine
 import NoctisCore
 import SwiftUI
 
-/// The sounds already on NOCTIS. The four with a picture play quietly on this iPhone when tapped; the nine melodies play on
-/// NOCTIS only.
+/// The sounds already on NOCTIS: four recordings with a picture and nine melodies. Each plays on this iPhone when tapped, at
+/// the alarm's own volume.
 @MainActor
 struct AlarmTonePicker: View {
     @Binding var tone: Int?
     @Binding var melodyTone: Int?
     @Binding var explicitMelody: Bool
     let canKeepClockTone: Bool
+    /// The alarm's volume, 0 to 100, when known.
+    let volume: Int?
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -22,12 +24,14 @@ struct AlarmTonePicker: View {
         tone: Binding<Int?>,
         melodyTone: Binding<Int?> = .constant(nil),
         explicitMelody: Binding<Bool> = .constant(false),
-        canKeepClockTone: Bool
+        canKeepClockTone: Bool,
+        volume: Int? = nil
     ) {
         _tone = tone
         _melodyTone = melodyTone
         _explicitMelody = explicitMelody
         self.canKeepClockTone = canKeepClockTone
+        self.volume = volume
     }
 
     /// One number for what is chosen, so the marks glide when it changes. -1 keeps what NOCTIS has.
@@ -42,14 +46,15 @@ struct AlarmTonePicker: View {
             if offersKeeping { keepChip }
             cards
             Footnote(preview.failed ? "Preview unavailable. You can still save this alarm."
-                     : "Tap to choose and hear it quietly on this iPhone. Tap again to stop.")
+                     : "Tap to choose and hear it on this iPhone. Tap again to stop. How loud it is also depends on this iPhone.")
             Text("Melodies").noctis(.headline).accessibilityAddTraits(.isHeader)
             melodies
-            Footnote("Melodies play on NOCTIS only, so there is no preview here.")
+            Footnote("Piano: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Guitar: quartertone and the University of "
+                     + "Iowa, CC BY 3.0. All arranged and mixed for NOCTIS.")
         }
         .animation(glide, value: chosen)
         // A tap chooses and plays at once: only a choice made some other way stops what is playing.
-        .onChange(of: tone) { _, now in if let playing = preview.playing, now != playing { preview.stop() } }
+        .onChange(of: chosen) { _, now in if let playing = preview.playing, now != playing { preview.stop() } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
             if let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { preview.stop() }
@@ -83,7 +88,7 @@ struct AlarmTonePicker: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityLabel(DeviceAlarm.tones[i])
         .accessibilityValue(playing ? "Playing" : "")
-        .accessibilityHint(playing ? "Stops the preview" : "Chooses it and plays it quietly on this iPhone")
+        .accessibilityHint(playing ? "Stops the preview" : "Chooses it and plays it on this iPhone")
         .accessibilityAction { touch(i) }
         .accessibilityIdentifier(selected ? "alarm.preview" : "alarm.preview.\(i)")
     }
@@ -107,7 +112,7 @@ struct AlarmTonePicker: View {
         tone = i
         melodyTone = nil
         explicitMelody = false
-        preview.play(i)
+        preview.play(i, volume: volume)
     }
 
     // MARK: The melodies
@@ -115,10 +120,15 @@ struct AlarmTonePicker: View {
     private var melodies: some View {
         FlowRows(spacing: 8) {
             ForEach(DeviceAlarm.tones.count..<DeviceAlarm.allTones.count, id: \.self) { i in
-                chip(DeviceAlarm.allTones[i], selected: melodyTone == i && tone == nil) {
+                chip(DeviceAlarm.allTones[i], selected: melodyTone == i && tone == nil, playing: preview.playing == i) {
+                    if preview.playing == i {
+                        preview.stop()
+                        return
+                    }
                     tone = nil
                     melodyTone = i
                     explicitMelody = true
+                    preview.play(i, volume: volume)
                 }
             }
         }
@@ -129,16 +139,16 @@ struct AlarmTonePicker: View {
             tone = nil
             melodyTone = nil
             explicitMelody = false
+            preview.stop()
         }
     }
 
-    private func chip(_ name: String, selected: Bool, choose: @escaping () -> Void) -> some View {
+    private func chip(_ name: String, selected: Bool, playing: Bool = false, choose: @escaping () -> Void) -> some View {
         Button {
             Haptics.selection()
-            preview.stop()
             choose()
         } label: {
-            Text(name)
+            Label(name, systemImage: playing ? "stop.fill" : "music.note")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(selected ? Ink.onAccent : Ink.primary)
                 .multilineTextAlignment(.leading)
@@ -149,6 +159,7 @@ struct AlarmTonePicker: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(PressStyle(scale: 0.93, haptic: false))
+        .accessibilityValue(playing ? "Playing" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -232,16 +243,19 @@ private final class AlarmTonePreview: NSObject, ObservableObject, AVAudioPlayerD
     @Published private(set) var failed = false
     private var player: AVAudioPlayer?
 
-    func play(_ index: Int) {
+    func play(_ index: Int, volume: Int?) {
         stop()
-        guard DeviceAlarm.tones.indices.contains(index),
+        guard DeviceAlarm.allTones.indices.contains(index),
               let url = Bundle.main.url(forResource: "tone\(index)", withExtension: "m4a"),
               let sound = try? AVAudioPlayer(contentsOf: url) else {
             failed = true
             return
         }
-        sound.volume = 0.32
+        sound.volume = Float(volume ?? 70) / 100
         sound.delegate = self
+        // Heard even with the ring switch on silent, which is how most phones are at night.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
         guard sound.play() else {
             failed = true
             return
@@ -251,8 +265,10 @@ private final class AlarmTonePreview: NSObject, ObservableObject, AVAudioPlayerD
     }
 
     func stop() {
+        let wasPlaying = player != nil
         player?.delegate = nil
         player?.stop()
+        if wasPlaying { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         player = nil
         playing = nil
         failed = false

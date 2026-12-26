@@ -149,6 +149,9 @@ targets:
         CFBundleDisplayName: NOCTIS
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The weather widget asks for its own forecast, from the same place as the app.
+        NoctisWeatherForecastURL: $(NOCTIS_WEATHER_FORECAST_URL)
+        NoctisWeatherAPIKey: $(NOCTIS_WEATHER_API_KEY)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

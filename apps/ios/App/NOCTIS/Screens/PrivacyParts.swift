@@ -51,8 +51,8 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
         case .receivers:
             return [
                 Line(glyph: .device, title: "NOCTIS’s own online service",
-                     detail: "Run by offhours on Cloudflare. Messages are sealed on this phone and opened only by the service, to sync with your NOCTIS."),
-                Line(glyph: .voice, title: Disclosure.assistantService,
+                     detail: "Run by offhours on Cloudflare. Messages are locked on this phone and only this service can open them, to keep your NOCTIS up to date."),
+                Line(glyph: .voice, title: Disclosure.assistantHeading,
                      detail: "NOCTIS talks through an online voice and chat service run by another company. Parts of what you share are passed to it so NOCTIS can answer as you asked. Its answers are written by an AI service."),
                 Line(glyph: .link, title: Disclosure.googleService,
                      detail: "If you connect Calendar or Gmail, Google asks you first. The connection is held by NOCTIS’s own service, never by another company, and you can disconnect any time."),
@@ -77,7 +77,7 @@ enum PrivacyPart: String, CaseIterable, Identifiable {
                 Line(glyph: .shield, title: "Turn off sharing",
                      detail: "NOCTIS’s service deletes what you told it and your Google connection, and this phone is unlinked."),
                 Line(glyph: .calendar, title: "Disconnect a calendar",
-                     detail: "In Calendar, email and weather. Google access is removed at Google too; Apple Calendar events are dropped from NOCTIS."),
+                     detail: "In Calendar and email. Google access is removed at Google too; Apple Calendar events are dropped from NOCTIS."),
                 Line(glyph: .trash, title: "Delete everything",
                      detail: "Settings > Account & Privacy > Delete account and data. Your account, this phone’s copy and the service’s copy are deleted. If the service can’t be reached, the app tells you, and we delete its copy when you write to us."),
                 Line(glyph: .mail, title: "Ask us",

@@ -89,8 +89,11 @@ public struct SleepInsights: Equatable, Sendable {
         self.latency = latency
     }
 
-    /// The last 28 nights. Some work: call it away from the main thread.
-    public static func build(_ all: [SleepNight], limit: Int = 28) -> SleepInsights {
+    /// Nights "your usual" is worked out from.
+    static let recent = 28
+
+    /// Every night the phone keeps. Some work: call it away from the main thread.
+    public static func build(_ all: [SleepNight], limit: Int = 90) -> SleepInsights {
         let recent = all.filter(\.hasObservedData).sorted { $0.start < $1.start }.suffix(limit)
         let read = recent.map { ReadNight($0) }
         let late = read.suffix(7).compactMap(\.estimate.timeToSleep)
@@ -101,7 +104,13 @@ public struct SleepInsights: Equatable, Sendable {
     public var last: ReadNight? { nights.last }
 
     private func readable(except id: UUID? = nil) -> [ReadNight] {
-        nights.filter { $0.estimate.isReadable && $0.estimate.isWhole && $0.id != id }
+        nights.suffix(Self.recent).filter { $0.estimate.isReadable && $0.estimate.isWhole && $0.id != id }
+    }
+
+    /// How many more whole nights are needed before this one can be held against the person's usual. 0 when it already is.
+    public func nightsUntilUsual(_ night: ReadNight) -> Int {
+        guard night.estimate.isReadable, night.estimate.isWhole else { return 0 }
+        return max(0, 3 - readable(except: night.id).count)
     }
 
     private static func mean(_ nights: [ReadNight], _ value: (ReadNight) -> Double) -> Double {
@@ -118,12 +127,15 @@ public struct SleepInsights: Equatable, Sendable {
 
     static func times(_ count: Int) -> String {
         switch count {
-        case 0: return "Never"
+        case 0: return "Not once"
         case 1: return "Once"
         case 2: return "Twice"
         default: return "\(count) times"
         }
     }
+
+    /// Lying still straight after Start sleep reads as no time at all, which nobody would believe.
+    static func latencySpan(_ minutes: Double) -> String { minutes < 5 ? "Under 5 min" : span(minutes) }
 
     // MARK: One night
 
@@ -170,14 +182,14 @@ public struct SleepInsights: Equatable, Sendable {
 
         func row(_ title: String, _ value: String, _ way: Int, up: String, down: String, upIsGood: Bool) -> NightReading.Row {
             NightReading.Row(title: title, value: value,
-                             verdict: knows ? (way > 0 ? up : way < 0 ? down : "About usual") : nil,
+                             verdict: knows ? (way > 0 ? "\(up) than usual" : way < 0 ? "\(down) than usual" : "About usual") : nil,
                              mark: way == 0 ? .usual : (way > 0) == upIsGood ? .good : .low)
         }
         var rows = [row("Time asleep", Self.span(e.asleep), slept, up: "Longer", down: "Shorter", upIsGood: true)]
         if let latency, let slower {
-            rows.append(row("Time to fall asleep", Self.span(latency), slower, up: "Slower", down: "Faster", upIsGood: false))
+            rows.append(row("Time to fall asleep", Self.latencySpan(latency), slower, up: "Slower", down: "Faster", upIsGood: false))
         }
-        rows.append(row("Woke up", Self.times(woke), restless, up: "More", down: "Less", upIsGood: false))
+        rows.append(row("Woke up", Self.times(woke), restless, up: "More", down: "Fewer", upIsGood: false))
         rows.append(row("Deep sleep", Self.span(deep), deeper, up: "More", down: "Less", upIsGood: true))
         return NightReading(headline: headline, summary: summary, rows: rows)
     }
@@ -187,7 +199,7 @@ public struct SleepInsights: Equatable, Sendable {
         let e = night.estimate, heard = Double(night.slots.lazy.filter { $0 != nil }.count) / 2
         func row(_ title: String, _ value: String) -> NightReading.Row { .init(title: title, value: value, verdict: nil, mark: .usual) }
         var rows = [row("Time asleep", Self.span(e.asleep))]
-        if let latency = e.timeToSleep { rows.append(row("Time to fall asleep", Self.span(latency))) }
+        if let latency = e.timeToSleep { rows.append(row("Time to fall asleep", Self.latencySpan(latency))) }
         rows += [row("Woke up", Self.times(e.wakes)), row("Deep sleep", Self.span(e.minutes(.deep)))]
         return NightReading(headline: "Part of a night",
                             summary: "NOCTIS recorded \(Self.span(heard)) of your \(Self.span(night.night.inBed / 60)) in bed. By our estimate, you slept \(Self.span(e.asleep)) of that. The rest is unknown.",
@@ -274,9 +286,10 @@ public struct SleepInsights: Equatable, Sendable {
                                     action: .remind(bedtime: target % 1440)))
             }
         }
-        if let alarm, let easier = easierWake(before: alarm, calendar: calendar), abs(easier - alarm) >= 5 {
+        // Never beside "be in bed earlier, you sleep longer": one asks for more sleep, the other takes some away.
+        if out.isEmpty, let alarm, let easier = easierWake(before: alarm, calendar: calendar), abs(easier - alarm) >= 5 {
             out.append(SleepTip(id: "wake", title: "Wake up at \(clock(easier))",
-                                why: "By our estimate, this falls between two sleep cycles.",
+                                why: "By our estimate, this falls between two sleep cycles. It is \(Self.span(Double(alarm - easier))) less in bed than with your alarm now.",
                                 action: .alarm(minutes: easier)))
         }
         if let loud = last.loudest {

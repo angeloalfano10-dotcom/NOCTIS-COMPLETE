@@ -28,7 +28,7 @@ public protocol NoctisWaking: AnyObject {
 
 extension AppModel: NoctisWaking {}
 
-/// One night, from "Start sleep" to "I'm up": listens, turns what it hears into slices, and when NOCTIS has an alarm with a
+/// One night, from "Start sleep" to "End the night": listens, turns what it hears into slices, and when NOCTIS has an alarm with a
 /// window, tells NOCTIS the moment you are sleeping lightly inside it. NOCTIS rings at the alarm's time either way.
 @MainActor
 @Observable
@@ -63,6 +63,19 @@ public final class SleepSession {
     public private(set) var finished: SleepNight?
     /// Whether the night that just ended was too short to keep.
     public private(set) var finishedTooShort = false
+    /// The night screen was closed while the night goes on.
+    public private(set) var minimized = false
+    /// Set by the app's root once it can put the night screen away: without that, no Close button is offered.
+    public var closable = false
+    /// A night that was started by mistake is being ended on NOCTIS.
+    public private(set) var cancelling = false
+    /// The report of a night left behind is being fetched, without opening the night screen.
+    public private(set) var fetchingReport = false
+    /// Why that report didn't come.
+    public private(set) var reportError: String?
+
+    /// Whether the night (or the morning after it) has the whole screen.
+    public var showsScreen: Bool { state == .morning || (state == .tracking && !minimized) }
 
     public let book: SleepBook
 
@@ -81,6 +94,8 @@ public final class SleepSession {
     /// The alarm moment NOCTIS has been told about (or is being told about), so it is told once.
     @ObservationIgnored private var signalled: String?
     @ObservationIgnored private var lastTry: Date?
+    /// Which attempt at ending a night is the current one, so an answer to one that was given up on changes nothing.
+    @ObservationIgnored private var round = 0
 
     public init(book: SleepBook, listener: (any SleepListening)? = nil, noctis: (any NoctisWaking)?,
                 now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
@@ -133,8 +148,14 @@ public final class SleepSession {
     public func start() async {
         guard state == .idle else { return }
         problem = nil
+        reportError = nil
+        minimized = false
         guard let listener else {
             guard let device = noctis as? AppModel, !syncing else { return }
+            guard device.link != nil else {
+                syncError = "Link NOCTIS first."
+                return
+            }
             syncing = true
             syncError = nil
             defer { syncing = false }
@@ -150,7 +171,7 @@ public final class SleepSession {
                 device.refresh(force: true)
             } catch {
                 if case .refused(let why) = error as? BridgeError { syncError = why }
-                else { syncError = "Start wasn’t confirmed. Check NOCTIS and try again to resume." }
+                else { syncError = "NOCTIS didn’t start. Try again." }
             }
             return
         }
@@ -235,7 +256,73 @@ public final class SleepSession {
 
     // MARK: The morning
 
-    /// "I'm up": ends the night and keeps it.
+    /// Puts the night screen away. The night goes on.
+    public func closeNight() {
+        guard state == .tracking else { return }
+        minimized = true
+    }
+
+    /// Back to the night screen.
+    public func showNight() { minimized = false }
+
+    /// A night started by mistake: ends it and keeps nothing. Only offered while it is too short to be kept anyway.
+    public func cancelNight() {
+        guard state == .tracking, !syncing else { return }
+        if let listener {
+            listener.stop()
+            dropNight()
+            return
+        }
+        guard let started, let device = noctis as? AppModel, let channel = device.link?.channel else {
+            syncError = "This phone isn’t linked. End the night on NOCTIS."
+            return
+        }
+        syncing = true
+        cancelling = true
+        syncError = nil
+        round += 1
+        let mine = round
+        Task {
+            defer {
+                if mine == round {
+                    syncing = false
+                    cancelling = false
+                }
+            }
+            do {
+                _ = try await device.nightCommand("finish", start: started)
+                guard mine == round, self.started == started, state == .tracking, device.link?.channel == channel else { return }
+                // NOCTIS still holds it: it must not come back as a report.
+                Self.markReceived(started, channel)
+                dropNight()
+                device.refresh(force: true)
+            } catch {
+                guard mine == round, self.started == started, state == .tracking else { return }
+                if case .refused(let why) = error as? BridgeError { syncError = why }
+                else { syncError = "NOCTIS didn’t confirm, so the night may still be running. Try again." }
+            }
+        }
+    }
+
+    private func dropNight() {
+        started = nil
+        slices = []
+        loudness = 0
+        syncError = nil
+        minimized = false
+        state = .idle
+        book.keepInProgress(nil)
+    }
+
+    /// Stops waiting for a report that is taking long, and closes the night without it. It can be fetched later.
+    public func getLater() {
+        round += 1
+        syncing = false
+        cancelling = false
+        leaveReport()
+    }
+
+    /// "End the night": ends it and keeps it.
     public func wakeUp() {
         guard state == .tracking else { return }
         guard let listener else {
@@ -246,15 +333,16 @@ public final class SleepSession {
             }
             syncing = true
             syncError = nil
+            round += 1
+            let mine = round
             Task {
-                defer { syncing = false }
+                defer { if mine == round { syncing = false } }
                 do {
                     let reply = try await device.nightCommand("finish", start: started)
-                    guard self.started == started, state == .tracking else { return }
+                    guard mine == round, self.started == started, state == .tracking else { return }
                     guard device.link?.channel == channel else { throw BridgeError.notLinked }
                     let night = try Self.decodeNight(reply, id: nightID, start: started)
-                    UserDefaults.standard.set(started.timeIntervalSince1970,
-                                              forKey: "night.received." + String(channel.suffix(12)))
+                    Self.markReceived(started, channel)
                     lightWake = night.lightWake
                     finishedTooShort = night.observedDuration < Self.shortest
                     if !finishedTooShort { book.add(night) }
@@ -264,7 +352,7 @@ public final class SleepSession {
                     state = .morning
                     device.refresh(force: true)
                 } catch {
-                    guard self.started == started, state == .tracking else { return }
+                    guard mine == round, self.started == started, state == .tracking else { return }
                     if case .refused(let why) = error as? BridgeError { syncError = why }
                     else { syncError = "No report yet. Check the clock and connection, then retry." }
                 }
@@ -292,6 +380,7 @@ public final class SleepSession {
         finishedTooShort = false
         slices = []
         state = .idle
+        minimized = false
     }
 
     /// Opens the morning summary for a night that is already kept: the preview and the screenshots use it.
@@ -305,6 +394,11 @@ public final class SleepSession {
     /// Forgets every night and stops listening (account deletion, or the owner asked).
     public func eraseAll() {
         listener?.stop()
+        round += 1
+        syncing = false
+        cancelling = false
+        minimized = false
+        reportError = nil
         state = .idle
         started = nil
         slices = []
@@ -326,6 +420,7 @@ public final class SleepSession {
             guard UserDefaults.standard.double(forKey: left) != begin.timeIntervalSince1970 else { return }
             nightID = UUID()
             started = begin
+            minimized = false
             state = .tracking
             // The night is running after all, so a lost reply to Start sleep is no longer an error.
             syncError = nil
@@ -339,6 +434,41 @@ public final class SleepSession {
         guard listener == nil, state == .idle, !syncing, let remote, !remote.tracking, let begin = remote.night,
               let link = (noctis as? AppModel)?.link, !isKept(begin, link.channel) else { return false }
         return UserDefaults.standard.double(forKey: Self.leftKey(link.channel)) == begin.timeIntervalSince1970
+    }
+
+    /// Fetches the report of a night that was left behind and keeps it, without opening the night screen.
+    public func getLeftReport(_ remote: RemoteState?) {
+        guard !fetchingReport, canGetLeftReport(remote), let begin = remote?.night,
+              let device = noctis as? AppModel, let channel = device.link?.channel else { return }
+        fetchingReport = true
+        reportError = nil
+        Task {
+            defer { fetchingReport = false }
+            do {
+                let reply = try await device.nightCommand("finish", start: begin)
+                guard device.link?.channel == channel else { return }
+                let night = try Self.decodeNight(reply, id: UUID(), start: begin)
+                Self.markReceived(begin, channel)
+                UserDefaults.standard.removeObject(forKey: Self.leftKey(channel))
+                if night.observedDuration < Self.shortest { reportError = "That night was too short to make a report." }
+                else { book.add(night) }
+                device.refresh(force: true)
+            } catch {
+                if case .refused(let why) = error as? BridgeError { reportError = why }
+                else { reportError = "No report yet. Check the clock and connection, then try again." }
+            }
+        }
+    }
+
+    /// A night that was left without its report and that NOCTIS is still tracking.
+    public func leftNightStillRunning(_ remote: RemoteState?) -> Bool {
+        guard listener == nil, state == .idle, let remote, remote.tracking, let begin = remote.night,
+              let link = (noctis as? AppModel)?.link else { return false }
+        return UserDefaults.standard.double(forKey: Self.leftKey(link.channel)) == begin.timeIntervalSince1970
+    }
+
+    private static func markReceived(_ begin: Date, _ channel: String) {
+        UserDefaults.standard.set(begin.timeIntervalSince1970, forKey: "night.received." + String(channel.suffix(12)))
     }
 
     private static func leftKey(_ channel: String) -> String { "night.left." + String(channel.suffix(12)) }
@@ -358,6 +488,7 @@ public final class SleepSession {
         started = nil
         state = .idle
         syncError = nil
+        minimized = false
         book.keepInProgress(nil)
     }
 

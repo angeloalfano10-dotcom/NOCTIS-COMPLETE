@@ -151,7 +151,7 @@ public enum ShortcutFailure: Error, Equatable, Sendable {
         case .disconnected:
             return "NOCTIS is disconnected. Swipe down on NOCTIS to start sleep on the device."
         case .unsupportedOnDevice:
-            return "This NOCTIS firmware doesn’t support starting sleep from a phone yet."
+            return "Update your NOCTIS to start sleep from your phone."
         case .refused(let reason):
             let clean = reason.replacingOccurrences(of: "'", with: "’").trimmingCharacters(in: .whitespacesAndNewlines)
             return clean.isEmpty ? "NOCTIS couldn’t start sleep right now." : clean
@@ -191,6 +191,29 @@ public enum ShortcutActionRunner {
         } catch {
             return .failure(.refused(error.localizedDescription))
         }
+    }
+}
+
+/// What Siri answers to "when is my alarm?". It only calls an alarm set when NOCTIS has just said so.
+public enum NextAlarmAnswer {
+    /// - Parameters:
+    ///   - answering: NOCTIS answered just now, so `next` is what it really has.
+    ///   - next: the next ring the app knows of, if any.
+    ///   - time: a time of day the way the phone writes it.
+    public static func words(linked: Bool, answering: Bool, next: Date?, now: Date, calendar: Calendar = .current,
+                             time: (Date) -> String) -> String {
+        guard linked else { return ShortcutFailure.notLinked.message }
+        var when: String?
+        if let next, next > now {
+            let day = StageWords.day(of: next, from: now, calendar: calendar)
+            let inSentence = day == "Today" || day == "Tomorrow" ? day.lowercased() : "on \(day)"
+            when = "\(inSentence) at \(time(next))"
+        }
+        if answering {
+            return when.map { "Your next NOCTIS alarm is \($0)." } ?? "NOCTIS has no alarm set."
+        }
+        return "NOCTIS isn’t answering, so I can’t check. "
+            + (when.map { "The last alarm I saw was \($0)." } ?? "Open the app to look.")
     }
 }
 

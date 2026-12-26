@@ -114,12 +114,17 @@ struct Glance: View {
 struct TipRow: View {
     let tip: SleepTip
     let show: (Int) -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.noctisNow) private var adjustNow
     @Environment(\.noctisActions) private var actions
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.preview) private var preview
     @State private var reminder = BedtimeReminder.shared
     @State private var ticks = 0
+    @State private var asking = false
+    @State private var changing = false
+    @State private var failed: String?
 
     private var symbol: String {
         switch tip.id {
@@ -155,14 +160,17 @@ struct TipRow: View {
         case .remind(let bedtime):
             // The tip moves with the nights: a reminder for another bedtime can be brought along.
             let same = reminder.minute == bedtime
-            if let minute = reminder.minute, !same {
-                Text("Your reminder is for \(AlarmFace.clock(minutes: minute)).").font(.subheadline).foregroundStyle(Ink.secondary)
+            let at = AlarmFace.clock(minutes: bedtime - BedtimeReminder.lead)
+            if let minute = reminder.minute {
+                Text("Reminder on, every evening at \(AlarmFace.clock(minutes: minute - BedtimeReminder.lead)).")
+                    .font(.subheadline).foregroundStyle(.white)
             }
-            SmallPill(title: same ? "Reminder on" : reminder.on ? "Update reminder" : "Remind me", prominent: !same) {
-                Task {
-                    await reminder.set(!same, bedtime: bedtime, pretend: preview.isOn)
-                    ticks += 1
-                    if reminder.on || reminder.allowed { Haptics.success() } else { Haptics.warning() }
+            HStack(spacing: 10) {
+                if !same {
+                    SmallPill(title: reminder.on ? "Move to \(at)" : "Remind me at \(at)", prominent: true) { remind(true, bedtime) }
+                }
+                if reminder.on {
+                    SmallPill(title: "Turn off") { remind(false, bedtime) }
                 }
             }
             .padding(.top, 6)
@@ -177,11 +185,68 @@ struct TipRow: View {
                 .frame(minHeight: 44)
             }
         case .alarm(let minutes):
-            SmallPill(title: "Set the alarm", prominent: true) { ticks += 1; actions.newAlarm(minutes / 60, minutes % 60) }.padding(.top, 6)
+            alarmAction(minutes)
         case .show(let slot):
             SmallPill(title: "Show me", prominent: true) { ticks += 1; show(slot) }.padding(.top, 6)
         case nil:
             EmptyView()
+        }
+    }
+
+    private func remind(_ wanted: Bool, _ bedtime: Int) {
+        Task {
+            await reminder.set(wanted, bedtime: bedtime, pretend: preview.isOn)
+            ticks += 1
+            if reminder.on || reminder.allowed { Haptics.success() } else { Haptics.warning() }
+        }
+    }
+
+    /// Moves the alarm that rings next, after saying which one and on which days. Never a second alarm beside it.
+    @ViewBuilder private func alarmAction(_ minutes: Int) -> some View {
+        let now = adjustNow(Date())
+        if let alarm = model.nextDisplayedAlarm(at: now)?.alarm {
+            let from = AlarmFace.clock(minutes: alarm.hour * 60 + alarm.minute), to = AlarmFace.clock(minutes: minutes)
+            let days = AlarmFace.days(alarm, now: now)
+            let reachable = model.alarms != nil && model.reach == .online && model.remote?.boardOffline != true
+            Text("This changes your \(from) alarm (\(days)).").font(.subheadline).foregroundStyle(.white)
+            SmallPill(title: "Change my alarm", prominent: true, busy: changing) { asking = true }
+                .disabled(!reachable || changing)
+                .padding(.top, 6)
+                .confirmationDialog("Change your alarm from \(from) to \(to)?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Change alarm") { change(alarm, to: minutes) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("It rings: \(days). The new time is for all of those.")
+                }
+            if !reachable {
+                Text("NOCTIS isn’t answering, so the alarm can’t be changed yet.").font(.subheadline).foregroundStyle(.white)
+            } else if let failed {
+                Text(failed).font(.subheadline).foregroundStyle(.white)
+            }
+        } else {
+            SmallPill(title: "Set an alarm", prominent: true) { ticks += 1; actions.newAlarm(minutes / 60, minutes % 60) }.padding(.top, 6)
+        }
+    }
+
+    private func change(_ old: DeviceAlarm, to minutes: Int) {
+        guard !changing else { return }
+        changing = true
+        failed = nil
+        let now = adjustNow(Date())
+        var alarm = old
+        alarm.hour = minutes / 60
+        alarm.minute = minutes % 60
+        alarm = alarm.movedOn(after: now)
+        // A skip that NOCTIS couldn't keep at the new time is left out.
+        if alarm.omit != nil, !(alarm.isSkipped(after: now) && alarm.canSkip(among: model.alarms ?? [], after: now)) {
+            alarm.omit = nil
+        }
+        Task {
+            switch await AlarmCoordinator.commit(.save(alarm), on: model) {
+            case .saved: ticks += 1
+            case .conflict(_, _, let message), .failed(let message, _): failed = message
+            }
+            changing = false
         }
     }
 }
@@ -216,13 +281,16 @@ struct StageAmount: View {
             .frame(height: 8)
             .animation(reduceMotion ? nil : .spring(duration: 0.9, bounce: 0.16), value: grown)
             .animation(reduceMotion ? nil : Pace.settle, value: minutes)
-            Text(stage.about + (usual.map { ". Usually \(sleepDuration($0.rounded() * 60))" } ?? ""))
+            Text(stage.about + (usual.map { " Your usual (white mark): \(Self.unbroken(sleepDuration($0.rounded() * 60)))." } ?? ""))
                 .font(.subheadline).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(.white)
         .onScrollVisibilityCompat { if $0 { grown = true } }
         .accessibilityElement(children: .combine)
     }
+
+    /// "3 h 15 min" never splits across two lines.
+    private static func unbroken(_ text: String) -> String { text.replacingOccurrences(of: " ", with: "\u{00a0}") }
 }
 
 /// What the estimate stands on, said plainly.
@@ -275,23 +343,42 @@ struct WeekBars: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grown = false
 
+    /// The longest a column stands, in points, and the minutes that fill it.
+    private static let tall: CGFloat = 142
+    private var full: Double {
+        max(510, days.compactMap { day in day.night.map { minutes($0) } }.max() ?? 0)
+    }
+
+    private func minutes(_ night: ReadNight) -> Double {
+        night.estimate.isReadable ? night.estimate.asleep : night.night.inBed / 60
+    }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ForEach(Array(days.enumerated()), id: \.element.id) { i, day in
-                if let night = day.night {
-                    Button { choose(night.id) } label: { column(day, i) }
-                        .buttonStyle(PressStyle(scale: 0.94, haptic: false))
-                        .accessibilityLabel("\(day.day.formatted(.dateTime.weekday(.wide))), \(spoken(night))")
-                        .accessibilityAddTraits(night.id == chosen ? .isSelected : [])
-                } else {
-                    column(day, i)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(day.day.formatted(.dateTime.weekday(.wide))), no night tracked")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(Array(days.enumerated()), id: \.element.id) { i, day in
+                    if let night = day.night {
+                        Button { choose(night.id) } label: { column(day, i) }
+                            .buttonStyle(PressStyle(scale: 0.94, haptic: false))
+                            .accessibilityLabel("\(day.day.formatted(.dateTime.weekday(.wide))), \(spoken(night))")
+                            .accessibilityAddTraits(night.id == chosen ? .isSelected : [])
+                    } else {
+                        column(day, i)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(day.day.formatted(.dateTime.weekday(.wide))), no night tracked")
+                    }
                 }
             }
+            .frame(maxWidth: .infinity)
+            Text("The line marks 8 hours. Tap a night to see it.").font(.footnote).foregroundStyle(Ink.secondary)
         }
-        .frame(maxWidth: .infinity)
         .onScrollVisibilityCompat { if $0 { grown = true } }
+    }
+
+    /// "7h 20m": short enough to stand over a column.
+    private func short(_ minutes: Double) -> String {
+        let m = Int(minutes.rounded())
+        return m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)h \(m % 60)m"
     }
 
     private func spoken(_ night: ReadNight) -> String {
@@ -301,27 +388,47 @@ struct WeekBars: View {
 
     private func column(_ day: SleepDay, _ i: Int) -> some View {
         let on = day.night != nil && day.night?.id == chosen
+        let scale = Self.tall / CGFloat(full)
         return VStack(spacing: 8) {
-            VStack(spacing: 1.5) {
-                if let night = day.night, night.estimate.isReadable {
-                    ForEach(SleepInk.order, id: \.self) { stage in
-                        Rectangle().fill(SleepInk.color(stage))
-                            .frame(height: grown ? night.estimate.minutes(stage) * 142 / 510 : 0)
+            Text(day.night.map { short(minutes($0)) } ?? " ")
+                .font(.caption2.weight(on ? .bold : .medium)).monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            ZStack(alignment: .bottom) {
+                // The 8 hour line, joined up across the gaps between columns.
+                Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
+                    .padding(.horizontal, -5)
+                    .offset(y: -480 * scale)
+                VStack(spacing: 1.5) {
+                    if let night = day.night, night.estimate.isReadable {
+                        // Only sleep, so the column is as tall as the number over it says.
+                        ForEach(SleepInk.order.filter { $0 != .awake }, id: \.self) { stage in
+                            Rectangle().fill(SleepInk.color(stage))
+                                .frame(height: grown ? CGFloat(night.estimate.minutes(stage)) * scale : 0)
+                        }
+                    } else if let night = day.night {
+                        // Only the time in bed is known.
+                        Rectangle().fill(.white.opacity(0.28))
+                            .frame(height: grown ? CGFloat(night.night.inBed / 60) * scale : 0)
                     }
-                } else if let night = day.night {
-                    // Only the time in bed is known.
-                    Rectangle().fill(.white.opacity(0.28))
-                        .frame(height: grown ? CGFloat(min(142.0, night.night.inBed / 60 * 142 / 510)) : 0)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .opacity(on ? 1 : 0.55)
+                .animation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.2).delay(Double(i) * 0.06), value: grown)
+                if day.night == nil {
+                    // A day that wasn't tracked: a dashed stub, so it doesn't read as no sleep.
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(.white.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(height: 16)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .opacity(on ? 1 : 0.55)
-            .animation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.2).delay(Double(i) * 0.06), value: grown)
+            .frame(height: Self.tall + 8, alignment: .bottom)
             Text(day.day.formatted(.dateTime.weekday(.narrow)))
                 .font(.footnote.weight(on ? .bold : .regular))
                 .foregroundStyle(on ? .white : Ink.secondary)
         }
-        .frame(maxWidth: .infinity, minHeight: 180, alignment: .bottom)
+        .frame(maxWidth: .infinity, alignment: .bottom)
         .contentShape(Rectangle())
         .animation(Pace.state, value: on)
     }

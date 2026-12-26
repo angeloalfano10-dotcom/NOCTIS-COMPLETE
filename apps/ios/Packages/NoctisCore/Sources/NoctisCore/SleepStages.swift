@@ -24,7 +24,7 @@ public enum SleepStages {
         public var title: String {
             switch self {
             case .low: return "Weak reading"
-            case .medium: return "Fair reading"
+            case .medium: return "Good reading"
             case .high: return "Clear reading"
             }
         }

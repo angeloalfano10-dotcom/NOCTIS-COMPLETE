@@ -64,7 +64,7 @@ final class ReviewerPathTests: XCTestCase {
         app.launchArguments = ["-NOCTIS_DEMO", "welcome", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let explore = app.buttons["Explore without a device"]
+        let explore = app.buttons["Look around with sample data"]
         XCTAssertTrue(explore.waitForExistence(timeout: 30), "The first screen has no way to look around without a NOCTIS")
         XCTAssertTrue(explore.isHittable, "The way to look around is covered")
         explore.tap()
@@ -90,7 +90,7 @@ final class ReviewerPathTests: XCTestCase {
         XCTAssertTrue(leave.waitForExistence(timeout: 10))
         for _ in 0..<6 where !leave.isHittable { app.scrollViews.firstMatch.swipeUp() }
         leave.tap()
-        XCTAssertTrue(app.buttons["Explore without a device"].waitForExistence(timeout: 10) || app.buttons["Link my NOCTIS"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 10) || app.buttons["Link NOCTIS"].waitForExistence(timeout: 10),
                       "Leaving the preview should land back where it started")
         XCTAssertFalse(app.descendants(matching: .any)["Preview, sample data"].exists)
     }
@@ -101,7 +101,7 @@ final class ReviewerPathTests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["-NOCTIS_DEMO", "device", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             app.launch()
-            let status = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Voice and personality")).firstMatch
+            let status = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "How it talks")).firstMatch
             XCTAssertTrue(status.waitForExistence(timeout: 15), "The NOCTIS tab didn't open")
             Thread.sleep(forTimeInterval: 2.0)
             let before = status.frame.minY
@@ -132,14 +132,14 @@ final class ReviewerPathTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let explore = app.buttons["Explore without a device"]
+        let explore = app.buttons["Look around with sample data"]
         XCTAssertTrue(explore.waitForExistence(timeout: 30), "The app doesn't open on its first screen")
         keep("real-1-welcome")
         explore.tap()
         XCTAssertTrue(app.descendants(matching: .any)["Preview, sample data"].waitForExistence(timeout: 15))
         keep("real-2-preview")
         app.buttons["Leave preview"].tap()
-        XCTAssertTrue(app.buttons["Explore without a device"].waitForExistence(timeout: 15),
+        XCTAssertTrue(app.buttons["Look around with sample data"].waitForExistence(timeout: 15),
                       "Leaving the preview should land back in the real app, where the phone was before")
         XCTAssertFalse(app.descendants(matching: .any)["Preview, sample data"].exists)
     }
@@ -154,9 +154,10 @@ final class ReviewerPathTests: XCTestCase {
         let sharing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sharing with NOCTIS")).firstMatch
         XCTAssertTrue(sharing.waitForExistence(timeout: 10), "The profile has no way to see or take back the sharing")
         XCTAssertTrue(app.buttons["Privacy notice"].exists, "The full notice is always one tap away, outside any dropdown")
-        // Turning sharing off sits in Profile > Privacy, next to the parts of the notice.
-        let turnOff = app.buttons["Turn off sharing"]
-        XCTAssertTrue(turnOff.waitForExistence(timeout: 10), "Profile > Privacy has no way to turn sharing off")
+        // Turning sharing off sits in Profile > Remove, with everything else that takes something away.
+        let turnOff = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Turn off sharing")).firstMatch
+        XCTAssertTrue(turnOff.waitForExistence(timeout: 10), "Profile > Remove has no way to turn sharing off")
+        for _ in 0..<6 where !turnOff.isHittable { app.scrollViews.firstMatch.swipeUp() }
         turnOff.tap()
         let confirm = app.buttons["Turn off and unlink"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Turning off isn't confirmed first")

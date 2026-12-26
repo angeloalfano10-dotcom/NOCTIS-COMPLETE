@@ -26,7 +26,7 @@ Nothing here is switched on by me that costs money or sends anything outside thi
 
 ## Look around without a NOCTIS
 
-The first screen has an **Explore without a device** button (and "Look around with sample data" where the app asks for the code). It
+The first screen has an **Look around with sample data** button (also offered where the app asks for the code). It
 opens the whole app on invented data (Sam, Maya, Dad) with a label on each tab saying so; nothing is sent or saved. App Review uses
 the same button, because a reviewer has no NOCTIS in hand. The label's Leave, or Settings > Account & Privacy > Leave preview, goes back.
 

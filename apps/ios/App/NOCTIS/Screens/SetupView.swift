@@ -19,6 +19,33 @@ struct SetupView: View {
         .onAppear { if model.linked { scene.go(.wake) } }
         // Should NOCTIS forget this phone along the way, it starts again at the code.
         .onChange(of: model.linked) { _, linked in if !linked { scene.go(.link) } }
+        .overlay(alignment: .topLeading) {
+            if canGoBack {
+                GlassButton(symbol: "chevron.left", label: "Back") { back() }
+                    .padding(.leading, Metric.margin)
+                    .padding(.top, 14)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// From the wake time back to the code, and from the code back to the welcome. Someone signed in has no welcome to go back to,
+    /// and nothing goes back while a code is being checked.
+    private var canGoBack: Bool {
+        switch scene.step {
+        case .wake: return true
+        case .link: return model.person == nil && flow.phase(model) != .working && !flow.celebrating
+        default: return false
+        }
+    }
+
+    private func back() {
+        Haptics.tap()
+        if scene.step == .wake {
+            scene.back(to: .link)
+        } else {
+            Task { await model.signOut() }          // no account here: this only goes back to the welcome
+        }
     }
 
     private func leave() {
@@ -42,7 +69,9 @@ private struct LinkStep: View {
         StepPage(start: 350, touch: 100...340) {
             VStack(alignment: .leading, spacing: 18) {
                 StepWords(title: title, detail: detail)
-                LinkCode(flow: flow, focus: $typing) { scene.go(.wake) }
+                if !linkedAlready {
+                    LinkCode(flow: flow, focus: $typing) { scene.go(.wake) }
+                }
                 if let note = model.reachNote, flow.problem(model) == nil, phase == .idle {
                     Notice(text: note)
                 }
@@ -52,7 +81,7 @@ private struct LinkStep: View {
         }
         .overlay {
             HoldHint()
-                .opacity(flow.code.isEmpty ? 1 : 0)
+                .opacity(flow.code.isEmpty && !linkedAlready ? 1 : 0)
                 .animation(Pace.state, value: flow.code.isEmpty)
         }
         .onChange(of: mood, initial: true) { _, now in scene.mood = now }
@@ -61,11 +90,15 @@ private struct LinkStep: View {
         .task {
             // The keyboard comes up by itself, once NOCTIS has moved to its place.
             try? await Task.sleep(for: .milliseconds(650))
-            if !Task.isCancelled, phase == .idle, !flow.showsConsent { typing = true }
+            if !Task.isCancelled, phase == .idle, !flow.showsConsent, !linkedAlready { typing = true }
         }
     }
 
+    /// Come back to from the wake time: there is no code to type any more.
+    private var linkedAlready: Bool { model.linked && !flow.celebrating }
+
     private var title: String {
+        if linkedAlready { return "Linked to \(model.boardName)." }
         switch phase {
         case .working: return "Asking NOCTIS."
         case .success: return "Linked to \(model.boardName)."
@@ -74,6 +107,7 @@ private struct LinkStep: View {
     }
 
     private var detail: String? {
+        if linkedAlready { return "Your first alarm is next." }
         switch phase {
         case .working: return "Checking the code with your clock."
         case .success: return "Now, your first alarm."
@@ -95,20 +129,23 @@ private struct LinkStep: View {
 
     private var bar: some View {
         VStack(spacing: 4) {
+            if linkedAlready {
+                StageButton(title: "Next") { scene.go(.wake) }
+            }
             // The code sends itself. The button is for sending the same one again.
             if flow.canSendAgain(model) {
                 LinkButton(flow: flow).transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    if !preview.isOn {
+                    if !preview.isOn && !linkedAlready {
                         lookAround
                         Spacer(minLength: 8)
                     }
                     notNow
                 }
                 VStack(spacing: 0) {
-                    if !preview.isOn { lookAround }
+                    if !preview.isOn && !linkedAlready { lookAround }
                     notNow
                 }
             }
@@ -190,6 +227,17 @@ private struct WakeStep: View {
     @State private var sent = false
     @State private var problem: String?
     @State private var grab = TimeGrab()
+    @State private var showsWheel = false
+
+    /// The days offered here; any mix can be chosen later.
+    private static let dayChoices: [(name: String, days: [Int])] = [
+        ("Every day", [1, 2, 3, 4, 5, 6, 7]), ("Weekdays", [1, 2, 3, 4, 5]), ("Once", []),
+    ]
+
+    private var dayChoice: Binding<Int> {
+        Binding(get: { Self.dayChoices.firstIndex { $0.days == alarm.days } ?? 1 },
+                set: { alarm.days = Self.dayChoices[$0].days; problem = nil })
+    }
 
     private enum Readiness: Equatable { case ready, looking, full, away(String) }
 
@@ -223,6 +271,7 @@ private struct WakeStep: View {
         }
         .onChange(of: readiness == .full, initial: true) { _, full in World.shared.faint.target = full ? 0 : 1 }
         .onDisappear { grab.cancel() }
+        .sheet(isPresented: $showsWheel) { WakeWheel(hour: $alarm.hour, minute: $alarm.minute) }
     }
 
     // MARK: The page
@@ -238,8 +287,8 @@ private struct WakeStep: View {
             ClockWords(label: "Wake me at", caption: caption)
                 .allowsHitTesting(false)
                 .accessibilityAddTraits(.isHeader)
-            TimeHandle(grab: grab, minutes: minutes, tapHint: "Swipe up or down to change it.",
-                       choose: { alarm.hour = $0 / 60; alarm.minute = $0 % 60 })
+            TimeHandle(grab: grab, minutes: minutes, tapHint: "Swipe up or down to change it. Double tap for the exact time.",
+                       choose: { alarm.hour = $0 / 60; alarm.minute = $0 % 60 }, tap: { showsWheel = true })
                 .padding(.top, Design.y(165) - TimeHandle.height / 2 * Design.scale)
                 .disabled(saving)
         }
@@ -247,10 +296,12 @@ private struct WakeStep: View {
 
     private var how: some View {
         VStack(spacing: 8) {
-            Text("Pull the time to when you wake.")
+            Text("Pull the time to when you wake, or tap it.")
                 .font(.title3.weight(.semibold)).foregroundStyle(.white)
-            Text("Weekdays, with Chimes. On nights it tracks, NOCTIS may ring up to \(alarm.window) minutes early, if the room sounds like you’re stirring.")
-                .noctis(.body, .nightSecondary)
+            Segmented(items: Self.dayChoices.map(\.name), selection: dayChoice, title: "Which days")
+                .disabled(saving)
+            Text("With Chimes. On nights it tracks, NOCTIS may ring up to \(alarm.window) minutes early, if the room sounds like you’re stirring.")
+                .noctis(.body, .night)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -356,8 +407,16 @@ private struct DoneStep: View {
     let leave: () -> Void
 
     var body: some View {
-        StepPage(start: 600, touch: 250...590) {
-            StepWords(title: title, detail: "NOCTIS has it. Put your phone away tonight, and see your night as mountains in the morning.").arrives(0)
+        StepPage(start: 560, touch: 250...550) {
+            VStack(alignment: .leading, spacing: 16) {
+                StepWords(title: title,
+                          detail: "NOCTIS has it. When you get into bed, tap Start sleep in this app. Your night shows as mountains in the morning.")
+                SwipePicture()
+                Text("Or say “Hey Siri, start sleep on NOCTIS.”")
+                    .noctis(.small, .night)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .arrives(0)
         } bar: {
             StageButton(title: "Done", action: leave).arrives(2)
         }
@@ -366,5 +425,70 @@ private struct DoneStep: View {
     private var title: String {
         guard let alarm = scene.alarm else { return "Your alarm is set." }
         return "\(AlarmSheet.time(alarm)), \(alarm.daysText.lowercased())."
+    }
+}
+
+
+/// The other way to start a night: a swipe down on the clock's face, drawn small. The finger moves unless motion is reduced.
+private struct SwipePicture: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var down = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack(alignment: .top) {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.white, lineWidth: 2)
+                Image(systemName: "hand.point.up.left.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white)
+                    .offset(y: down ? 30 : 6)
+            }
+            .frame(width: 56, height: 56)
+            .accessibilityHidden(true)
+            Text("On the clock itself: swipe down, then tap Start sleep.")
+                .noctis(.small, .night)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .onAppear {
+            guard !reduceMotion, !OnboardingScene.still else { return }
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { down = true }
+        }
+    }
+}
+
+/// The system's own time wheel, for whoever would rather not pull the time.
+private struct WakeWheel: View {
+    @Binding var hour: Int
+    @Binding var minute: Int
+    @Environment(\.dismiss) private var dismiss
+
+    /// A plain winter day, so no change of the clocks ever hides an hour.
+    private var time: Binding<Date> {
+        let calendar = Calendar.current
+        return Binding(
+            get: { calendar.date(from: DateComponents(year: 2001, month: 1, day: 15, hour: hour, minute: minute)) ?? Date() },
+            set: { picked in
+                let parts = calendar.dateComponents([.hour, .minute], from: picked)
+                hour = parts.hour ?? hour
+                minute = parts.minute ?? minute
+            })
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            DatePicker("Wake time", selection: time, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+            StageButton(title: "Done") { dismiss() }
+        }
+        .padding(.horizontal, Metric.margin)
+        .padding(.top, 22)
+        .padding(.bottom, 8)
+        .presentationDetents([.height(340)])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Ink.card)
     }
 }

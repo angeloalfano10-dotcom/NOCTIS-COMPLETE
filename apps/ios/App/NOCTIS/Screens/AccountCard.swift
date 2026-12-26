@@ -11,6 +11,9 @@ struct AccountCard<Extra: View>: View {
     private let extra: Extra
 
     @State private var busy = false
+    /// Back from Google's page, asking NOCTIS whether it worked.
+    @State private var checking = false
+    @State private var unfinished = false
     @State private var error: String?
     @State private var showExplainer = false
     @State private var proceedAfterExplainer = false
@@ -27,9 +30,10 @@ struct AccountCard<Extra: View>: View {
     private var conn: Conn? { model.remote?.conn(toolkit) }
 
     private var subtitle: String {
+        if checking { return "Checking" }
         if let c = conn, c.linked { return c.account.isEmpty ? "Connected" : c.account }
         if !model.linked { return "Link NOCTIS to connect" }
-        if let conn, !conn.available { return "Not set up on NOCTIS’s server yet" }
+        if let conn, !conn.available { return "\(toolkit.title) isn’t available yet" }
         if conn == nil && model.reach == .offline { return "Can’t reach NOCTIS right now" }
         return "Not connected"
     }
@@ -58,6 +62,9 @@ struct AccountCard<Extra: View>: View {
                 ConnectionHeader(glyph: glyph, title: toolkit.title, subtitle: subtitle, linked: conn?.linked) { action }
                 Text(why).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
                 if let error { Notice(text: error, kind: .error) }
+                if unfinished && conn?.linked != true {
+                    Notice(text: "Not connected yet. If you finished signing in, pull down to check. If not, tap Connect again.")
+                }
                 extra
             }
         }
@@ -72,7 +79,7 @@ struct AccountCard<Extra: View>: View {
                 showExplainer = false
             }
         }
-        .fullScreenCover(item: $web, onDismiss: { model.signInSheetClosed() }) { link in
+        .fullScreenCover(item: $web, onDismiss: { checkConnection() }) { link in
             SafariView(url: link.url) { web = nil }.ignoresSafeArea().background(Ink.page)
         }
         .confirmationDialog("Disconnect \(toolkit.title)?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
@@ -83,8 +90,26 @@ struct AccountCard<Extra: View>: View {
         }
     }
 
+    private func checkConnection() {
+        busy = true
+        checking = true
+        unfinished = false
+        Task {
+            await model.refreshAndWait(force: true)
+            busy = false
+            checking = false
+            if conn?.linked == true {
+                model.say("\(toolkit.title) connected")
+            } else {
+                unfinished = true
+                Haptics.warning()
+            }
+        }
+    }
+
     private func connect() {
         guard !busy else { return }
+        unfinished = false
         busy = true
         error = nil
         Task {
