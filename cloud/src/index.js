@@ -1369,11 +1369,18 @@ export class Bridge3 {
     let seen = this.snap.get(name);
     const alive = this.clockAlive(name);
     if (!seen || seen[2] || Date.now() - seen[0] > BOARD_FRESH_MS) {
-      const read = this.readBoard(channel, board);
-      if (!seen || seen[2] || !alive) {
-        await read;
-        seen = this.snap.get(name);
-      }
+      const waiting = !seen || seen[2] || !alive;
+      // While a phone waits for this read and the clock is there, an action goes after it instead of dropping it, and the
+      // read queues behind an action instead of giving up: either way the phone isn't told that NOCTIS is offline.
+      const bed = bedOf(this, name), line = waiting && alive && bed ? lineOf(this, bed) : null;
+      if (line) line.readAwaited = (line.readAwaited || 0) + 1;
+      try {
+        const read = this.readBoard(channel, board);
+        if (waiting) {
+          await read;
+          seen = this.snap.get(name);
+        }
+      } finally { if (line) line.readAwaited--; }
     }
     if (!seen) return { boardOffline: true };
     const out = { ...seen[1], confirmed: Math.floor(seen[0] / 1000) };
@@ -1544,10 +1551,10 @@ export class Bridge3 {
     if (!owner || !bed) throw new Error("Only the owner’s linked phone can do that.");
     // A background refresh ("read") never makes a person's action wait: it is dropped at once, and the action waits for
     // the line (up to 30 s) instead of giving up after 9 s with "NOCTIS is syncing".
-    const background = op === "read";
-    if (!background && line.bedBusy && line.bedOp === "read" && line.bedWait) line.bedWait.resolve(null);
+    const background = op === "read", awaited = line.readAwaited > 0;
+    if (!background && line.bedBusy && line.bedOp === "read" && line.bedWait && (!awaited || isFirmwareOp(op))) line.bedWait.resolve(null);
     // Software requests have a 30 s client timeout and a 24 s board round trip.
-    const waitFor = background ? 1000 : isFirmwareOp(op) ? 2000 : 30000;
+    const waitFor = background ? (awaited ? 20000 : 1000) : isFirmwareOp(op) ? 2000 : 30000;
     await this._acquireBed(waitFor, line);
     line.bedOp = op;
     try {

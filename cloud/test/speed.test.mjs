@@ -107,3 +107,24 @@ test("only a poll signed with the clock's key counts as the clock being there", 
   await poll({ "x-board-auth": `${ts}.${"0".repeat(64)}` });    // the clock's time is known by now: still not enough
   assert.equal(bridge.clockAlive("a"), false);
 });
+
+// Opening the app and changing a time at once: the save must not leave the opening without an answer ("NOCTIS is offline").
+for (const [name, first] of [["a save sent while the app is still opening leaves neither unanswered", "hello"],
+  ["an app opened while a save is on its way waits for the clock instead of calling it offline", "alarms"]]) {
+  test(name, async () => {
+    const { clocks, clock, phone, bridge } = await paired();
+    await clockAsks(bridge, clocks[0]);
+    const send = (op) => phone.ask(op, op === "alarms" ? { list: [alarmItem("a1", "08:00")], revision: 1 } : {});
+    let done = 0;
+    const one = send(first).finally(() => done++);
+    await new Promise((r) => setTimeout(r, first === "alarms" ? 1500 : 30));     // past the second a background read waits
+    const two = send(first === "hello" ? "alarms" : "hello").finally(() => done++);
+    await new Promise((r) => setTimeout(r, first === "alarms" ? 1500 : 30));
+    while (done < 2) { await clock.poll(); await settle(); }
+    for (const reply of await Promise.all([one, two])) {
+      assert.equal(reply.ok, true, reply.error);
+      assert.ok(!reply.state.boardOffline, "the clock is there");
+      assert.ok(reply.state.alarms, "and its alarms are shown");
+    }
+  });
+}
