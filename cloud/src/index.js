@@ -26,6 +26,9 @@ const FEED_SALT = "noctis-calendar-feed-v1";
 const XIAOZHI_API = "https://xiaozhi.me/api";
 const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const BOARD_FRESH_MS = 15000, BOARD_OFFLINE_MS = 120000;
+// How long a command waits for the clock. An idle clock looks every 15 s and each new connection costs it about 4 s, both
+// for the look and for the reply. Phones wait 40 s.
+const BOARD_ANSWER_MS = 28000;
 // A clock that asked for commands this recently is there: it asks every 15 s, or waits 25 s for one.
 const CLOCK_ALIVE_MS = 60000;
 // While a phone is in use the clock gets a read this often. It then keeps one request open for the next command, so a
@@ -1627,7 +1630,7 @@ export class Bridge3 {
     command.seq = seq;
     command.wall = T.wallSeconds(zone);
     const up = topic + "-in";
-    const ms = command.op === "wake" ? 9000 : command.op === "read" ? 20000 : 24000;   // an idle clock only looks every 15 s
+    const ms = command.op === "wake" ? 9000 : BOARD_ANSWER_MS;
     let timer;
     const waits = (line.bedWaits = line.bedWaits || new Map());
     const got = new Promise((resolve) => {
