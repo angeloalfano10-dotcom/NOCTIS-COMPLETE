@@ -143,3 +143,14 @@ export function localMinute(tz, ms = Date.now()) {        // "%Y-%m-%d %H:%M"
   const p = parts(ms, tz);
   return `${dateStr(p)} ${pad(p.H)}:${pad(p.M)}`;
 }
+
+// A zone name the apps and Google's libraries all know, for a clock that is `off` seconds ahead of UTC. null if none.
+const PART_HOUR = { 12600: "Asia/Tehran", 16200: "Asia/Kabul", 19800: "Asia/Kolkata", 20700: "Asia/Kathmandu",
+  23400: "Asia/Yangon", 34200: "Australia/Darwin" };
+export function zoneAt(off) {
+  if (off % 3600) return PART_HOUR[off] || null;
+  const h = off / 3600;
+  return h ? `Etc/GMT${h > 0 ? "-" : "+"}${Math.abs(h)}` : "UTC";        // the Etc names have their sign backwards
+}
+
+export const offsetSeconds = (tz, ms = Date.now()) => wallSeconds(tz, ms) - Math.floor(ms / 1000);

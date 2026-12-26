@@ -131,6 +131,34 @@ export class Bridge3 {
     return /^[a-fA-F0-9]{64}$/.test(k) ? C.unhex(k) : null;
   }
 
+  // The zone to talk to a clock in. The clock keeps the time of the place its internet connection is in (it can be a VPN,
+  // or a clock that travelled) and drops commands more than 90 s away from it, so the zone set on the server only counts
+  // until the clock has been heard.
+  clockZone(name) {
+    const set = this.byName?.get(name)?.timezone;
+    const off = this.clockOffsets?.[name];
+    if (off === undefined || !set || T.offsetSeconds(set) === off) return set;
+    return T.zoneAt(off) || set;
+  }
+
+  // Every request a clock makes to its own topics carries its time, signed with its key.
+  async noteClockTime(request, url) {
+    const m = /^(\d{9,11})\.([0-9a-f]{64})$/i.exec(request.headers.get("x-board-auth") || "");
+    if (!m) return;
+    const topic = url.pathname.slice(1).split("/")[0];
+    const board = (this.boards || []).find((b) => b.feed === topic || b.feed + "-cmd" === topic ||
+      bedOf(this, b.name)?.topic + "-in" === topic);
+    const secret = board && this.boardSecretFor(board);
+    if (!secret) return;
+    const ahead = Number(m[1]) - Math.floor(Date.now() / 1000);
+    const off = Math.round(ahead / 900) * 900;                  // time zones are whole quarter hours
+    if (Math.abs(ahead - off) > 60 || off < -12 * 3600 || off > 14 * 3600 || this.clockOffsets[board.name] === off) return;
+    if (!(await C.safeEqual(m[2].toLowerCase(), await C.hmacHex(secret, `feed:${topic}:${m[1]}`)))) return;
+    this.clockOffsets[board.name] = off;
+    this.log(`[${board.name}] the clock keeps UTC${off < 0 ? "-" : "+"}${Math.abs(off) / 3600}`);
+    await this.store?.put?.("clock_offsets", this.clockOffsets)?.catch?.((e) => this.log("clock time not saved: " + e.message));
+  }
+
   // Always sealed for that one clock. null when the clock has no key here: then nothing about the day is sent at all.
   async encodeFeedPayload(board, ev) {
     const secret = this.boardSecretFor(board);
@@ -158,7 +186,7 @@ export class Bridge3 {
           for (const b of feedBoards) {
             const secret = this.boardSecretFor(b);
             // the clock keeps local time, and signs with it
-            if (!secret || Math.abs(T.wallSeconds(b.timezone) - ts) > 300) continue;
+            if (!secret || Math.abs(T.wallSeconds(this.clockZone(b.name)) - ts) > 300) continue;
             const expected = await C.hmacHex(secret, `feed:${topic}:${ts}`);
             if (await C.safeEqual(sig.toLowerCase(), expected)) return true;
           }
@@ -224,6 +252,7 @@ export class Bridge3 {
     this.st.links = this.st.links || {};
     this.st.owners = this.st.owners || {};
     this.lastSeq = Number(await this.store.get("last_seq")) || 0;
+    this.clockOffsets = (await this.store.get("clock_offsets")) || {};
     const savedCodes = (await this.store.get("pair_codes")) || [];
     const now = Date.now();
     for (const entry of Array.isArray(savedCodes) ? savedCodes : []) {
@@ -320,6 +349,7 @@ export class Bridge3 {
         return page("Not connected", e.message, false);
       }
     }
+    if (request.method === "GET") await this.noteClockTime(request, url);
     const r = await this.relay.handle(request, url);
     return r || new Response("not found", { status: 404 });
   }
@@ -819,7 +849,7 @@ export class Bridge3 {
       return false;
     }
     const now = Math.floor(Date.now() / 1000);
-    if (Math.abs(T.wallSeconds(board.timezone) - ts) > 300) {       // the clock's own (local) time
+    if (Math.abs(T.wallSeconds(this.clockZone(board.name)) - ts) > 300) {   // the clock's own (local) time
       this.log(`[${board.name}] rejected expired calendar_disconnect (ts=${ts})`);
       return false;
     }
@@ -1431,6 +1461,7 @@ export class Bridge3 {
 
   async bedRequest(owner, channel, rid, op, args, zone, boardName = this.bedside?.board) {
     const bed = bedOf(this, boardName), line = lineOf(this, bed);
+    zone = this.clockZone(boardName) || zone;
     if (!owner || !bed) throw new Error("Only the owner’s linked phone can do that.");
     // A background refresh ("read") never makes a person's action wait: it is dropped at once, and the action waits for
     // the line (up to 30 s) instead of giving up after 9 s with "NOCTIS is syncing".
@@ -1540,7 +1571,7 @@ export class Bridge3 {
     // sealed channels receive a hint. A normal authenticated read supplies the data.
     if (Number.isSafeInteger(result.alarmRevision)) {
       const board = this.byName.get(bed.board);
-      if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(board.timezone) - result.wall) > T.BOARD_WALL_DRIFT_S ||
+      if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(this.clockZone(board.name)) - result.wall) > T.BOARD_WALL_DRIFT_S ||
           result.alarmRevision <= 0 || result.alarmRevision > 0xffffffff) return;
       const cached = this.snap.get(board.name)?.[1]?.revision;
       if (cached != null && result.alarmRevision < cached) return;
@@ -1563,7 +1594,7 @@ export class Bridge3 {
     }
     if (Number.isSafeInteger(result.stateRevision)) {
       const board = this.byName.get(bed.board);
-      if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(board.timezone) - result.wall) > T.BOARD_WALL_DRIFT_S ||
+      if (!board || !Number.isInteger(result.wall) || Math.abs(T.wallSeconds(this.clockZone(board.name)) - result.wall) > T.BOARD_WALL_DRIFT_S ||
           result.stateRevision <= 0 || result.stateRevision > 0xffffffff) return;
       this.snap.delete(board.name);
       if (line.notifiedStateRevision === result.stateRevision) return;
@@ -1583,7 +1614,7 @@ export class Bridge3 {
     }
     if (Number.isInteger(result.pulse) && result.pulse>=0 && result.pulse<=7) {
       const board = this.byName.get(bed.board);
-      if (board && Math.abs(T.wallSeconds(board.timezone)-result.wall)<=T.BOARD_WALL_DRIFT_S)
+      if (board && Math.abs(T.wallSeconds(this.clockZone(board.name))-result.wall)<=T.BOARD_WALL_DRIFT_S)
         line.pulse = {board:board.name, mode:result.pulse, progress:result.progress, ts:Date.now()};
       return;
     }

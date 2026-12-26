@@ -75,6 +75,11 @@ Every clock has its own line, owner phone, settings, calendar and email. A phone
 - After `npx wrangler deploy`: `POST /admin/restart`, then `GET /health` and `/admin/status`. To go back: `npx wrangler rollback`.
 - Updates must be signed. The public key is in `src/fleet.js` and must match the one in the firmware.
 
+## Time zones
+The clock keeps the time of the place its internet connection is in, and signs it on every request. The bridge learns
+that offset and uses it for everything it sends the clock; `timezone` in `BOARDS_JSON` only counts until the clock has
+been heard. Calendar event times still use `BOARDS_JSON`.
+
 ## Emails
 `email.send` takes two calls: the first only writes the note down, the second (after the owner's yes) sends exactly that
 note, once. The server refuses a yes that comes sooner than 4 s or later than 5 minutes, and more than 30 emails a day.
