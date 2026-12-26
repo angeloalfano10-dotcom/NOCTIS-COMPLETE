@@ -61,6 +61,9 @@
 #include <atomic>
 #include <cerrno>
 #include <mutex>
+#include <esp_tls.h>
+#include <http.h>
+#include <memory>
 #include <psa/crypto.h>
 #include <cJSON.h>
 #include <lwip/sockets.h>
@@ -384,6 +387,23 @@ public:
 private:
     bool off_ = false;
 };
+
+// The Wi-Fi radio's sleep. Xiaozhi's idle level (MAX_MODEM, listen interval 10) hears the router once a second, so every
+// answer from the network waited up to 1 s. That level is for batteries and this clock runs from the wall: idle uses
+// MIN_MODEM, and a request to our cloud keeps the radio awake.
+static std::mutex s_radio_mu;
+static PowerSaveLevel s_radio_want = PowerSaveLevel::LOW_POWER;
+static bool s_radio_link;
+static void radio_apply_locked() {
+    WifiManager::GetInstance().SetPowerSaveLevel(
+        s_radio_link || s_radio_want == PowerSaveLevel::PERFORMANCE ? WifiPowerSaveLevel::PERFORMANCE : WifiPowerSaveLevel::BALANCED);
+}
+static void radio_link(bool on) {
+    std::lock_guard<std::mutex> lock(s_radio_mu);
+    if (s_radio_link == on) return;
+    s_radio_link = on;
+    radio_apply_locked();
+}
 
 class NoctisBoard : public WifiBoard {
 private:
@@ -840,6 +860,12 @@ public:
         InitializeTools();
         ui_wifi = &WifiManager::GetInstance();
         noctis_feeds_start();
+    }
+
+    virtual void SetPowerSaveLevel(PowerSaveLevel level) override {
+        std::lock_guard<std::mutex> lock(s_radio_mu);
+        s_radio_want = level;
+        radio_apply_locked();
     }
 
     virtual AudioCodec* GetAudioCodec() override {
@@ -1654,20 +1680,24 @@ static std::string feed_auth_header(const std::string& topic) {
     return std::string(hdr);
 }
 
+#include "relay_link.inc"
+
 static int feed_get(const std::string& url, std::string& body, int64_t* utc = nullptr) {
     std::lock_guard<std::mutex> lock(s_feed_http_mu);
+    if (is_relay(url)) {
+        // Per-board HMAC auth ONLY for our relay URLs, never third-party weather/geoip URLs.
+        std::string auth;
+        if (bedside::secret_is_valid()) {
+            const size_t prefix_len = strlen(kRelayPrefix);
+            size_t end = url.find_first_of("/?#", prefix_len);
+            auth = feed_auth_header(url.substr(prefix_len, end == std::string::npos ? std::string::npos : end - prefix_len));
+        }
+        return relay_request_locked("GET", url, auth, nullptr, 30000, body, utc);
+    }
+    relay_close_locked();                                   // never two sockets at once
     auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
     if (!http) return -1;
     http->SetTimeout(30000);
-    // Attach per-board HMAC auth ONLY for our relay URLs, never third-party weather/geoip URLs.
-    static constexpr const char* kRelayPrefix = NOCTIS_RELAY;
-    const size_t prefix_len = strlen(kRelayPrefix);
-    if (url.rfind(kRelayPrefix, 0) == 0 && bedside::secret_is_valid()) {
-        size_t end = url.find_first_of("/?#", prefix_len);
-        std::string topic = url.substr(prefix_len, end == std::string::npos ? std::string::npos : end - prefix_len);
-        std::string auth = feed_auth_header(topic);
-        if (!auth.empty()) http->SetHeader("X-Board-Auth", auth.c_str());
-    }
     if (!http->Open("GET", url)) return -1;
     auto status = http->GetStatusCode();
     int code = status ? *status : -1;
@@ -1897,18 +1927,10 @@ extern "C" void hal_calendar_disconnect(void) {
     noctis_feeds_kick();
 }
 
-static bool feed_post(const std::string& url, const char* body) {
+static bool feed_post(const std::string& url, const char* body) {   // only ever to our cloud
     std::lock_guard<std::mutex> lock(s_feed_http_mu);
-    auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
-    if (!http) return false;
-    http->SetTimeout(8000);
-    http->SetContent(std::string(body));
-    if (!http->Open("POST", url)) return false;
-    auto status = http->GetStatusCode();
-    bool ok = status && *status == 200;
-    http->ReadAll();
-    http->Close();
-    return ok;
+    std::string reply;
+    return relay_request_locked("POST", url, {}, body, 8000, reply, nullptr) == 200;
 }
 
 #include "night_transport.inc"
@@ -1921,8 +1943,8 @@ static void events_task(void*) {
     int64_t deferred_at = 0;
     for (;;) {
         // online and the assistant connected (its own TLS start-up needs the memory first), not in a conversation
-        if (!WifiManager::GetInstance().IsConnected() || noctis_update_busy()) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
-        if (!assistant_idle()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (!WifiManager::GetInstance().IsConnected() || noctis_update_busy()) { relay_hold(false); vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
+        if (!assistant_idle()) { relay_hold(false); vTaskDelay(pdMS_TO_TICKS(500)); continue; }
         if (s_cal_unlink && !topic.empty()) {
             std::string cmd_body = feed_sign_cmd("calendar_disconnect", static_cast<int64_t>(time(nullptr)));
             if (!cmd_body.empty() && feed_post(std::string(NOCTIS_RELAY) + topic + "-cmd", cmd_body.c_str())) s_cal_unlink = false;

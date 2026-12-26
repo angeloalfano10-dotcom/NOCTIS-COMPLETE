@@ -87,15 +87,16 @@ static int64_t lastCommand;
 static bool pollOK;
 static bool fastPoll;
 static bool interacting() { return lastCommand && esp_timer_get_time() - lastCommand < 12000000LL; }
+static bool app_in_use() { return lastCommand && esp_timer_get_time() - lastCommand < 120000000LL; }
 static int pollGapMs() {
     if (!pollOK) return 10000;
     // Someone has the app open: keep looking often for two minutes with short requests, so the next tap is quick too.
     // Only interacting() (12 s) may hold a request open; that costs internal RAM a conversation needs.
-    if (interacting() || (lastCommand && esp_timer_get_time() - lastCommand < 120000000LL)) return 2000;
-    return 15000;
+    if (app_in_use()) return relay_is_open() ? 1000 : 2000;
+    return s_tls_quick ? 5000 : 15000;   // a look is cheap while the TLS session can be resumed
 }
 
-static void poll() {
+static void poll_once() {
     const char* rt = route_str();
     if (!rt[0] || !secret_is_valid()) return;
     std::string up = std::string(rt) + "-in", down = std::string(rt) + "-out";
@@ -124,7 +125,11 @@ static void poll() {
             if (feed_post(url, box.c_str()) || feed_post(url, box.c_str())) reportedState = srev;
         }
     }
-    const size_t max_blk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t max_blk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (max_blk < 16384 && relay_is_open()) {   // give the kept connection's memory back first
+        relay_hold(false);
+        max_blk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
     // EspTcp spawns a 4 KB internal receive task + PCB; require >= 16 KB contiguous block so MQTT/TLS never starves.
     if (max_blk < 16384) {
         ESP_LOGW(TAG, "sync poll skipped: largest internal block %u B (< 16384 B)", static_cast<unsigned>(max_blk));
@@ -159,5 +164,14 @@ static void poll() {
         answer(text, down);
         handled++;
     }
+}
+
+// One connection for everything a round sends and fetches. It stays open between rounds only while the app is in use
+// and enough internal RAM is left for a conversation; events_task drops it as soon as one starts.
+static void poll() {
+    relay_hold(true);
+    poll_once();
+    relay_hold(pollOK && app_in_use() &&
+               heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= 16384);
 }
 } // namespace bedside

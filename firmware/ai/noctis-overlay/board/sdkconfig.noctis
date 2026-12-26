@@ -66,3 +66,6 @@ CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
 CONFIG_LV_FONT_MONTSERRAT_24=y
 CONFIG_LV_USE_KEYBOARD=y
 
+
+# resume the TLS session with our cloud instead of a ~4 s handshake each time (relay_link.inc)
+CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS=y

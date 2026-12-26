@@ -1,6 +1,7 @@
 #include "nx_theme.h"
 #include "nx_fast.h"
 #include <string.h>
+#include <stdlib.h>
 
 #define C(h) lv_color_hex(h)
 static nx_colors WHITE, WARM, NIGHT_RED; static bool pal_init;
@@ -62,13 +63,22 @@ extern const unsigned char nx_ttf_0[], nx_ttf_1[], nx_ttf_2[], nx_ttf_3[]; exter
 #define FL(i) (size_t)(i == 0 ? nx_ttf_0_len : i == 1 ? nx_ttf_1_len : i == 2 ? nx_ttf_2_len : nx_ttf_3_len)
 #endif
 
-#define NFONT 40
+#define NFONT 64
 static struct { int w, px; lv_font_t *f; } cache[NFONT]; static int ncache;
 const lv_font_t *nx_font(int w, int px) {
   for (int i = 0; i < ncache; i++) if (cache[i].w == w && cache[i].px == px) return cache[i].f;
+  /* NOCTIS merge: a font that isn't kept is made again on every redraw and never freed. That ate the UI's memory and
+   * ~35 KB of internal RAM once the sizes in use outgrew the table, so a full table hands out the nearest size it has. */
+  if (ncache == NFONT) {
+    int best = 0;
+    for (int i = 1; i < NFONT; i++)
+      if (abs(cache[i].px - px) * 4 + abs(cache[i].w - w) < abs(cache[best].px - px) * 4 + abs(cache[best].w - w)) best = i;
+    LV_LOG_WARN("font table full (%d): raise NFONT", NFONT);
+    return cache[best].f;
+  }
   lv_font_t *f = lv_tiny_ttf_create_data(FD(w), FL(w), px);
   if (!f) return &lv_font_montserrat_14;
-  if (ncache < NFONT) { cache[ncache].w = w; cache[ncache].px = px; cache[ncache].f = f; ncache++; }
+  cache[ncache].w = w; cache[ncache].px = px; cache[ncache].f = f; ncache++;
   return f;
 }
 

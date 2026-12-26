@@ -93,13 +93,14 @@ index 0f4789b..74ac1f0 100644
                      INCLUDE_DIRS ${INCLUDE_DIRS}
                      WHOLE_ARCHIVE
                      PRIV_REQUIRES
-@@ -1153,6 +1184,11 @@ idf_component_register(SRCS ${SOURCES}
+@@ -1153,6 +1184,12 @@ idf_component_register(SRCS ${SOURCES}
                          ${MAIN_PRIV_REQUIRES_EXTRA}
                      )
  
 +if(CONFIG_BOARD_TYPE_NOCTIS AND NOT CMAKE_BUILD_EARLY_EXPANSION)
 +    target_compile_definitions(${COMPONENT_LIB} PRIVATE NOCTIS_NX=1)   # SleepOS's pages take the NOCTIS UI's look
 +    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lv_thread_init")   # LVGL's draw threads on core 1 (noctis_display.cc)
++    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_tls_conn_new_sync")   # resume TLS with our cloud (relay_link.inc)
 +endif()
 +
  # Keep project-owned C++ on GNU C++23. ESP-IDF 6 may default to a newer
