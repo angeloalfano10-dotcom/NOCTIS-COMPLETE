@@ -155,3 +155,16 @@ test("an idle clock that needs 25 s to look and answer is still heard", async (t
   while (!reply) await turn();
   assert.equal(reply.ok, true, reply.error);
 });
+
+test("a reply never waits for the calendar service once it has been asked", async () => {
+  let asked = 0, slow = false;
+  const cal = { connected: async () => { asked++; if (slow) await new Promise(() => {}); return true; }, disconnectAll: async () => false };
+  const { bridge } = await makeBridge(["a"], { cal });
+  bridge.account = async () => "someone";
+  const board = bridge.byName.get("a");
+  assert.equal((await bridge.conn(board, "gmail")).linked, true);
+  slow = true;
+  bridge.conns.get("user-a|gmail")[0] -= 60000;
+  assert.equal((await bridge.conn(board, "gmail")).linked, true);   // would hang for ever if it waited
+  assert.equal(asked, 2);
+});

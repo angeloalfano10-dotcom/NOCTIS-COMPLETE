@@ -1077,12 +1077,20 @@ export class Bridge3 {
   async conn(board, tk) {
     if (!this.cal) return { available: false, linked: false, account: "" };
     const k = board.user_id + "|" + tk;
-    let linked;
     const c = this.conns.get(k);
-    if (c && Date.now() - c[0] < 30000) linked = c[1];
+    const ask = async () => {
+      let now;
+      try { now = await this.cal.connected(board.user_id, tk); } catch { now = !!c?.[1]; }   // no answer is not "disconnected"
+      if (this.conns.get(k) === c) this.conns.set(k, [Date.now(), now]);   // not if it was connected or disconnected meanwhile
+      return now;
+    };
+    let linked;
+    // Every reply to a phone carries this, so a phone never waits for it twice: an old answer goes out and is checked
+    // behind it. Connecting and disconnecting drop the kept answer.
+    if (!c) linked = await ask();
     else {
-      try { linked = await this.cal.connected(board.user_id, tk); } catch { linked = !!c?.[1]; }   // no answer is not "disconnected"
-      this.conns.set(k, [Date.now(), linked]);
+      linked = c[1];
+      if (Date.now() - c[0] > 30000) { c[0] = Date.now(); ask().catch(() => {}); }
     }
     let account = "";
     if (linked) {
@@ -1188,7 +1196,11 @@ export class Bridge3 {
       } else if (["alarms", "wake", "start", "finish", "receipt", "control","chat","inspect"].includes(op)) {
         const allowBoard = owner || (canSyncAlarms && sharedOps.includes(op));
         let result;
-        try { result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name); }
+        const asked = Date.now();
+        try {
+          result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name);
+          if (op === "alarms") this.log(`[${board.name}] app: alarms confirmed by the clock in ${((Date.now() - asked) / 1000).toFixed(1)} s`);
+        }
         catch (e) {
           const kept = this.snap.get(board.name);
           if (op === "alarms" && kept) kept[2] = true;          // ask the clock again before showing it
