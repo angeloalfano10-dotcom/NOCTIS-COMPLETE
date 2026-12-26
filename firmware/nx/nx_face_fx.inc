@@ -4,7 +4,6 @@
 
 #include "nx_fx_art.inc"
 
-enum { WX_FX_NONE = 0, WX_FX_SUN, WX_FX_CLOUD, WX_FX_RAIN, WX_FX_STORM, WX_FX_SNOW, WX_FX_WIND };
 enum { RARE_NONE = 0, RARE_HEART = 1, RARE_STAR = 2, RARE_DIZZY = 3, RARE_METEOR = 4, RARE_BLUSH = 5 };
 
 #define FX_RAIN_N  14
@@ -161,6 +160,7 @@ static void fx_build(void) {
   lv_obj_set_size(fx_back, W, W);
   lv_obj_set_style_bg_opa(fx_back, LV_OPA_TRANSP, 0);
   lv_obj_move_background(fx_back);
+  lv_obj_move_background(glow_im);   /* the page's glow sits under the rain and clouds */
 
   /* Foreground prop layer sits right OVER the eyes */
   fx_layer = mk(scr);
@@ -276,6 +276,18 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   bool is_snow  = (wx == WX_FX_SNOW);
   bool is_wind  = (wx == WX_FX_WIND);
 
+  /* The weather page has small eyes, so what they wear and what drifts past them shrinks with them. */
+  float eye_s = eyes[0].w > 1.f && eyes[0].w < 50.f ? eyes[0].w / 70.f : 1.f;
+  if (eye_s < 1.f && fx_wx_override < 0 && is_cloud) {   /* a partly cloudy sky is no reason to mope */
+    const char *c = S.over.weather[0] ? S.over.weather : S.wx.cond;
+    if (strstr(c, "Partly") || strstr(c, "partly")) is_cloud = false;
+  }
+  int shade_scale = (int)(256.f * eye_s), cloud_scale = eye_s < 1.f ? 160 : 256;
+  if (lv_image_get_scale(fx_shades_im) != shade_scale) lv_image_set_scale(fx_shades_im, shade_scale);
+  for (int i = 0; i < 2; i++) if (lv_image_get_scale(fx_cloud_im[i]) != cloud_scale) {
+    lv_image_set_scale(fx_cloud_im[i], cloud_scale); lv_image_set_scale(fx_cloud_dk_im[i], cloud_scale);
+  }
+
   /* ----- SUNNY: Smooth radial sun halo + full-coverage Wayfarer sunglasses! ----- */
   hidden(fx_sun_im, !is_sun);
   bool show_shades = is_sun;
@@ -283,7 +295,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   if (show_shades) {
     float eye_cx = (eyes[0].x + eyes[1].x) * 0.5f;
     float eye_cy = (eyes[0].y + eyes[1].y) * 0.5f;
-    float target_y = eye_cy - 50.f;
+    float target_y = eye_cy - 52.f + 2.f * eye_s;   /* the picture is 252x104 and scales about its middle */
     if (!fx_shades_landed) {
       float acc = 420.f * (target_y - fx_shades_y) - 19.f * fx_shades_vy;
       fx_shades_vy += acc * dt;
@@ -311,20 +323,20 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
     if (is_cloud) {
       float speed = i == 0 ? 11.f : 6.f;
       int cx = (int)fmodf(t_s * speed + i * 260.f, W + 220.f) - 200;
-      int cy = i == 0 ? 30 : 72;
+      int cy = eye_s < 1.f ? (i == 0 ? 0 : 22) : (i == 0 ? 30 : 72);
       pos_if(fx_cloud_im[i], cx, cy + (int)(sinf(t_s * 0.7f + i * 2.f) * 4.f));
     }
   }
   bool sad_mood = is_cloud && !E.pressing && !pd.petted;
   if (sad_mood) {
     if (!E.beh_on) {
-      nx_sp_set(&E.lidT, 0.42f, 55, 13);
+      nx_sp_set(&E.lidT, eye_s < 1.f ? 0.22f : 0.42f, 55, 13);
       nx_sp_set(&E.gy, 11.f + sinf(t_s * 0.65f) * 3.f, 48, 12);
       nx_sp_set(&E.sq, -0.06f, 60, 14);
     }
     /* Tapered glossy teardrop sliding gently down left cheek */
     uint32_t tear_cyc = (now - fx_sad_t0) % 6200u;
-    if (tear_cyc < 2400u) {
+    if (tear_cyc < 2400u && eye_s >= 1.f) {
       float tp = (float)tear_cyc / 2400.f;
       hidden(fx_tear_obj, false);
       pos_if(fx_tear_obj, (int)(eyes[0].x - 24.f), (int)(eyes[0].y + 18.f + tp * 48.f));
@@ -334,7 +346,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
     }
     /* Soft sigh puff drifting upward beside right eye (visible right from t=0.4s!) */
     uint32_t sigh_cyc = (now - fx_sad_t0 + 400u) % 5400u;
-    if (sigh_cyc < 2200u) {
+    if (sigh_cyc < 2200u && eye_s >= 1.f) {
       float sp = (float)sigh_cyc / 2200.f;
       hidden(fx_sigh_obj, false);
       pos_if(fx_sigh_obj, (int)(eyes[1].x + 42.f + sp * 26.f), (int)(eyes[1].y + 12.f - sp * 34.f));
@@ -352,7 +364,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
     hidden(fx_cloud_dk_im[i], !is_rain);
     if (is_rain) {
       int cx = (i == 0) ? (int)(148.f + sinf(t_s * 0.55f) * 14.f) : (int)(32.f + sinf(t_s * 0.35f + 1.f) * 12.f);
-      int cy = (i == 0) ? 26 : 54;
+      int cy = eye_s < 1.f ? ((i == 0) ? 0 : 18) : ((i == 0) ? 26 : 54);
       pos_if(fx_cloud_dk_im[i], cx, cy);
     }
   }

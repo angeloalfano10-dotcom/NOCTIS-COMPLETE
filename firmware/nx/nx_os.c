@@ -103,8 +103,9 @@ static lv_obj_t *lbl_sleep_time;
 /* Glance Cycle (Tap on Pure Eyes -> Time -> Cal -> Wx -> Time -> Pure Eyes) */
 static lv_obj_t *glance_root;
 static lv_obj_t *gl_time_box, *gl_time_lbl, *gl_hh_lbl, *gl_mm_lbl, *gl_time_pill, *gl_time_pill_lbl;
-static lv_obj_t *gl_cal_box, *gl_cal_bar, *gl_cal_kicker, *gl_cal_title, *gl_cal_sub;
-static lv_obj_t *gl_wx_box, *gl_wx_orb, *gl_wx_temp, *gl_wx_meta;
+static lv_obj_t *gl_cal_box, *gl_cal_kicker, *gl_cal_big, *gl_cal_title, *gl_cal_pill, *gl_cal_then;
+static nx_icon ic_gl_wx;
+static lv_obj_t *gl_wx_box, *gl_wx_row, *gl_wx_orb, *gl_wx_temp, *gl_wx_cond, *gl_wx_pill;
 static lv_obj_t *gl_seg[4], *gl_segf[4];
 
 /* Control Center (Swipe Down — Apple iOS vertical pill sliders + 4 high-utility toggles + aurora glow) */
@@ -261,6 +262,9 @@ static void fx_build(void);
 static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2], bool active_idle);
 static void fx_start_rare(int id, uint32_t now);
 static int fx_wx_override = -1;
+enum { WX_FX_NONE = 0, WX_FX_SUN, WX_FX_CLOUD, WX_FX_RAIN, WX_FX_STORM, WX_FX_SNOW, WX_FX_WIND };
+static int fx_detect_weather(void);
+extern const lv_image_dsc_t *nx_wx_hero_dsc(void);
 static int fx_rare_id;
 static float fx_shades_y = -110.f;
 static uint32_t fx_sad_t0;
@@ -365,6 +369,20 @@ static void build_eyes(void) {
   }
 }
 
+/* Words straight on the glow: centred, white, and a soft round pill for the second line. */
+static lv_obj_t *gl_line(lv_obj_t *p, int weight, int px, int y, int h, lv_color_t c) {
+  lv_obj_t *l = mklabel(p, weight, px, c); lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(l, W - 40, h); lv_obj_set_pos(l, 20, y); return l;
+}
+static lv_obj_t *gl_pill(lv_obj_t *p, int y, lv_color_t c) {
+  lv_obj_t *l = mklabel(p, NX_W_MEDIUM, 19, c);
+  lv_obj_set_size(l, LV_SIZE_CONTENT, LV_SIZE_CONTENT); lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y);
+  lv_obj_set_style_radius(l, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(l, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_bg_opa(l, 46, 0);
+  lv_obj_set_style_pad_hor(l, 22, 0); lv_obj_set_style_pad_ver(l, 7, 0);
+  return l;
+}
+
 static void build_glance(void) {
   const nx_colors *k = S.col;
   glance_root = mk(scr); lv_obj_set_size(glance_root, W, W); lv_obj_set_pos(glance_root, 0, 0);
@@ -389,35 +407,23 @@ static void build_glance(void) {
   lv_obj_add_event_cb(gl_time_pill, on_ctl, LV_EVENT_CLICKED, (void *)(intptr_t)210);
   gl_time_pill_lbl = mklabel(gl_time_pill, NX_W_SEMIBOLD, 15, k->amber); lv_obj_set_width(gl_time_pill_lbl, LV_SIZE_CONTENT);
 
-  /* Slot 1: Calendar (StandBy card with colored left accent bar) */
-  gl_cal_box = mk(glance_root); lv_obj_set_size(gl_cal_box, 404, 134); lv_obj_set_pos(gl_cal_box, 38, 266);
-  lv_obj_set_style_radius(gl_cal_box, 26, 0); lv_obj_set_style_bg_color(gl_cal_box, k->tile, 0); lv_obj_set_style_bg_opa(gl_cal_box, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(gl_cal_box, 1, 0); lv_obj_set_style_border_color(gl_cal_box, k->border, 0); lv_obj_set_style_border_opa(gl_cal_box, LV_OPA_60, 0);
-  gl_cal_bar = mk(gl_cal_box); lv_obj_set_size(gl_cal_bar, 6, 94); lv_obj_set_pos(gl_cal_bar, 20, 20); lv_obj_set_style_radius(gl_cal_bar, 3, 0);
-  lv_obj_set_style_bg_color(gl_cal_bar, k->amber, 0); lv_obj_set_style_bg_opa(gl_cal_bar, LV_OPA_COVER, 0);
-  gl_cal_kicker = mklabel(gl_cal_box, NX_W_SEMIBOLD, 14, k->amber); lv_obj_set_style_text_align(gl_cal_kicker, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_width(gl_cal_kicker, 340); lv_obj_set_pos(gl_cal_kicker, 40, 20);
-  gl_cal_title = mklabel(gl_cal_box, NX_W_SEMIBOLD, 26, k->fg); lv_obj_set_style_text_align(gl_cal_title, LV_TEXT_ALIGN_LEFT, 0);
-  lv_label_set_long_mode(gl_cal_title, LV_LABEL_LONG_DOT); lv_obj_set_size(gl_cal_title, 344, 34); lv_obj_set_pos(gl_cal_title, 40, 46);
-  gl_cal_sub = mklabel(gl_cal_box, NX_W_REGULAR, 16, k->fg2); lv_obj_set_style_text_align(gl_cal_sub, LV_TEXT_ALIGN_LEFT, 0);
-  lv_label_set_long_mode(gl_cal_sub, LV_LABEL_LONG_DOT); lv_obj_set_size(gl_cal_sub, 344, 24); lv_obj_set_pos(gl_cal_sub, 40, 88);
+  /* Slot 1: Calendar. The time is the headline, over the page's glow (nx_glow.inc). */
+  gl_cal_box = mk(glance_root); lv_obj_set_size(gl_cal_box, W, W);
+  gl_cal_kicker = gl_line(gl_cal_box, NX_W_MEDIUM, 24, 108, 32, k->amber);
+  gl_cal_big = gl_line(gl_cal_box, NX_W_LIGHT, 124, 140, 146, k->fg);
+  gl_cal_title = gl_line(gl_cal_box, NX_W_SEMIBOLD, 34, 298, 44, k->fg);
+  gl_cal_pill = gl_pill(gl_cal_box, 358, k->fg);
+  gl_cal_then = gl_line(gl_cal_box, NX_W_MEDIUM, 17, 408, 24, k->fg);
 
-  /* Slot 2: Weather (frosted glass card under reacting NOCTIS face!) */
-  extern const lv_image_dsc_t *nx_wx_hero_dsc(void);
-  gl_wx_box = mk(glance_root); lv_obj_set_size(gl_wx_box, 404, 128); lv_obj_set_pos(gl_wx_box, 38, 282);
-  lv_obj_set_style_radius(gl_wx_box, 28, 0);
-  lv_obj_set_style_bg_color(gl_wx_box, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_bg_opa(gl_wx_box, LV_OPA_10, 0);
-  lv_obj_set_style_border_width(gl_wx_box, 1, 0); lv_obj_set_style_border_color(gl_wx_box, lv_color_hex(0xFFFFFF), 0); lv_obj_set_style_border_opa(gl_wx_box, LV_OPA_20, 0);
-  gl_wx_orb = lv_image_create(gl_wx_box);
-  lv_obj_remove_flag(gl_wx_orb, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-  lv_image_set_src(gl_wx_orb, nx_wx_hero_dsc());
-  lv_obj_set_size(gl_wx_orb, 56, 56);
-  lv_obj_set_style_image_recolor_opa(gl_wx_orb, LV_OPA_COVER, 0);
-  lv_obj_set_pos(gl_wx_orb, 36, 36);
-  gl_wx_temp = mklabel(gl_wx_box, NX_W_LIGHT, 64, k->fg); lv_obj_set_style_text_align(gl_wx_temp, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_size(gl_wx_temp, 240, 72); lv_obj_set_pos(gl_wx_temp, 118, 12);
-  gl_wx_meta = mklabel(gl_wx_box, NX_W_MEDIUM, 17, k->fg2); lv_obj_set_style_text_align(gl_wx_meta, LV_TEXT_ALIGN_LEFT, 0);
-  lv_obj_set_size(gl_wx_meta, 260, 26); lv_obj_set_pos(gl_wx_meta, 120, 84);
+  /* Slot 2: Weather. Small eyes, a huge temperature, the sky's colour underneath. */
+  gl_wx_box = mk(glance_root); lv_obj_set_size(gl_wx_box, W, W);
+  gl_wx_temp = gl_line(gl_wx_box, NX_W_LIGHT, 150, 98, 176, k->fg);
+  gl_wx_row = mk(gl_wx_box); lv_obj_set_size(gl_wx_row, W, 44); lv_obj_set_pos(gl_wx_row, 0, 292);
+  lv_obj_set_flex_flow(gl_wx_row, LV_FLEX_FLOW_ROW); lv_obj_set_flex_align(gl_wx_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(gl_wx_row, 12, 0);
+  nx_icon_create(&ic_gl_wx, gl_wx_row, NX_IC_CLOUD, 42); gl_wx_orb = ic_gl_wx.root;
+  gl_wx_cond = mklabel(gl_wx_row, NX_W_MEDIUM, 30, k->fg); lv_obj_set_width(gl_wx_cond, LV_SIZE_CONTENT);
+  gl_wx_pill = gl_pill(gl_wx_box, 358, k->fg);
 
   /* 4 ultra-thin 2px progress segments at the bottom */
   for (int i = 0; i < 4; i++) {
@@ -996,12 +1002,7 @@ static void glance_eyes_for(int kind, bool quick) {
       nx_eyes_snap(&E, &pose, 0, 1);
       nx_sp_snap(&E.gy, 0); nx_sp_snap(&E.wide, 0);
     } else eyes_to(NX_PRE_GLANCE, 260, 29, 0, 0, 140, 20);
-    if (kind == 2 && S.wx.valid) {
-      bool cool = wx_is_cool();
-      eye_color(cool ? NX_EYE_THINK : NX_EYE_HAPPY);
-    } else {
-      eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
-    }
+    eye_color(cur_phase() == NX_PH_NIGHT ? NX_EYE_NIGHT : NX_EYE_DAY);
   }
 }
 
@@ -1473,8 +1474,12 @@ static void glance_fill(void) {
     nx_event ev; int days, left;
     if (next_event(&t, &ev, &days, &left)) {
       char lab[24], tb[16], sub[64]; event_texts(&ev, days, left, lab, sizeof lab, tb, sizeof tb, sub, sizeof sub);
-      snprintf(b, sizeof b, "%s · %s", tb, lab); set_text(gl_cal_kicker, b);
+      set_text(gl_cal_kicker, lab);
+      lv_point_t sz; lv_text_get_size(&sz, tb, nx_font(NX_W_LIGHT, 124), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+      lv_obj_set_style_text_font(gl_cal_big, nx_font(NX_W_LIGHT, sz.x > W - 40 ? 96 : 124), 0);   /* a 12-hour time is wider */
+      set_text(gl_cal_big, tb);
       set_text(gl_cal_title, ev.title);
+      set_text(gl_cal_pill, sub[0] ? sub : "On your calendar");
       /* Look for second event */
       time_t ne = now_epoch(); const nx_event *ev2 = NULL;
       for (int i = 0; i < S.nev; i++) {
@@ -1485,27 +1490,36 @@ static void glance_fill(void) {
       }
       if (ev2) {
         struct tm a2; time_t st2 = ev2->start; localtime_r(&st2, &a2); char hm2[12]; nx_fmt_min(hm2, sizeof hm2, nx_minutes(&a2), S.cfg.clock24);
-        snprintf(b, sizeof b, "Then %s · %.24s", ev2->allday ? "all day" : hm2, ev2->title); set_text(gl_cal_sub, b);
-      } else set_text(gl_cal_sub, sub[0] ? sub : "Up next on your calendar");
+        snprintf(b, sizeof b, "Then %s · %.24s", ev2->allday ? "all day" : hm2, ev2->title); set_text(gl_cal_then, b);
+      } else set_text(gl_cal_then, "");
     } else {
       char ld[40]; nx_long_date(ld, sizeof ld, &t);
-      set_text(gl_cal_kicker, "Today"); set_text(gl_cal_title, "Clear today"); set_text(gl_cal_sub, ld);
+      lv_obj_set_style_text_font(gl_cal_big, nx_font(NX_W_LIGHT, 124), 0);
+      set_text(gl_cal_kicker, ld); set_text(gl_cal_big, "Free"); set_text(gl_cal_title, "Nothing on today");
+      set_text(gl_cal_pill, "Enjoy it"); set_text(gl_cal_then, "");
     }
-    apply_bg_color(gl_cal_box, k->tile); apply_bg_color(gl_cal_bar, k->amber);
-    apply_text_color(gl_cal_kicker, k->amber); apply_text_color(gl_cal_title, k->fg); apply_text_color(gl_cal_sub, k->fg2);
+    apply_text_color(gl_cal_kicker, S.night_red ? k->fg2 : lv_color_hex(0xFFD9A8));
+    apply_text_color(gl_cal_big, k->fg); apply_text_color(gl_cal_title, k->fg);
+    apply_text_color(gl_cal_pill, k->fg); apply_text_color(gl_cal_then, k->fg);
   } else {
-    bool cool = wx_is_cool();
-    lv_color_t acc = !S.wx.valid ? k->fg2 : (cool ? k->edge_listen : k->amber);
+    hidden(gl_wx_orb, !S.wx.valid); hidden(gl_wx_pill, !S.wx.valid);
     if (S.wx.valid) {
       fmt_int_deg(b, sizeof b, S.wx.t); set_text(gl_wx_temp, b);
-      snprintf(b, sizeof b, "%.14s · H:%d° L:%d°", S.wx.cond[0] ? S.wx.cond : "Clear", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo));
-      set_text(gl_wx_meta, b);
+      const char *cond = S.wx.cond[0] ? S.wx.cond : "Clear";
+      snprintf(b, sizeof b, "%.18s", cond); set_text(gl_wx_cond, b);
+      snprintf(b, sizeof b, "High %d°   Low %d°", (int)lroundf(S.wx.hi), (int)lroundf(S.wx.lo));
+      set_text(gl_wx_pill, b);
+      int wx = fx_detect_weather();
+      bool partly = strstr(cond, "Partly") || strstr(cond, "partly");
+      if (partly || wx == WX_FX_NONE) {           /* the sun-behind-cloud picture */
+        if (lv_image_get_src(gl_wx_orb) != nx_wx_hero_dsc()) { lv_image_set_src(gl_wx_orb, nx_wx_hero_dsc()); ic_gl_wx.kind = (nx_icon_kind)-1; }
+      } else nx_icon_set_kind(&ic_gl_wx, wx == WX_FX_SUN ? NX_IC_SUN : NX_IC_CLOUD);
     } else {
       set_text(gl_wx_temp, "--");
-      set_text(gl_wx_meta, S.wifi ? "Fetching weather…" : "Connect Wi-Fi for weather");
+      set_text(gl_wx_cond, S.wifi ? "Fetching weather…" : "Connect Wi-Fi for weather");
     }
-    lv_obj_set_style_image_recolor(gl_wx_orb, acc, 0);
-    apply_text_color(gl_wx_temp, k->fg); apply_text_color(gl_wx_meta, k->fg2);
+    lv_obj_set_style_image_recolor(gl_wx_orb, k->fg, 0);
+    apply_text_color(gl_wx_temp, k->fg); apply_text_color(gl_wx_cond, k->fg); apply_text_color(gl_wx_pill, k->fg);
   }
 
   /* Position 4 (or 3 if offline weather) ultra-thin 2px progress segments */
@@ -1513,7 +1527,7 @@ static void glance_fill(void) {
   for (int i = 0; i < 4; i++) {
     hidden(gl_seg[i], i >= n);
     pos_if(gl_seg[i], x0 + i * 40, 446);
-    apply_bg_color(gl_seg[i], k->dot_off); apply_bg_color(gl_segf[i], k->fg);
+    apply_bg_color(gl_seg[i], k->fg); apply_bg_opa(gl_seg[i], 72); apply_bg_color(gl_segf[i], k->fg);   /* see-through, over the glow */
     size_if(gl_segf[i], i < S.glance_i ? 32 : 0, 3);
   }
 }
