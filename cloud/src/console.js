@@ -30,7 +30,7 @@ function deviceView(bridge, board, seen) {
   const s = seen.state, pulse = bridge.pulse;
   const live = pulse && pulse.board === board.name && Date.now() - pulse.ts < 110000;
   const phase = live ? pulse.mode : Number.isInteger(s.mode) ? s.mode : null;
-  const out = { name: board.display_name || board.name, online: Date.now() - seen.at < 120000, heard: seen.at,
+  const out = { name: board.display_name || board.name, online: !!bridge.clockAlive?.(board.name) || Date.now() - seen.at < 120000, heard: seen.at,
     phase, phaseLabel: PHASES[phase] || "Awake", zone: board.timezone };
   for (const k of ["build", "firmware", "uptime", "rssi", "volume", "brightness", "display", "style", "briefing",
     "birthday", "occasion", "revision", "alarms", "note", "noteAt", "night", "tracking"]) if (k in s) out[k] = s[k];

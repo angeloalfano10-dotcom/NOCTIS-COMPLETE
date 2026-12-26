@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { alarmItem, alarmRow, C, http, linkPhone, makeBridge, pretendClock, settle, T } from "./helpers.mjs";
+import { consoleRoute } from "../src/console.js";
 
 // The clock's signed poll, as the firmware sends it: it is how the bridge knows the clock is there.
 async function clockAsks(bridge, clock) {
@@ -19,7 +20,7 @@ async function served(clock, ask) {
 }
 
 async function paired() {
-  const made = await makeBridge(["a"]);
+  const made = await makeBridge(["a"], { env: { CONSOLE_TOKEN: "console-token-for-tests" } });
   const clock = pretendClock(made.bridge, made.clocks[0], [alarmRow("a1", 7)]);
   const phone = await linkPhone(made.bridge, "a");
   return { ...made, clock, phone };
@@ -128,3 +129,14 @@ for (const [name, first] of [["a save sent while the app is still opening leaves
     }
   });
 }
+
+test("the control center calls a clock that is asking for commands online, however old its last answer", async () => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  age(bridge, 3600000);
+  await clockAsks(bridge, clocks[0]);
+  const res = await consoleRoute(bridge, new Request("https://bridge.test/admin/console/overview", { headers: { authorization: "Bearer console-token-for-tests" } }), new URL("https://bridge.test/admin/console/overview"));
+  assert.equal((await res.json()).device.online, true);
+  await settle();
+  await clock.poll();                                     // answers the read the overview started
+});
