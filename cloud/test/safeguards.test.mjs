@@ -383,22 +383,24 @@ test("a clock back from a Wi-Fi drop is not fed commands that are already too ol
 test("the bridge talks to a clock in the clock's own time, learned from its signed polls", async () => {
   const storage = memoryStorage();
   const { bridge, clocks } = await makeBridge(["a"], { storage });
-  bridge.boards[0].timezone = "Asia/Nicosia";
+  const board = bridge.boards[0], zone = () => board.timezone;
+  board.timezone = board.setZone = "Asia/Nicosia";
   const topic = clocks[0].topic + "-in";
   const poll = async (zone, { key = clocks[0].key, late = 0 } = {}) => {
     const ts = T.wallSeconds(zone) - late;
     await http(bridge, topic + "/json?poll=1&since=latest", { headers: { "x-board-auth": `${ts}.${await C.hmacHex(C.unhex(key), `feed:${topic}:${ts}`)}` } });
   };
-  assert.equal(bridge.clockZone("a"), "Asia/Nicosia");                 // nothing heard yet: the server's setting
+  assert.equal(zone(), "Asia/Nicosia");                                // nothing heard yet: the server's setting
   await poll("America/New_York", { key: "ff".repeat(32) });            // not this clock's key
   await poll("America/New_York", { late: 300 });                       // old, and not a whole time zone away
-  assert.equal(bridge.clockZone("a"), "Asia/Nicosia");
+  assert.equal(zone(), "Asia/Nicosia");
   await poll("Asia/Nicosia");
-  assert.equal(bridge.clockZone("a"), "Asia/Nicosia");
+  assert.equal(zone(), "Asia/Nicosia");
   await poll("Asia/Kolkata");
-  assert.equal(T.wallSeconds(bridge.clockZone("a")), T.wallSeconds("Asia/Kolkata"));
+  assert.equal(T.wallSeconds(zone()), T.wallSeconds("Asia/Kolkata"));
   await poll("America/New_York");
-  assert.equal(T.wallSeconds(bridge.clockZone("a")), T.wallSeconds("America/New_York"));
+  assert.equal(T.wallSeconds(zone()), T.wallSeconds("America/New_York"));
+  assert.equal(bridge.ownerSettings(board).now, T.nowText("America/New_York"), "the assistant says the clock's time");
 
   const phone = await linkPhone(bridge, "a");
   const clock = pretendClock(bridge, clocks[0], [alarmRow("one", 7)]);
@@ -412,6 +414,5 @@ test("the bridge talks to a clock in the clock's own time, learned from its sign
   assert.equal(T.wallSeconds(reply.state.boardZone), T.wallSeconds("America/New_York"));
 
   const again = await makeBridge(["a"], { storage });                   // still known after a restart
-  again.bridge.boards[0].timezone = "Asia/Nicosia";
-  assert.equal(T.wallSeconds(again.bridge.clockZone("a")), T.wallSeconds("America/New_York"));
+  assert.equal(T.wallSeconds(again.bridge.boards[0].timezone), T.wallSeconds("America/New_York"));
 });

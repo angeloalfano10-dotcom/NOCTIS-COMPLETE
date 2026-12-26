@@ -77,8 +77,8 @@ Every clock has its own line, owner phone, settings, calendar and email. A phone
 
 ## Time zones
 The clock keeps the time of the place its internet connection is in, and signs it on every request. The bridge learns
-that offset and uses it for everything it sends the clock; `timezone` in `BOARDS_JSON` only counts until the clock has
-been heard. Calendar event times still use `BOARDS_JSON`.
+that offset and uses it for alarms, calendar times and the assistant; `timezone` in `BOARDS_JSON` only counts until the
+clock has been heard.
 
 ## Emails
 `email.send` takes two calls: the first only writes the note down, the second (after the owner's yes) sends exactly that
