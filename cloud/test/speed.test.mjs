@@ -140,3 +140,18 @@ test("the control center calls a clock that is asking for commands online, howev
   await settle();
   await clock.poll();                                     // answers the read the overview started
 });
+
+test("an idle clock that needs 25 s to look and answer is still heard", async (t) => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  const sent = () => bridge.relay.since(clocks[0].topic + "-in", "all").length, before = sent();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const turn = () => new Promise((r) => setImmediate(r));
+  let reply;
+  phone.ask("alarms", { list: [alarmItem("a1", "08:00")], revision: 1 }).then((r) => { reply = r; });
+  while (sent() === before) await turn();               // the save is on its way to the clock
+  t.mock.timers.tick(25000);
+  await clock.poll();
+  while (!reply) await turn();
+  assert.equal(reply.ok, true, reply.error);
+});
