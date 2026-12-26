@@ -154,12 +154,14 @@ export class Bridge3 {
       bedOf(this, b.name)?.topic + "-in" === topic);
     const secret = board && this.boardSecretFor(board);
     if (!secret) return;
-    if (topic.endsWith("-in")) (this.clockSeen ||= {})[board.name] = Date.now();
     const ahead = Number(m[1]) - Math.floor(Date.now() / 1000);
     const off = Math.round(ahead / 900) * 900;                  // time zones are whole quarter hours
     if (Math.abs(ahead - off) > 60 || off < -12 * 3600 || off > 14 * 3600) return;
-    if (this.clockOffsets[board.name] === off) return this.applyClockZone(board);      // summer time may have moved
+    const known = this.clockOffsets[board.name] === off, listening = topic.endsWith("-in");
+    if (known && !listening) return this.applyClockZone(board);                        // summer time may have moved
     if (!(await C.safeEqual(m[2].toLowerCase(), await C.hmacHex(secret, `feed:${topic}:${m[1]}`)))) return;
+    if (listening) (this.clockSeen ||= {})[board.name] = Date.now();                   // only the clock itself counts
+    if (known) return this.applyClockZone(board);
     this.clockOffsets[board.name] = off;
     this.applyClockZone(board);
     this.dirty.add(board.user_id);                                                    // calendar times move with it

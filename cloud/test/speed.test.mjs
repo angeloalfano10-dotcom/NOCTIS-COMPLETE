@@ -93,3 +93,17 @@ test("the clock is read every 20 s while a phone is in use, and left alone after
   assert.equal(reads.length, 4, "a minute and a half after the last request the beat stops");
   assert.equal(bridge.awake.size, 0);
 });
+
+test("only a poll signed with the clock's key counts as the clock being there", async () => {
+  const { bridge, clocks } = await paired();
+  const topic = clocks[0].topic + "-in", ts = T.wallSeconds("UTC");
+  const poll = (headers) => http(bridge, topic + "/json?poll=1&since=latest", { headers });
+  await poll({});
+  await poll({ "x-board-auth": `${ts}.${"0".repeat(64)}` });
+  assert.equal(bridge.clockAlive("a"), false);
+  await clockAsks(bridge, clocks[0]);
+  assert.equal(bridge.clockAlive("a"), true);
+  bridge.clockSeen = {};
+  await poll({ "x-board-auth": `${ts}.${"0".repeat(64)}` });    // the clock's time is known by now: still not enough
+  assert.equal(bridge.clockAlive("a"), false);
+});
