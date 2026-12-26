@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/crypto.test.mjs && node test/control.test.mjs && node test/fleet.test.mjs && node test/console.test.mjs && node test/reliability.test.mjs && node test/angelo.test.mjs && node --test test/many-clocks.test.mjs test/safeguards.test.mjs test/relay.test.mjs test/firmware.test.mjs test/firmware.integration.mjs test/audit-fixes.test.mjs test/hardening.test.mjs",
+    "test": "node test/crypto.test.mjs && node test/control.test.mjs && node test/fleet.test.mjs && node test/console.test.mjs && node test/reliability.test.mjs && node test/angelo.test.mjs && node --test test/many-clocks.test.mjs test/safeguards.test.mjs test/relay.test.mjs test/firmware.test.mjs test/firmware.integration.mjs test/audit-fixes.test.mjs test/hardening.test.mjs test/speed.test.mjs",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "reset-token": "powershell -NoProfile -ExecutionPolicy Bypass -File reset-token.ps1"

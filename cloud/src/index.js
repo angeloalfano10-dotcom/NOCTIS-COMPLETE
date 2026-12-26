@@ -26,6 +26,11 @@ const FEED_SALT = "noctis-calendar-feed-v1";
 const XIAOZHI_API = "https://xiaozhi.me/api";
 const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const BOARD_FRESH_MS = 15000, BOARD_OFFLINE_MS = 120000;
+// A clock that asked for commands this recently is there: it asks every 15 s, or waits 25 s for one.
+const CLOCK_ALIVE_MS = 60000;
+// While a phone is in use the clock gets a read this often. It then keeps one request open for the next command, so a
+// change arrives at once instead of at its next look. Shorter than the 25 s it waits.
+const AWAKE_EVERY_MS = 20000, AWAKE_AFTER_PHONE_MS = 90000, AWAKE_STREAM_MS = 10 * 60000;
 const TICK_MS = 25000;
 const PAIR_MAX_FAILS = 5;
 const PAIR_MISS_PER_IP = 10;         // codes that don't exist, tried from one address in 10 minutes
@@ -149,6 +154,7 @@ export class Bridge3 {
       bedOf(this, b.name)?.topic + "-in" === topic);
     const secret = board && this.boardSecretFor(board);
     if (!secret) return;
+    if (topic.endsWith("-in")) (this.clockSeen ||= {})[board.name] = Date.now();
     const ahead = Number(m[1]) - Math.floor(Date.now() / 1000);
     const off = Math.round(ahead / 900) * 900;                  // time zones are whole quarter hours
     if (Math.abs(ahead - off) > 60 || off < -12 * 3600 || off > 14 * 3600) return;
@@ -1139,6 +1145,7 @@ export class Bridge3 {
       const owner = await this.isOwner(channel, board.name);
       const linked = this.isLinked(channel, board.name);
       const canSyncAlarms = owner || linked;
+      if (canSyncAlarms && op !== "unlink" && op !== "forget" && bedOf(this, board.name)) this.keepAwake(board);
       // CLAUDE.md: every phone or tablet linked to a clock may sync its alarms and start or end its night
       const sharedOps = ["alarms", "inspect", "start", "finish", "receipt"];
       const unlinkedOwnerOps = ["settings", "contacts", "connect", "disconnect", "events", "agenda"];
@@ -1175,7 +1182,13 @@ export class Bridge3 {
         out.answer = String(answer.response).slice(0,750);
       } else if (["alarms", "wake", "start", "finish", "receipt", "control","chat","inspect"].includes(op)) {
         const allowBoard = owner || (canSyncAlarms && sharedOps.includes(op));
-        const result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name);
+        let result;
+        try { result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name); }
+        catch (e) {
+          const kept = this.snap.get(board.name);
+          if (op === "alarms" && kept) kept[2] = true;          // ask the clock again before showing it
+          throw e;
+        }
         if (op === "alarms" || op === "control" || op === "inspect") {
           this.snap.set(board.name, [Date.now(), result]);
           out.state = { ...(await this.appState(board)), ...result };
@@ -1186,7 +1199,7 @@ export class Bridge3 {
       } else if (op === "hello") {
         const who = req.who || {};
         if (owner && who && Object.keys(who).length) await this.updateOwner(board.name, (o) => { o.who = { name: String(who.name || "").slice(0, 60), email: String(who.email || "").slice(0, 120) }; });
-        if (args.fresh) this.snap.delete(board.name);
+        if (args.fresh && !this.clockAlive(board.name)) this.snap.delete(board.name);
         if (canSyncAlarms) {
           const [appSt, boardSt] = await Promise.all([this.appState(board), this.boardSnapshot(channel, board)]);
           out.state = { ...appSt, ...boardSt };
@@ -1323,25 +1336,87 @@ export class Bridge3 {
     return { forgotten: complete };
   }
 
-  // what NOCTIS last said about its alarms: await a fresh read when stale so pull-to-refresh never hands back a stale revision
+  clockAlive(name) { return Date.now() - (this.clockSeen?.[name] || 0) < CLOCK_ALIVE_MS; }
+
+  // One read of the clock at a time; whoever asks meanwhile gets the same one. Phones are told if the alarms changed.
+  readBoard(channel, board) {
+    const name = board.name;
+    this.reading ||= new Map();
+    let going = this.reading.get(name);
+    if (going) return going;
+    this.refreshing.add(name);
+    going = (async () => {
+      try {
+        const before = this.snap.get(name)?.[1]?.revision;
+        const state = await this.bedRequest(true, channel, "", "read", {}, board.timezone, name);
+        this.snap.set(name, [Date.now(), state]);
+        if (before != null && before !== state.revision) await this.hintPhones(name, { alarmRevision: state.revision });
+      }
+      catch (e) { this.log(`[${name}] snapshot refresh: ${e.message}`); }
+      finally { this.reading.delete(name); this.refreshing.delete(name); }
+    })();
+    this.reading.set(name, going);
+    return going;
+  }
+
+  // What NOCTIS last said about its alarms. While the clock is there, a kept answer goes to the phone at once and a new
+  // read runs behind it: a change made on the clock sends its own notice, so the kept answer is rarely old. Without a
+  // clock, or after a refused save, the phone waits for a real read.
   async boardSnapshot(channel, board) {
     const name = board.name;
     let seen = this.snap.get(name);
-    const refresh = async () => {
-      this.refreshing.add(name);
-      try { this.snap.set(name, [Date.now(), await this.bedRequest(true, channel, "", "read", {}, board.timezone, name)]); }
-      catch (e) { this.log(`[${name}] snapshot refresh: ${e.message}`); }
-      finally { this.refreshing.delete(name); }
-    };
-    if (!seen || (Date.now() - seen[0] > BOARD_FRESH_MS && !this.refreshing.has(name))) {
-      await refresh();
-      seen = this.snap.get(name);
+    const alive = this.clockAlive(name);
+    if (!seen || seen[2] || Date.now() - seen[0] > BOARD_FRESH_MS) {
+      const read = this.readBoard(channel, board);
+      if (!seen || seen[2] || !alive) {
+        await read;
+        seen = this.snap.get(name);
+      }
     }
     if (!seen) return { boardOffline: true };
     const out = { ...seen[1], confirmed: Math.floor(seen[0] / 1000) };
-    if (Date.now() - seen[0] > BOARD_OFFLINE_MS) out.boardOffline = true;
+    if (!alive && Date.now() - seen[0] > BOARD_OFFLINE_MS) out.boardOffline = true;
     if (out.boardOffline) delete out.fw;
+    if (channel && Number.isInteger(out.revision)) (this.lastRead ||= {})[channel] = out.revision;   // what this phone saw
     return out;
+  }
+
+  phoneWatching(name) {
+    return Object.entries(this.st.links || {}).some(([ch, l]) => l.board === name && this.relay.subs.get(`noctis-app-${ch}-dn`)?.size);
+  }
+
+  // Every request from a phone starts, or extends, a slow beat of reads to its clock.
+  keepAwake(board) {
+    const name = board.name;
+    (this.phoneAt ||= new Map()).set(name, Date.now());
+    if ((this.awake ||= new Set()).has(name)) return;
+    this.awake.add(name);
+    const later = () => setTimeout(tick, AWAKE_EVERY_MS).unref?.();
+    const tick = () => {
+      if (!this.wantsAwake(name)) return void this.awake.delete(name);
+      if (this.clockAlive(name) && !lineOf(this, bedOf(this, name)).bedBusy) this.readBoard("", board);
+      later();
+    };
+    later();
+  }
+
+  wantsAwake(name) {
+    const quiet = Date.now() - (this.phoneAt?.get(name) || 0);
+    return !!bedOf(this, name) && (quiet < AWAKE_AFTER_PHONE_MS || (quiet < AWAKE_STREAM_MS && this.phoneWatching(name)));
+  }
+
+  // A sealed notice to every phone paired with this clock, each with its own key.
+  async hintPhones(name, notice) {
+    for (const [channel, link] of Object.entries(this.st.links || {})) {
+      if (link.board !== name || !link.key) continue;
+      try {
+        const topic = `noctis-app-${channel}-dn`;
+        const box = await C.seal(C.unb64(link.key), JSON.stringify(notice), topic);
+        this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
+      } catch (e) {
+        this.log?.(`[${name}] notice failed for link: ${e.message}`);
+      }
+    }
   }
 
   // ------------------------------------------------------------------ NOCTIS's alarms and nights (bedside.py)
@@ -1579,18 +1654,7 @@ export class Bridge3 {
       if (cached != null && result.alarmRevision < cached) return;
       if (cached !== result.alarmRevision) this.snap.delete(board.name);
       if (line.notifiedRevision === result.alarmRevision) return;
-      // Broadcast alarm revision hints to EVERY paired device (phone, iPad, etc.), isolated per link.
-      for (const [channel, link] of Object.entries(this.st.links || {})) {
-        if (link.board !== board.name || !link.key) continue;
-        try {
-          const topic = `noctis-app-${channel}-dn`;
-          const body = JSON.stringify({ alarmRevision: result.alarmRevision });
-          const box = await C.seal(C.unb64(link.key), body, topic);
-          this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
-        } catch (e) {
-          this.log?.(`[${board.name}] alarmRevision notify failed for link: ${e.message}`);
-        }
-      }
+      await this.hintPhones(board.name, { alarmRevision: result.alarmRevision });   // every paired phone and tablet
       line.notifiedRevision = result.alarmRevision;
       return;
     }
@@ -1600,17 +1664,7 @@ export class Bridge3 {
           result.stateRevision <= 0 || result.stateRevision > 0xffffffff) return;
       this.snap.delete(board.name);
       if (line.notifiedStateRevision === result.stateRevision) return;
-      for (const [channel, link] of Object.entries(this.st.links || {})) {
-        if (link.board !== board.name || !link.key) continue;
-        try {
-          const topic = `noctis-app-${channel}-dn`;
-          const body = JSON.stringify({ stateRevision: result.stateRevision, tracking: !!result.tracking });
-          const box = await C.seal(C.unb64(link.key), body, topic);
-          this.relay.publish(topic, JSON.stringify({ v: 1, box }), { quiet: true });
-        } catch (e) {
-          this.log?.(`[${board.name}] stateRevision notify failed for link: ${e.message}`);
-        }
-      }
+      await this.hintPhones(board.name, { stateRevision: result.stateRevision, tracking: !!result.tracking });
       line.notifiedStateRevision = result.stateRevision;
       return;
     }

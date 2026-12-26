@@ -75,6 +75,10 @@ Every clock has its own line, owner phone, settings, calendar and email. A phone
 - After `npx wrangler deploy`: `POST /admin/restart`, then `GET /health` and `/admin/status`. To go back: `npx wrangler rollback`.
 - Updates must be signed. The public key is in `src/fleet.js` and must match the one in the firmware.
 
+## How fast a phone is answered
+
+A clock looks for commands every 15 s when idle. So while it is there, a phone is shown the last answer at once and a new read runs behind it; if the alarms changed, the phone is told. While a phone is in use the clock also gets a read every 20 s, which keeps one request of its own open, so a change arrives at once. The first change right after a quiet spell can still wait up to 15 s. Without a clock, or after a refused save, the phone waits for a real read.
+
 ## Time zones
 The clock keeps the time of the place its internet connection is in, and signs it on every request. The bridge learns
 that offset and uses it for alarms, calendar times and the assistant; `timezone` in `BOARDS_JSON` only counts until the

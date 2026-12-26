@@ -1,0 +1,95 @@
+// How long a phone waits. A kept answer goes out at once while the clock is there, and the clock is kept listening while a
+// phone is in use.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { alarmItem, alarmRow, C, http, linkPhone, makeBridge, pretendClock, settle, T } from "./helpers.mjs";
+
+// The clock's signed poll, as the firmware sends it: it is how the bridge knows the clock is there.
+async function clockAsks(bridge, clock) {
+  const topic = clock.topic + "-in", ts = T.wallSeconds("UTC");
+  await http(bridge, topic + "/json?poll=1&since=latest", { headers: { "x-board-auth": `${ts}.${await C.hmacHex(C.unhex(clock.key), `feed:${topic}:${ts}`)}` } });
+}
+
+// Runs `ask` while the clock keeps looking for commands, until the answer is in.
+async function served(clock, ask) {
+  let done = false;
+  const answer = ask().finally(() => { done = true; });
+  while (!done) { await clock.poll(); await settle(); }
+  return answer;
+}
+
+async function paired() {
+  const made = await makeBridge(["a"]);
+  const clock = pretendClock(made.bridge, made.clocks[0], [alarmRow("a1", 7)]);
+  const phone = await linkPhone(made.bridge, "a");
+  return { ...made, clock, phone };
+}
+
+const age = (bridge, ms) => { bridge.snap.get("a")[0] -= ms; };
+
+test("a kept answer goes out at once while the clock is there, and a new read runs behind it", async () => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  age(bridge, 3600000);                                   // an hour later nothing has changed
+  await clockAsks(bridge, clocks[0]);
+  clock.handled.length = 0;
+  const reply = await phone.ask("hello", { fresh: true });  // the clock is not polled here: nothing may wait for it
+  assert.equal(reply.state.alarms[0].time, "07:00");
+  assert.ok(!reply.state.boardOffline);
+  await settle();                                         // the read goes out just after the answer
+  await clock.poll();
+  assert.deepEqual(clock.handled.map((c) => c.op), ["read"]);
+  await settle();
+  assert.ok(Date.now() - bridge.snap.get("a")[0] < 5000);
+});
+
+test("a change the read finds is announced to the phone", async () => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  age(bridge, 60000);
+  await clockAsks(bridge, clocks[0]);
+  clock.rows = [alarmRow("a1", 9)];
+  clock.rev = 2;
+  const before = bridge.relay.since(`noctis-app-${phone.channel}-dn`, "all").length;
+  assert.equal((await phone.ask("hello")).state.alarms[0].time, "07:00");
+  await settle();
+  await clock.poll();
+  await settle();
+  const sent = bridge.relay.since(`noctis-app-${phone.channel}-dn`, "all").slice(before);
+  const key = C.unb64(bridge.st.links[phone.channel].key);
+  const notices = await Promise.all(sent.map(async (m) => JSON.parse(await C.unseal(key, JSON.parse(m.message).box, m.topic))));
+  assert.deepEqual(notices, [{ alarmRevision: 2 }]);
+  assert.equal((await phone.ask("hello")).state.alarms[0].time, "09:00");
+});
+
+test("after a refused save the phone waits for what the clock really has", async () => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  await clockAsks(bridge, clocks[0]);
+  bridge.exchange = ((real) => async (cmd, ...rest) => {
+    if (cmd.op === "alarms") throw new Error("NOCTIS could not validate or store this alarm.");
+    return real.call(bridge, cmd, ...rest);
+  })(bridge.exchange);
+  const refused = await phone.ask("alarms", { list: [alarmItem("a1", "08:00")], revision: 1 });
+  assert.equal(refused.ok, false);
+  clock.rows = [alarmRow("a1", 6)];
+  clock.rev = 3;
+  const reply = await served(clock, () => phone.ask("hello", { fresh: true }));
+  assert.equal(reply.state.revision, 3);
+  assert.equal(reply.state.alarms[0].time, "06:00");
+});
+
+test("the clock is read every 20 s while a phone is in use, and left alone afterwards", async (t) => {
+  const { bridge, clocks, clock, phone } = await paired();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const reads = [];
+  bridge.readBoard = async (channel, board) => { reads.push(board.name); };
+  bridge.snap.set("a", [Date.now(), { alarms: [], revision: 1 }]);
+  await clockAsks(bridge, clocks[0]);
+  await phone.ask("hello");
+  for (let i = 0; i < 4; i++) { await clockAsks(bridge, clocks[0]); t.mock.timers.tick(20000); }
+  assert.equal(reads.length, 4);
+  for (let i = 0; i < 5; i++) { await clockAsks(bridge, clocks[0]); t.mock.timers.tick(20000); }
+  assert.equal(reads.length, 4, "a minute and a half after the last request the beat stops");
+  assert.equal(bridge.awake.size, 0);
+});
