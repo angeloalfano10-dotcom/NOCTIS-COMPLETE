@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -45,6 +46,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tech.offhours.noctis.AppModel
+import tech.offhours.noctis.Ui
+import tech.offhours.noctis.data.jsonOf
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.random.Random
@@ -280,5 +284,41 @@ fun rememberReducedMotion(): Boolean {
     return remember {
         try { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
         catch (e: Exception) { false }
+    }
+}
+
+private val NightDisplayModes = listOf("Eyes", "Dim clock", "Dark", "Red dim")
+private val NightDisplayDescriptions = listOf(
+    "Tap the sleepy eyes for the time.",
+    "Keep the time softly lit.",
+    "Screen off until a tap or alarm.",
+    "Soft red clock for dark rooms.",
+)
+
+/** Night display mode control on NOCTIS (`display: 0..3`, matching firmware and cloud). */
+@Composable
+fun NightDisplaySection(ui: Ui, m: AppModel) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptic = Haptic()
+    val remoteMode = ui.remote?.display
+    var selected by remember { mutableIntStateOf(remoteMode ?: 0) }
+    LaunchedEffect(remoteMode) { if (remoteMode != null) selected = remoteMode }
+
+    LabeledSection("Night display", "How NOCTIS’s screen looks while you sleep.") {
+        Segmented(
+            items = NightDisplayModes,
+            selected = selected,
+            onSelect = { mode ->
+                val previous = selected
+                selected = mode
+                scope.launch {
+                    val ok = m.control(jsonOf("key" to "display", "value" to mode))
+                    if (!ok) selected = ui.remote?.display ?: previous
+                    haptic(if (ok) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+                }
+            },
+            title = "Night display",
+        )
+        Footnote(NightDisplayDescriptions[selected.coerceIn(0, NightDisplayDescriptions.lastIndex)])
     }
 }

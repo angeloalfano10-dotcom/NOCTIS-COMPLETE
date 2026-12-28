@@ -514,6 +514,7 @@ public final class AppModel {
             d.aiRevision = d.aiSentRevision        // nothing is waiting for a NOCTIS that isn't linked
             d.contactsRevision = d.contactsSentRevision
             d.appleCalendarWasSent = false         // a NOCTIS linked next gets the calendar afresh
+            d.appleCalendarSyncedAt = nil
         }
     }
 
@@ -1067,6 +1068,20 @@ public final class AppModel {
         return false
     }
 
+    /// Queues an alarm list edit locally when NOCTIS is briefly offline, anchored to the last confirmed revision
+    /// so reconnect (`sendPending`) never overwrites newer edits made on the clock.
+    @discardableResult
+    public func queueAlarmsOffline(_ list: [DeviceAlarm]) -> Bool {
+        guard linked, alarms != nil, !isSavingAlarms, list.count <= DeviceAlarm.limit else { return false }
+        let baseRevision = local.pendingAlarmsBaseRevision ?? remote?.revision
+        mutate {
+            $0.pendingAlarms = list
+            $0.pendingAlarmsBaseRevision = baseRevision
+        }
+        say(Say.alarmsKept)
+        return true
+    }
+
     /// Builds a widget snapshot from the last confirmed state without inferring a live connection from cached values.
     public func nextAlarmSnapshot() -> NextAlarmSnapshot {
         let next = displayedAlarms.flatMap { DeviceAlarm.nextRing($0, after: now()) }
@@ -1093,6 +1108,19 @@ public final class AppModel {
             bedsideSupported: remote?.bedside == true
         ) {
             _ = try await nightCommand("start")
+        }
+    }
+
+    /// Runs the End Sleep shortcut action so users can trigger morning automations from Shortcuts/Siri.
+    public func endSleepFromShortcut() async -> Result<String, ShortcutFailure> {
+        await ShortcutActionRunner.endSleep(
+            linked: linked,
+            sharingAllowed: sharingAllowed,
+            reach: reach,
+            boardOffline: remote?.boardOffline == true,
+            activeNightStart: remote?.tracking == true ? remote?.night : nil
+        ) { start in
+            _ = try await nightCommand("finish", start: start)
         }
     }
 
@@ -1351,7 +1379,10 @@ public final class AppModel {
     public func disconnectAppleCalendar() async {
         let intent = UUID()
         calendarIntent = intent
-        mutate { $0.appleCalendar = false }
+        mutate {
+            $0.appleCalendar = false
+            if !$0.appleCalendarWasSent { $0.appleCalendarSyncedAt = nil }
+        }
         appleEvents = nil
         agendaSent = nil
         if let l = link { await sendAgenda(bridges.bridge(for: l), channel: l.channel) }
@@ -1433,7 +1464,14 @@ public final class AppModel {
             }
             guard current() else { return }
             agendaSent = key
-            if !on { mutate { $0.appleCalendarWasSent = false } }
+            if on {
+                mutate { $0.appleCalendarSyncedAt = now() }
+            } else {
+                mutate {
+                    $0.appleCalendarWasSent = false
+                    $0.appleCalendarSyncedAt = nil
+                }
+            }
             adopt(state)
         } catch {
             // NOCTIS didn't take it: the next check-in sends it again

@@ -228,6 +228,10 @@ public struct RemoteState: Equatable, Sendable {
     public var brightness: Int?
     public var night: Date?
     public var tracking = false
+    /// True when NOCTIS's copy of Apple Calendar events has gone stale and needs a sync from this iPhone.
+    public var appleCalendarStale = false
+    /// When the bridge last received Apple Calendar events from this iPhone.
+    public var appleCalendarSyncedAt: Date?
     /// NOCTIS's software and any update for it. Nil when this NOCTIS can't update over the internet.
     public var firmware: Firmware?
 
@@ -274,6 +278,10 @@ public struct RemoteState: Equatable, Sendable {
         brightness = j["brightness"].int.flatMap { (5...100).contains($0) ? $0 : nil }
         night = j["night"].double.map { Date(timeIntervalSince1970: $0) }
         tracking = j["tracking"].boolValue
+        appleCalendarStale = j["appleCalendarStale"].boolValue
+        appleCalendarSyncedAt = j["appleCalendarSyncedAt"].double.map {
+            Date(timeIntervalSince1970: $0 > 10_000_000_000 ? $0 / 1000 : $0)
+        }
         firmware = Firmware(json: j["fw"])
         if let zone = boardZone {
             for index in (alarms ?? []).indices { alarms?[index].zone = zone }
@@ -380,6 +388,8 @@ public struct LocalData: Codable, Equatable, Sendable {
     public var appleCalendar = false
     /// NOCTIS has events from Apple Calendar: turning it off must tell NOCTIS to drop them.
     public var appleCalendarWasSent = false
+    /// When this iPhone last sent Apple Calendar events to NOCTIS.
+    public var appleCalendarSyncedAt: Date?
     /// Queued alarm list waiting to retry when NOCTIS comes back online.
     public var pendingAlarms: [DeviceAlarm]?
     /// Alarm revision the clock had when `pendingAlarms` was queued, so reconnect never overwrites newer clock edits.
@@ -392,7 +402,7 @@ public struct LocalData: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case roomPreferences, alarmReceipt, guest, onboarded, ai, aiRevision, aiSentRevision, contacts, contactsRevision, contactsSentRevision, place, sharingAllowedAt,
-             appleCalendar, appleCalendarWasSent, pendingAlarms, pendingAlarmsBaseRevision
+             appleCalendar, appleCalendarWasSent, appleCalendarSyncedAt, pendingAlarms, pendingAlarmsBaseRevision
     }
 
     public init(from decoder: Decoder) throws {
@@ -411,6 +421,7 @@ public struct LocalData: Codable, Equatable, Sendable {
         sharingAllowedAt = try c.decodeIfPresent(Date.self, forKey: .sharingAllowedAt)
         appleCalendar = try c.decodeIfPresent(Bool.self, forKey: .appleCalendar) ?? false
         appleCalendarWasSent = try c.decodeIfPresent(Bool.self, forKey: .appleCalendarWasSent) ?? false
+        appleCalendarSyncedAt = try? c.decodeIfPresent(Date.self, forKey: .appleCalendarSyncedAt)
         pendingAlarms = try? c.decodeIfPresent([DeviceAlarm].self, forKey: .pendingAlarms)
         pendingAlarmsBaseRevision = try? c.decodeIfPresent(Int.self, forKey: .pendingAlarmsBaseRevision)
     }

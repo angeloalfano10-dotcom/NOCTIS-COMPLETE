@@ -23,7 +23,7 @@ export function controlCommand({ key, value, revision, id, at, text, hash }, zon
       throw new Error("Choose a time in the next 31 days.");
     return {key, value:1, text, at:text ? wallSeconds(zone,at*1000) : 0};
   }
-  const limits = new Map([["volume", [0, 100]], ["brightness", [5, 100]], ["display", [0, 2]],
+  const limits = new Map([["volume", [0, 100]], ["brightness", [5, 100]], ["display", [0, 3]],
     ["style",[0,5]], ["briefing",[0,5]], ["mute",[1,1]], ["birthday",[0,1231]], ["occasion",[0,20991231]], ["hop", [1, 1]], ["exception", [-1, 1439]]]);
   const range = limits.get(key);
   if (!range || !Number.isInteger(value) || value < range[0] || value > range[1])

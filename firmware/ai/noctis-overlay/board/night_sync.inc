@@ -458,6 +458,7 @@ static void tick(time_t now, bool editable) {
             if (!strcmp(op, "start")) {
                 if (!session(true)) cJSON_AddStringToObject(out, "error", "Check the clock on NOCTIS.");
                 else {
+                    noctis_night_sampler_start();
                     noctis_remote_sleep(true);
                     last_state_fp = state_fingerprint();
                     cJSON_AddNumberToObject(out, "start", night->start);

@@ -67,6 +67,31 @@ data class DeviceAlarm(
         }
     }
 
+    /** Resolves this alarm's time zone, falling back to [defaultZone]. */
+    fun resolvedZone(defaultZone: ZoneId): ZoneId =
+        zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: defaultZone
+
+    /** The `YYYYMMDD` key for the next scheduled occurrence (ignoring [omit]), so the UI can toggle Skip Once. */
+    fun nextOccurrenceDateKey(now: ZonedDateTime): String? {
+        val nextAt = copy(on = true, omit = null).next(now) ?: return null
+        val localDay = nextAt.withZoneSameInstant(resolvedZone(now.zone)).toLocalDate()
+        return dateKey(localDay)
+    }
+
+    /** True while the next scheduled ring of this alarm is the one being skipped. */
+    fun isSkipped(now: ZonedDateTime): Boolean =
+        on && omit != null && omit == nextOccurrenceDateKey(now)
+
+    /** Whether NOCTIS can skip this alarm once: one ring at a time, only the very next one, and only a repeating alarm. */
+    fun canSkip(among: List<DeviceAlarm>, now: ZonedDateTime): Boolean {
+        if (!on || days.isEmpty()) return false
+        val at = copy(omit = null).next(now) ?: return false
+        val others = among.filter { it.id != id && it.on }
+        if (others.any { it.isSkipped(now) }) return false
+        val first = nextRing(others, now) ?: return true
+        return at.isBefore(first.second)
+    }
+
     /** The next time it rings after [now], null when it is off or skipped. */
     fun next(now: ZonedDateTime): ZonedDateTime? {
         if (!on) return null
@@ -116,6 +141,23 @@ data class DeviceAlarm(
 
         fun shortDay(d: Int) = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[d.coerceIn(1, 7) - 1]
         fun longDay(d: Int): String = DayOfWeek.of(d.coerceIn(1, 7)).getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+
+        fun dateKey(day: LocalDate): String =
+            String.format(Locale.US, "%04d%02d%02d", day.year, day.monthValue, day.dayOfMonth)
+
+        /** Formats a `YYYYMMDD` alarm date key as plain words ("Today", "Tomorrow", or "Mon 14 Dec"). */
+        fun friendlyDateKey(key: String, now: ZonedDateTime, zone: ZoneId = now.zone): String {
+            if (!DATE_KEY_REGEX.matches(key)) return key
+            val day = runCatching {
+                LocalDate.of(key.take(4).toInt(), key.substring(4, 6).toInt(), key.takeLast(2).toInt())
+            }.getOrNull() ?: return key
+            val today = now.withZoneSameInstant(zone).toLocalDate()
+            return when (day) {
+                today -> "Today"
+                today.plusDays(1) -> "Tomorrow"
+                else -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK))
+            }
+        }
 
         private fun snapWindow(raw: Int): Int {
             val clamped = raw.coerceIn(0, 45)

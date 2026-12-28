@@ -44,6 +44,13 @@ private struct NightView: View {
             VStack(spacing: 16) {
                 SampleBanner()
                 Spacer()
+                if stale && sleep.syncError == nil {
+                    Text("Wi-Fi is offline — NOCTIS is still recording locally")
+                        .noctis(.small, .night)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                        .transition(.opacity)
+                }
                 if let error = sleep.syncError {
                     VStack(spacing: 6) {
                         Text(error).noctis(.small, .night).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)

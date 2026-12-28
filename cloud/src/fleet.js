@@ -174,7 +174,7 @@ export async function releaseRoute(bridge, request, url) {
     if (!paused && latest && row.target===latest.hash && row.state==="queued" && row.ready) {
       const grant=randomHex(24);
       row.ticket=grant;
-      await store.put("ticket:"+grant,{hash:latest.hash,size:latest.size,until:Date.now()+180000});
+      await store.put("ticket:"+grant,{hash:latest.hash,size:latest.size,until:Date.now()+600000});
       const base=bridge.env.FLEET_BASE || bridge.env.PUBLIC_URL || "https://noctis-bridge.noctis-bridge.workers.dev";
       const seq=Math.max(Date.now()*1000,(bridge.lastFleetSeq || 0)+1);
       bridge.lastFleetSeq=seq;

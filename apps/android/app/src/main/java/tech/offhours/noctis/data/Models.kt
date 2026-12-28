@@ -129,6 +129,8 @@ data class RemoteState(
     /** UTC second a night began on NOCTIS, when one is running or waiting to be fetched. */
     val night: Long? = null,
     val tracking: Boolean = false,
+    /** Night display mode on NOCTIS: 0 Eyes, 1 Dim clock, 2 Dark, 3 Red dim. */
+    val display: Int? = null,
 ) {
     fun conn(t: Toolkit) = if (t == Toolkit.Calendar) calendar else gmail
 
@@ -146,7 +148,8 @@ data class RemoteState(
                 now = j.str("now"), voiceConsole = j.bool("voice_console"),
                 alarms = alarms, revision = j.intOrNull("revision"), bedside = j.bool("bedside"),
                 boardOffline = j.bool("boardOffline"),
-                night = j.doubleOrNull("night")?.toLong(), tracking = j.bool("tracking"))
+                night = j.doubleOrNull("night")?.toLong(), tracking = j.bool("tracking"),
+                display = j.intOrNull("display")?.takeIf { it in 0..3 })
         }
     }
 }

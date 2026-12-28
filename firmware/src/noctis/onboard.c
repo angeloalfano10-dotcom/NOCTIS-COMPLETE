@@ -130,8 +130,8 @@ static hal_wifi_net_t *nets;   /* MAX_NETS, in LVGL's pool (PSRAM) */
 static int wifi_shown = -2;            /* what the Wi-Fi page shows: hal_wifi_status() when it was built */
 
 static char join_ssid[33];
-static bool join_secure;
-static lv_obj_t *pw_ta, *pw_status, *pw_keys;
+static bool join_secure, pw_show;
+static lv_obj_t *pw_ta, *pw_status, *pw_keys, *pw_eye_lbl;
 static int kb_mode;
 
 static void show_welcome(void);
@@ -629,10 +629,21 @@ static void key_pressed(lv_event_t *e)
 
 static void pw_back(lv_event_t *e) { (void)e; show_wifi(UI_RIGHT); }
 
+static void pw_toggle(lv_event_t *e)
+{
+    (void)e;
+    pw_show = !pw_show;
+    lv_textarea_set_password_mode(pw_ta, !pw_show);
+    if (pw_eye_lbl) lv_label_set_text(pw_eye_lbl, pw_show ? "Hide" : "Show");
+    lv_obj_add_state(pw_ta, LV_STATE_FOCUSED);
+}
+
 static void show_password(const char *ssid, bool secure)
 {
     snprintf(join_ssid, sizeof join_ssid, "%s", ssid);
     join_secure = secure;
+    pw_show = false;
+    pw_eye_lbl = NULL;
     lv_obj_t *scr = page();
     lv_obj_t *t = ui_header(scr, join_ssid, pw_back, NULL);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
@@ -640,10 +651,11 @@ static void show_password(const char *ssid, bool secure)
 
     pw_ta = lv_textarea_create(scr);
     lv_textarea_set_one_line(pw_ta, true);
+    lv_textarea_set_password_mode(pw_ta, secure);
     lv_textarea_set_max_length(pw_ta, 64);
     lv_obj_set_scrollbar_mode(pw_ta, LV_SCROLLBAR_MODE_OFF);
     lv_textarea_set_placeholder_text(pw_ta, secure ? "Password" : "Open network");
-    lv_obj_set_size(pw_ta, 432, 60);
+    lv_obj_set_size(pw_ta, secure ? 336 : 432, 60);
     lv_obj_set_pos(pw_ta, 24, 86);
     lv_obj_set_style_text_font(pw_ta, f_body, 0);
     lv_obj_set_style_text_color(pw_ta, C_TEXT, 0);
@@ -658,6 +670,15 @@ static void show_password(const char *ssid, bool secure)
     lv_obj_set_style_bg_color(pw_ta, C_PERI, LV_PART_CURSOR);
     lv_obj_set_style_border_color(pw_ta, C_PERI, LV_PART_CURSOR);
     lv_obj_add_state(pw_ta, LV_STATE_FOCUSED);   /* shows the cursor */
+
+    if (secure) {
+        lv_obj_t *eye = ui_button(scr, "Show", pw_toggle, NULL);
+        lv_obj_set_size(eye, 84, 60);
+        lv_obj_set_pos(eye, 372, 86);
+        lv_obj_set_style_radius(eye, 18, 0);
+        pw_eye_lbl = lv_obj_get_child(eye, 0);
+        if (pw_eye_lbl) lv_obj_set_style_text_font(pw_eye_lbl, f_small, 0);
+    }
 
     pw_status = ui_label(scr, f_small, C_DIM, secure ? "Type the Wi-Fi password, then Join." : "");
     lv_label_set_long_mode(pw_status, LV_LABEL_LONG_DOT);

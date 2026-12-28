@@ -356,8 +356,11 @@ private struct DoneStep: View {
     let leave: () -> Void
 
     var body: some View {
-        StepPage(start: 600, touch: 250...590) {
-            StepWords(title: title, detail: "NOCTIS has it. Put your phone away tonight, and see your night as mountains in the morning.").arrives(0)
+        StepPage(start: 600, touch: 250...590, tapped: { scene.skip() }) {
+            StepWords(title: title, detail: "NOCTIS has it. Put your phone away tonight, and see your night as mountains in the morning.")
+                .arrives(0)
+                .contentShape(Rectangle())
+                .onTapGesture { scene.skip() }
         } bar: {
             StageButton(title: "Done", action: leave).arrives(2)
         }

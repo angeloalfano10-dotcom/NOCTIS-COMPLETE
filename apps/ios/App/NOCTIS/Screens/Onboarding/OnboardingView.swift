@@ -179,8 +179,8 @@ struct StepPage<Top: View, Content: View, Bar: View>: View {
 }
 
 extension StepPage where Top == EmptyView {
-    init(start: Double, touch: ClosedRange<Double>, @ViewBuilder content: @escaping () -> Content, @ViewBuilder bar: @escaping () -> Bar) {
-        self.init(start: start, touch: touch, top: { EmptyView() }, content: content, bar: bar)
+    init(start: Double, touch: ClosedRange<Double>, tapped: @escaping () -> Void = {}, @ViewBuilder content: @escaping () -> Content, @ViewBuilder bar: @escaping () -> Bar) {
+        self.init(start: start, touch: touch, tapped: tapped, top: { EmptyView() }, content: content, bar: bar)
     }
 }
 

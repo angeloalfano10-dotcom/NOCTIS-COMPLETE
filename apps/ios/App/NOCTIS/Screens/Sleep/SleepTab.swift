@@ -101,7 +101,8 @@ struct SleepTab: View {
                 nightsCard(insights)
                 if model.externalSleepAccess == .allowed { ExternalHealthCard(referenceNight: night.night) }
                 if !sleep.book.showsSamples {
-                    PillButton(title: "Delete this night", kind: .destructive) { confirmDelete = true }
+                    QuietButton(title: "Delete this night") { confirmDelete = true }
+                        .frame(maxWidth: .infinity)
                 }
             }
             .foregroundStyle(.white)

@@ -31,7 +31,6 @@ struct AlarmsSection: View {
                                 detail: "Pull down to try again, or swipe up on NOCTIS’s face to set one there.")
                     }
                 }
-                SmallPill(title: "Refresh alarms") { model.refresh(force: true) }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let inlineFeedback {
@@ -102,13 +101,36 @@ struct AlarmsSection: View {
         let now = adjustNow(Date())
         return VStack(spacing: 10) {
             ForEach(list) { alarm in
-                AlarmRow(alarm: alarm, now: now, isOn: binding(for: alarm)) {
+                let skip = quickSkip(for: alarm, now: now)
+                AlarmRow(
+                    alarm: alarm,
+                    now: now,
+                    isOn: binding(for: alarm),
+                    skipTitle: skip?.title,
+                    skipAction: skip?.action
+                ) {
                     actions.editAlarm(alarm)
                 }
                 .contextMenu { menu(alarm, now: now) }
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.9).combined(with: .opacity))
             }
         }
+    }
+
+    private func quickSkip(for alarm: DeviceAlarm, now: Date) -> (title: String, action: () -> Void)? {
+        let skipped = alarm.isSkipped(after: now)
+        guard let key = alarm.nextOccurrenceDateKey(after: now),
+              skipped || alarm.canSkip(among: list, after: now) else { return nil }
+        let day = DeviceAlarm.friendlyDateKey(key, now: now, calendar: alarm.resolvedCalendar())
+        let labelDay = (day == "Today" || day == "Tomorrow") ? day.lowercased() : day
+        let title = skipped ? "Undo skip" : "Skip \(labelDay)"
+        return (title, {
+            change(alarm) { alarms in
+                if let i = alarms.firstIndex(where: { $0.id == alarm.id }) {
+                    alarms[i].omit = skipped ? nil : key
+                }
+            }
+        })
     }
 
     @ViewBuilder private func menu(_ alarm: DeviceAlarm, now: Date) -> some View {
@@ -278,6 +300,8 @@ private struct AlarmRow: View {
     let alarm: DeviceAlarm
     let now: Date
     @Binding var isOn: Bool
+    var skipTitle: String? = nil
+    var skipAction: (() -> Void)? = nil
     let edit: () -> Void
 
     @Environment(StageState.self) private var stage: StageState?
@@ -297,19 +321,31 @@ private struct AlarmRow: View {
 
     var body: some View {
         Tile(padding: 0) {
-            HStack(spacing: 14) {
-                Button(action: edit) { words }
-                    .buttonStyle(RowPressStyle())
-                    .accessibilityLabel(spoken)
-                    .accessibilityHint("Edits the alarm")
-                Toggle("Alarm at \(AlarmSheet.time(alarm))", isOn: $isOn)
-                    .tint(Ink.green)
-                    .labelsHidden()
-                    .sensoryFeedback(.selection, trigger: isOn)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 14) {
+                    Button(action: edit) { words }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityLabel(spoken)
+                        .accessibilityHint("Edits the alarm")
+                    Toggle("Alarm at \(AlarmSheet.time(alarm))", isOn: $isOn)
+                        .tint(Ink.green)
+                        .labelsHidden()
+                        .sensoryFeedback(.selection, trigger: isOn)
+                }
+                .padding(.vertical, 14)
+                .padding(.leading, 35)
+                .padding(.trailing, 12)
+                if let skipTitle, let skipAction {
+                    Hairline().padding(.leading, 35)
+                    HStack {
+                        SmallPill(title: skipTitle, action: skipAction)
+                        Spacer()
+                    }
+                    .padding(.leading, 35)
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 4)
+                }
             }
-            .padding(.vertical, 14)
-            .padding(.leading, 35)
-            .padding(.trailing, 12)
             .overlay(alignment: .leading) { slice.padding(.vertical, 14).padding(.leading, 14) }
         }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))

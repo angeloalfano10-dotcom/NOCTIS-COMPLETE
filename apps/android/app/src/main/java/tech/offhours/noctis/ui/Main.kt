@@ -485,6 +485,8 @@ private fun DeviceHome(ui: Ui, m: AppModel, onPage: (DevicePage?) -> Unit, avata
 
             AlarmsSection(ui, m)
 
+            NightDisplaySection(ui, m)
+
             val nothing = ui.remote?.calendar?.linked != true && ui.remote?.gmail?.linked != true
             LabeledSection("Calendar and email", "What’s first tomorrow, and notes NOCTIS sends for you.") {
                 Tile(padding = 0.dp) {

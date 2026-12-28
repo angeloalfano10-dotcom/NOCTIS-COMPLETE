@@ -7,6 +7,7 @@ import NoctisCore
 struct AppleCalendarCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(\.noctisNow) private var adjustNow
 
     @State private var busy = false
     @State private var confirmDisconnect = false
@@ -19,9 +20,27 @@ struct AppleCalendarCard: View {
         return .off
     }
 
-    private var subtitle: String {
+    private var lastSynced: Date? {
+        if model.remote?.appleCalendarStale == true {
+            return model.remote?.appleCalendarSyncedAt ?? model.local.appleCalendarSyncedAt
+        }
+        return model.local.appleCalendarSyncedAt ?? model.remote?.appleCalendarSyncedAt
+    }
+
+    private func isStale(now: Date) -> Bool {
+        guard status == .on, model.linked else { return false }
+        if model.remote?.appleCalendarStale == true { return true }
+        guard let synced = lastSynced else { return false }
+        return now.timeIntervalSince(synced) > 24 * 3600
+    }
+
+    private func subtitle(now: Date) -> String {
         switch status {
-        case .on: return "Connected, read only"
+        case .on:
+            if let synced = lastSynced {
+                return "Last synced \(Words.ago(synced, now: now))"
+            }
+            return "Connected, read only"
         case .blocked: return "Calendar access is off in Settings"
         case .off: return "Not connected"
         }
@@ -58,9 +77,16 @@ struct AppleCalendarCard: View {
     }
 
     var body: some View {
+        let now = adjustNow(Date())
         Tile {
             VStack(alignment: .leading, spacing: 14) {
-                ConnectionHeader(glyph: .calendar, title: "Apple Calendar", subtitle: subtitle, linked: model.appleCalendarOn) { action }
+                ConnectionHeader(glyph: .calendar, title: "Apple Calendar", subtitle: subtitle(now: now), linked: model.appleCalendarOn) { action }
+                if isStale(now: now) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Notice(text: "Events on NOCTIS haven’t synced in over a day. Refresh so your morning briefing stays current.", kind: .info)
+                        SmallPill(title: "Sync now", busy: model.isRefreshing) { model.refresh(force: true) }
+                    }
+                }
                 Text(why).noctis(.small, .secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

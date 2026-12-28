@@ -192,6 +192,41 @@ public enum ShortcutActionRunner {
             return .failure(.refused(error.localizedDescription))
         }
     }
+
+    @MainActor
+    public static func endSleep(
+        linked: Bool,
+        sharingAllowed: Bool,
+        reach: Reach,
+        boardOffline: Bool,
+        activeNightStart: Date?,
+        executeFinish: (Date) async throws -> Void
+    ) async -> Result<String, ShortcutFailure> {
+        guard linked else { return .failure(.notLinked) }
+        guard sharingAllowed else { return .failure(.sharingDisabled) }
+        guard reach != .offline, !boardOffline else { return .failure(.disconnected) }
+        guard let start = activeNightStart else {
+            return .failure(.refused("No active sleep session on NOCTIS."))
+        }
+
+        do {
+            try await executeFinish(start)
+            return .success("Ended sleep tracking on NOCTIS.")
+        } catch let error as BridgeError {
+            switch error {
+            case .offline, .noAnswer, .rateLimited:
+                return .failure(.disconnected)
+            case .notLinked, .forgotten:
+                return .failure(.notLinked)
+            case .refused(let reason):
+                return .failure(.refused(reason))
+            default:
+                return .failure(.refused(error.message))
+            }
+        } catch {
+            return .failure(.refused(error.localizedDescription))
+        }
+    }
 }
 
 // MARK: - Optional external Health data (kept separate from NOCTIS room sound) (Task #06 & #16)

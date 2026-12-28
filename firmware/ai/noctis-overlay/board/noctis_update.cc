@@ -30,6 +30,7 @@ extern "C" {
 #include "hal.h"
 #include "noctis.h"
 #include "nx_os.h"
+#include "nx_theme.h"
 }
 
 #define TAG "NoctisOta"
@@ -92,6 +93,8 @@ struct State {
     char rolled_back[NOCTIS_OTA_VER_LEN] = "";
     noctis_ota_queue::Plan queue{};
     bool try_immediately = false;
+    bool boot_toast_pending = false;
+    bool boot_toast_shown = false;
 } S;
 
 std::atomic<int> g_request{-1};          // noctis_update_mode_t asked for by the owner, -1 = none
@@ -192,6 +195,7 @@ void mark_valid() {
     memset(&S.tries, 0, sizeof S.tries);
     save_tries();
     snprintf(S.last, sizeof S.last, "Updated to %s", S.current);
+    if (!S.boot_toast_shown) S.boot_toast_pending = true;
 }
 
 // Is `m` something this board may install, right now or later? Fills `reason` if not. Never looks at alarms or time.
@@ -264,6 +268,7 @@ extern "C" void noctis_update_init(void) {
                 if (!save_queue({})) S.queue = {};     // don't retry a bad release even if storage is down
             }
             snprintf(S.last, sizeof S.last, "Update %s didn't work, NOCTIS went back to %s", d.version, S.current);
+            S.boot_toast_pending = true;
             ESP_LOGW(TAG, "%s", S.last);
         }
     }
@@ -424,9 +429,33 @@ extern "C" void noctis_update_tick(time_t now, bool face_idle, bool tracking) {
         if (sound_works()) mark_valid();   // keep retrying if the bootloader couldn't confirm the slot
         else ESP_LOGE(TAG, "firmware %s stays on trial: no sound", S.current);
     }
+    bool assistant_idle = Application::GetInstance().GetDeviceState() == kDeviceStateIdle;
+    {
+        const char* mode = nx_os_mode_name();
+        bool ui_idle = face_idle && !tracking && assistant_idle &&
+                       mode && (!strcmp(mode, "idle") || !strcmp(mode, "clock"));
+        if (ui_idle) {
+            char toast_msg[64] = "";
+            int toast_icon = NX_IC_CHECK;
+            {
+                std::lock_guard<std::mutex> l(S.mu);
+                if (S.boot_toast_pending && !S.boot_toast_shown && S.last[0]) {
+                    if (S.rolled_back[0]) {
+                        snprintf(toast_msg, sizeof toast_msg, "Rolled back to %s", S.current);
+                        toast_icon = NX_IC_OFF;
+                    } else {
+                        snprintf(toast_msg, sizeof toast_msg, "%s", S.last);
+                        toast_icon = NX_IC_CHECK;
+                    }
+                    S.boot_toast_pending = false;
+                    S.boot_toast_shown = true;
+                }
+            }
+            if (toast_msg[0]) nx_os_toast(toast_msg, toast_icon);
+        }
+    }
     if (!key_set()) return;
 
-    bool assistant_idle = Application::GetInstance().GetDeviceState() == kDeviceStateIdle;
     idle_s = (face_idle && assistant_idle && !tracking) ? idle_s + 1 : 0;
 
     // ---- when is an install allowed? ----

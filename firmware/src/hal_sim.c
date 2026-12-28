@@ -64,6 +64,10 @@ bool hal_settings_load(const char *key, void *buf, size_t len)
     return false;
 }
 
+/* NOCTIS merge: deterministic failed-write test for the alarm store. */
+static bool fail_save;
+void hal_sim_fail_save(void) { fail_save = true; }
+
 bool hal_sim_storage_full;   /* tests: every save fails, like a full settings partition; erasing still works */
 
 bool hal_settings_erase(const char *key)
@@ -75,6 +79,7 @@ bool hal_settings_erase(const char *key)
 
 bool hal_settings_save(const char *key, const void *buf, size_t len)
 {
+    if (fail_save) { fail_save = false; return false; }
     if (hal_sim_storage_full) return false;
     if (len > sizeof store[0].data) return false;
     int at = -1;

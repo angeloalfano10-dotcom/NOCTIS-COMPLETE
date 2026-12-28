@@ -24,14 +24,16 @@ static int glow_kind, glow_shown;
 static float glow_amt, glow_mix[GLOW_STOPS][3];
 static uint32_t glow_last;
 
-static bool glow_make(void) {
+/* NOCTIS merge: spread the expensive first-use geometry across the boot
+ * animation. An alarm or a real page can finish any remaining rows immediately.
+ * Never expose the image until its complete field is available. */
+static bool glow_prepare(int rows) {
+  static int built;
   if (glow_buf) return true;
   if (!glow_field) glow_field = nx_big((size_t)W * GLOW_H);
-  if (!glow_lut) glow_lut = nx_big(16 * 256 * 2);
-  if (!glow_field || !glow_lut) return false;
-  uint16_t *b = nx_big((size_t)W * GLOW_H * 2);
-  if (!b) return false;
-  for (int y = 0; y < GLOW_H; y++) {
+  if (!glow_field) return false;
+  int end = LV_MIN(built + rows, GLOW_H);
+  for (int y = built; y < end; y++) {
     float dy = (float)(GLOW_H - 1 - y) / (float)GLOW_H;
     for (int x = 0; x < W; x++) {
       /* two overlapping lights, like the AI glow, close enough to read as one dome */
@@ -42,6 +44,12 @@ static bool glow_make(void) {
       glow_field[y * W + x] = (uint8_t)clampf(v * 252.f + (float)BAYER8[y & 7][x & 7] / 64.f, 0, 255);
     }
   }
+  built = end;
+  if (built != GLOW_H) return false;
+  if (!glow_lut) glow_lut = nx_big(16 * 256 * 2);
+  if (!glow_lut) return false;
+  uint16_t *b = nx_big((size_t)W * GLOW_H * 2);
+  if (!b) return false;
   glow_dsc.header.magic = LV_IMAGE_HEADER_MAGIC; glow_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
   glow_dsc.header.w = W; glow_dsc.header.h = GLOW_H; glow_dsc.header.stride = W * 2;
   glow_dsc.data_size = W * GLOW_H * 2; glow_dsc.data = (const uint8_t *)b;
@@ -87,14 +95,28 @@ static int glow_for_hour(void) {
 }
 
 static void glow_step(uint32_t now) {
+  static int cached_clock;
+  bool warm = S.m == M_BOOT;
+  if (warm && (cached_clock || !glow_prepare(14))) return;
   int want = GLOW_NONE;
   if (S.m == M_ALARM) want = GLOW_WAKE;
   else if (S.m == M_BRIEF && S.brief_i >= 0 && S.brief_i < S.brief_n && S.brief_kind[S.brief_i] == 0) want = glow_from_ring ? GLOW_WAKE : glow_for_hour();
-  else if (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 0) want = glow_for_hour();
+  else if (warm || (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 0)) want = glow_for_hour();
   else if (S.m == M_HELLO) want = GLOW_DAY;
   if (want == GLOW_NONE) { glow_kind = GLOW_NONE; glow_amt = 0; hidden(glow_im, true); return; }
-  if (!glow_make()) return;
-  bool fresh = glow_kind == GLOW_NONE;
+  /* NOCTIS merge: keep the current 134,400-pixel light while Stop fills
+   * and the greeting lands. The eyes and progress bar still animate. */
+  if (glow_kind == want && ((S.m == M_ALARM && stop_holding) ||
+      (S.m == M_BRIEF && glow_from_ring && (int32_t)(now - glow_resume) < 0))) return;
+  /* NOCTIS merge: keep a still clock dome in the existing image. The alarm,
+   * greeting and onboarding share this buffer and invalidate the cache on use. */
+  bool clock = warm || S.m == M_CLOCK;
+  if (clock && cached_clock == want && glow_shown) {
+    hidden(glow_im, false);
+    return;
+  }
+  if (!glow_prepare(GLOW_H)) return;
+  bool fresh = clock || glow_kind == GLOW_NONE;
   uint32_t el = now - glow_last;
   if (!fresh && el < 90u) return;                          /* 11 steps a second: slow light, and the alarm's sound comes first */
   glow_last = now;
@@ -106,10 +128,14 @@ static void glow_step(uint32_t now) {
   glow_kind = want;
   float full = S.m == M_ALARM ? 1.f : S.m == M_CLOCK ? .86f : .74f;    /* lower where words sit on it */
   glow_amt += (full - glow_amt) * (1.f - expf(-(float)el / (S.m == M_ALARM ? 900.f : 260.f)));
+  if (clock) glow_amt = full;
   glow_table(glow_amt, (float)(now % 600000u) * .001f);
   glow_paint(glow_buf, GLOW_H);
+  cached_clock = clock ? want : GLOW_NONE;
+  if (clock) { glow_kind = GLOW_NONE; glow_amt = 0; }
   lv_image_cache_drop(&glow_dsc);
   if (!glow_shown) { glow_shown = 1; lv_image_set_src(glow_im, &glow_dsc); }
+  if (warm) return;  /* First visible frame is still the clock. */
   hidden(glow_im, false);
   lv_obj_invalidate(glow_im);
 }
@@ -118,7 +144,7 @@ static void glow_step(uint32_t now) {
 const lv_image_dsc_t *nx_page_glow(void) {
   enum { H = 176 };
   static lv_image_dsc_t dsc; static uint16_t *buf; static int made = -1;
-  if (!S.ready || !glow_make()) return NULL;
+  if (!S.ready || !glow_prepare(GLOW_H)) return NULL;
   int kind = S.night_red ? GLOW_RED : cur_phase() == NX_PH_NIGHT ? GLOW_NIGHT : GLOW_DAY;
   if (!buf && !(buf = nx_big((size_t)W * H * 2))) return NULL;
   if (made != kind) {

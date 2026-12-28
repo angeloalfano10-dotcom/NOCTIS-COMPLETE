@@ -63,7 +63,8 @@ void noctis_alarm_describe(const noctis_alarm_t *a, char *buf, size_t n);   /* "
 bool noctis_alarm_set_when(noctis_alarm_t *a, const char *when, time_t now);
 int noctis_alarm_poll(time_t now, int *seconds_to_ring); /* NX: consume at ring time */
 int noctis_alarm_due(time_t now, int *seconds_to_ring);    /* os.c's tick: the slot whose sunrise starts now */
-void noctis_alarm_rang(int slot);                          /* a one-off has rung: remove it */
+bool noctis_alarm_pending(int slot);
+bool noctis_alarm_rang(int slot);                          /* a one-off has rung: remove it */
 bool noctis_alarm_is_past(const noctis_alarm_t *a, time_t now);   /* a one-off whose date and time are over */
 int noctis_alarm_find(const noctis_alarm_t *a);            /* the slot of an alarm at the same time on the same days, or -1 */
 void noctis_alarm_tidy(time_t now);                        /* drop one-off alarms whose time passed unrung */

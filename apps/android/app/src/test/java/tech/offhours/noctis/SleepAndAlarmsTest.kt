@@ -164,6 +164,32 @@ class SleepAndAlarmsTest {
         assertNotNull(RemoteState.from(JSONObject("""{"board":"NOCTIS","alarms":[]}""")).alarms)
     }
 
+    @Test fun nextUpcomingRecurringAlarmCanSkipAndUndo() {
+        val now = at(2026, 12, 13, 21, 0)              // Sunday 13 Dec 2026 evening
+        val monday = DeviceAlarm("a1", 6, 30, listOf(1, 2, 3, 4, 5))
+        val weekend = DeviceAlarm("a2", 9, 0, listOf(6, 7))
+        val once = DeviceAlarm("a3", 6, 0, emptyList())
+        assertEquals("20261214", monday.nextOccurrenceDateKey(now))
+        assertEquals("Tomorrow", DeviceAlarm.friendlyDateKey("20261214", now))
+        assertTrue(monday.canSkip(listOf(monday, weekend), now))
+        assertFalse(weekend.canSkip(listOf(monday, weekend), now))
+        assertFalse(once.canSkip(listOf(once, monday), now))
+        assertFalse(monday.canSkip(listOf(once, monday), now))
+
+        val skippedMonday = monday.copy(omit = "20261214")
+        assertTrue(skippedMonday.isSkipped(now))
+        assertEquals(at(2026, 12, 15, 6, 30), skippedMonday.next(now))
+        assertFalse(weekend.canSkip(listOf(skippedMonday, weekend), now))
+    }
+
+    @Test fun nightDisplayParsesZeroThroughThreeIncludingRedDim() {
+        for (mode in 0..3) {
+            assertEquals(mode, RemoteState.from(JSONObject("""{"board":"NOCTIS","display":$mode}""")).display)
+        }
+        assertNull(RemoteState.from(JSONObject("""{"board":"NOCTIS","display":4}""")).display)
+        assertNull(RemoteState.from(JSONObject("""{"board":"NOCTIS"}""")).display)
+    }
+
     @Test fun timesRead() {
         assertEquals("6:30 AM", Words.clock(6, 30, false)); assertEquals("18:05", Words.clock(18, 5, true))
         assertEquals("12:00 AM", Words.clock(0, 0, false))

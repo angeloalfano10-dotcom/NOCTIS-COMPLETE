@@ -317,7 +317,7 @@ public final class SleepSession {
     /// - Parameter asked: someone tapped to go back to the night or to get its report. A night they left without a report stays
     ///   left until then.
     public func receiveBoardNight(_ remote: RemoteState?, asked: Bool = false) {
-        guard listener == nil, !syncing, state != .morning, let remote, let begin = remote.night,
+        guard listener == nil, !syncing, state != .morning, let remote, !remote.boardOffline, let begin = remote.night,
               let model = noctis as? AppModel, let link = model.link else { return }
         if state == .idle {
             guard !isKept(begin, link.channel) else { return }
@@ -331,7 +331,14 @@ public final class SleepSession {
             syncError = nil
             book.keepInProgress(SleepNight(id: nightID, start: begin, end: begin, epochs: []))
         }
-        if !remote.tracking && started == begin { wakeUp() }
+        if state == .tracking && remote.tracking && started == begin {
+            // Board reconnected while still tracking locally: clear any transient offline error.
+            syncError = nil
+        }
+        if !remote.tracking && started == begin {
+            syncError = nil
+            wakeUp()
+        }
     }
 
     /// Whether NOCTIS still holds a finished night that was left without its report, so the app can offer to get it after all.

@@ -10,7 +10,9 @@ const SCOPES = {
   googlecalendar: "https://www.googleapis.com/auth/calendar.events",
   gmail: "https://www.googleapis.com/auth/gmail.send",
 };
-const CAL = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+const calEventsUrl = (calId) =>
+  `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId || "primary")}/events`;
+const CAL = calEventsUrl("primary");
 const START_MINUTES = 30;          // a connect link works for 30 minutes
 const OAUTH_COOKIE = "noctis_oauth_state";
 const STRICT_EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
@@ -193,7 +195,8 @@ export class Google {
         });
         for (const [k, v] of [["singleEvents", a.singleEvents], ["orderBy", a.orderBy], ["maxResults", a.maxResults],
           ["timeMin", a.timeMin], ["timeMax", a.timeMax], ["q", a.query]]) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
-        return this.api(user, "googlecalendar", "GET", `${CAL}?${q}`);
+        const calUrl = calEventsUrl(a.calendarId || a.calendar_id || "primary");
+        return this.api(user, "googlecalendar", "GET", `${calUrl}?${q}`);
       }
       case "GOOGLECALENDAR_EVENTS_GET":
         return this.api(user, "googlecalendar", "GET", `${CAL}/${enc(a.event_id)}` + (a.time_zone ? `?timeZone=${enc(a.time_zone)}` : ""));

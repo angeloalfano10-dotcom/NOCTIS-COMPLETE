@@ -44,6 +44,9 @@ static void fx_part_area(int i, lv_area_t *a) {
   a->x1 = fx_part[i].x; a->y1 = fx_part[i].y; a->x2 = a->x1 + fx_part[i].w - 1; a->y2 = a->y1 + fx_part[i].h - 1;
 }
 static void fx_put(int i, bool on, int x, int y, int w, int h, lv_opa_t opa) {
+  /* NOCTIS merge: don't keep invalidating the translucent forecast and
+   * drawing wind streaks through its text. Keep the weather above the card. */
+  if (on && S.m == M_CLOCK && y + h > 278) on = false;
   lv_area_t was, is; bool had = fx_part[i].on;
   if (!had && !on) return;
   if (had && on && fx_part[i].x == x && fx_part[i].y == y && fx_part[i].w == w && fx_part[i].h == h && fx_part[i].opa == opa) return;
@@ -359,13 +362,14 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
     if (is_rain) {
       fx_rain[i].y += fx_rain[i].spd * dt;
       fx_rain[i].x -= fx_rain[i].spd * 0.28f * dt; /* matches exact 16° slant of drop sprite! */
-      if (fx_rain[i].y > W - 26.f) {
+      int floor_y = S.m == M_CLOCK ? 270 : W - 22;
+      if (fx_rain[i].y > floor_y - (int)nx_fx_dsc_drop.header.h) {
         if (fx_rain[i].near) {
           for (int k = 0; k < FX_SPL_N; k++) {
             if (!fx_spl[k].on) {
               fx_spl[k].on = true;
               fx_spl[k].x = (int)clampf(fx_rain[i].x, 36.f, W - 36.f);
-              fx_spl[k].y = W - 22;
+              fx_spl[k].y = floor_y;
               fx_spl[k].t0 = now;
               break;
             }
@@ -405,7 +409,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   for (int i = 0; i < FX_SNOW_N; i++) {
     if (is_snow) {
       fx_snow[i].y += fx_snow[i].spd * dt;
-      if (fx_snow[i].y > W) { fx_snow[i].y = -8.f; fx_snow[i].x = (float)((i * 79 + (int)now) % W); }
+      if (fx_snow[i].y > (S.m == M_CLOCK ? 278 : W)) { fx_snow[i].y = -8.f; fx_snow[i].x = (float)((i * 79 + (int)now) % W); }
       int sx = (int)(fx_snow[i].x + sinf(t_s * 1.4f + fx_snow[i].phase) * 14.f);
       if (sx < 0) sx += W; if (sx >= W) sx -= W;
       fx_put(i, true, sx, (int)fx_snow[i].y, fx_snow[i].sz, fx_snow[i].sz, (i % 3 == 0) ? LV_OPA_90 : LV_OPA_60);

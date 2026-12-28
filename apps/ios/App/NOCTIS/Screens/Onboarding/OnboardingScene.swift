@@ -77,10 +77,32 @@ final class OnboardingScene {
         return !Task.isCancelled
     }
 
-    /// A tap anywhere: everything is there at once.
+    /// A tap anywhere: skips the opening on welcome, or finishes the night preview on done.
     func skip() {
+        if step == .done {
+            skipNight()
+            return
+        }
         guard begun, !lit else { return }
         withAnimation(.easeOut(duration: 0.22)) { settle() }
+    }
+
+    /// Jumps straight to the morning end-state of `playNight()` when tapped.
+    func skipNight() {
+        guard step == .done, opening != nil else { return }
+        opening?.cancel()
+        opening = nil
+        world.star.target = 0
+        world.house.target = 1
+        world.day.feel(11, 6.6)
+        if let alarm {
+            let ring = alarm.hour * 60 + alarm.minute
+            world.visiting = true
+            world.day.target = Double(ring) > world.now ? Double(ring) : Double(ring) + 1440
+        }
+        mood = .happy
+        world.face.act(.proud)
+        Haptics.tap()
     }
 
     private func settle() {
@@ -157,6 +179,7 @@ final class OnboardingScene {
         mood = .happy
         world.face.act(.proud)
         Haptics.heartbeat()
+        opening = nil
     }
 
     /// A digit of the code went in, or came out: NOCTIS looks at it, and the water under it feels it.

@@ -88,6 +88,50 @@ export function cleanSnippet(text, maxLen = 120) {
     .slice(0, maxLen);
 }
 
+// Calendar-driven alarm shift: checks tomorrow's earliest timed event against tomorrow's earliest enabled alarm.
+// Returns a ready-to-confirm suggestion if the event starts sooner than (alarm + leadMinutes), else null.
+export function computeAlarmSuggestion({ events, alarms, tomorrowDate, tomorrowWeekday, leadMinutes = 60 }) {
+  if (!Array.isArray(events) || !Array.isArray(alarms) || !/^\d{4}-\d{2}-\d{2}$/.test(String(tomorrowDate || ""))) return null;
+  const yyyymmdd = tomorrowDate.replace(/-/g, "");
+  const timedTomorrow = events
+    .filter((e) => e && !e.allday && typeof e.start === "string" && e.start.startsWith(tomorrowDate + " ") && e.start.length >= 16)
+    .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  if (!timedTomorrow.length) return null;
+  const first = timedTomorrow[0];
+  const [eh, em] = first.start.slice(11, 16).split(":").map(Number);
+  if (!Number.isInteger(eh) || !Number.isInteger(em)) return null;
+  const eventMin = eh * 60 + em;
+  if (eventMin < leadMinutes) return null;
+
+  const activeTomorrow = alarms
+    .filter((a) => {
+      if (!a || !a.on || typeof a.time !== "string" || !/^\d{2}:\d{2}$/.test(a.time)) return false;
+      if (a.omit && String(a.omit) === yyyymmdd) return false;
+      if (Array.isArray(a.days) && a.days.length) return a.days.includes(tomorrowWeekday);
+      return !a.date || String(a.date) === yyyymmdd;
+    })
+    .map((a) => {
+      const [ah, am] = a.time.split(":").map(Number);
+      return { id: a.id, time: a.time, min: ah * 60 + am };
+    })
+    .sort((a, b) => a.min - b.min);
+
+  const earliest = activeTomorrow[0] || null;
+  const suggestedMin = Math.max(0, eventMin - leadMinutes);
+  const pad = (n) => String(n).padStart(2, "0");
+  const suggestedTime = `${pad(Math.floor(suggestedMin / 60))}:${pad(suggestedMin % 60)}`;
+  if (earliest && earliest.min <= suggestedMin) return null;
+  return {
+    eventTitle: String(first.title || "Event").slice(0, 60),
+    eventStart: first.start.slice(11, 16),
+    date: tomorrowDate,
+    currentAlarm: earliest ? earliest.time : null,
+    currentAlarmId: earliest ? earliest.id : null,
+    suggestedTime,
+    leadMinutes,
+  };
+}
+
 // Keep MCP tool replies valid JSON under maxLen instead of slicing mid-token.
 export function fitToolResult(out, maxLen = MAX_RESULT) {
   let s = JSON.stringify(out);
@@ -576,7 +620,7 @@ export class Bridge3 {
       if (out.ok) await this.updateOwner(board.name, (o) => { (o.settings = o.settings || {}).voice = title(String(args.voice || "").trim()); });
       return out;
     }
-    if (["noctis.link_phone", "noctis.get_owner_settings", "noctis.remember_setting", "email.send"].includes(name)) return this.callAppTool(board, name, args);
+    if (["noctis.link_phone", "noctis.get_owner_settings", "noctis.remember_setting", "noctis.save_note", "noctis.list_notes", "noctis.dismiss_note", "noctis.clear_notes", "noctis.morning_briefing", "noctis.night_checkin", "email.send"].includes(name)) return this.callAppTool(board, name, args);
     const apple = this.agendaOf(board.name);
     if (name === "calendar.list_events" && apple && !(this.cal && (await this.cal.connected(board.user_id)))) {
       return this.appleEvents(apple, board.timezone, args);
@@ -658,15 +702,67 @@ export class Bridge3 {
     return out;
   }
 
+  calendarIdsFor(user, a) {
+    let raw = Array.isArray(a?.calendarIds) && a.calendarIds.length ? a.calendarIds : null;
+    if (!raw) {
+      const board = (this.boards || []).find((b) => b.user_id === user);
+      const saved = board ? this.st?.owners?.[board.name]?.settings?.calendarIds : null;
+      if (Array.isArray(saved) && saved.length) raw = saved;
+    }
+    if (!raw) return ["primary"];
+    const seen = new Set();
+    const ids = [];
+    for (const item of raw) {
+      if (typeof item !== "string") continue;
+      const id = item.trim().slice(0, 256);
+      if (!id || /[\r\n\0]/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+      if (ids.length === 5) break;
+    }
+    return ids.length ? ids : ["primary"];
+  }
+
   async listEvents(user, tz, a) {
     const d0 = a.date_from ? T.parseDate(a.date_from) : T.todayParts(tz);
     const d1 = a.date_to ? T.parseDate(a.date_to) : (a.query && !a.date_from ? T.addDays(d0, 60) : d0);
-    const args = { calendarId: "primary", singleEvents: true, orderBy: "startTime", maxResults: 15,
+    const baseArgs = { singleEvents: true, orderBy: "startTime", maxResults: 15,
       timeMin: T.midnightIso(d0, tz), timeMax: T.midnightIso(T.addDays(d1, 1), tz) };
-    if (a.query) args.query = a.query;
-    const data = await this.cal.run(user, "GOOGLECALENDAR_EVENTS_LIST", args);
-    const d = data.response_data || data;
-    return { now: T.nowText(tz), from: T.dateStr(d0), to: T.dateStr(d1), events: (d.items || []).map((e) => this.eventOut(e, tz)), account: d.summary || "" };
+    if (a.query) baseArgs.query = a.query;
+    const calIds = this.calendarIdsFor(user, a);
+    if (calIds.length === 1) {
+      const data = await this.cal.run(user, "GOOGLECALENDAR_EVENTS_LIST", { ...baseArgs, calendarId: calIds[0] });
+      const d = data.response_data || data;
+      return { now: T.nowText(tz), from: T.dateStr(d0), to: T.dateStr(d1), events: (d.items || []).map((e) => this.eventOut(e, tz)), account: d.summary || "" };
+    }
+    const settled = await Promise.allSettled(
+      calIds.map((calendarId) => this.cal.run(user, "GOOGLECALENDAR_EVENTS_LIST", { ...baseArgs, calendarId }))
+    );
+    const ok = [];
+    let firstErr = null;
+    for (let i = 0; i < settled.length; i++) {
+      if (settled[i].status === "fulfilled") ok.push({ id: calIds[i], d: settled[i].value.response_data || settled[i].value });
+      else if (!firstErr) firstErr = settled[i].reason;
+    }
+    if (!ok.length) throw firstErr;
+    const primaryHit = ok.find((r) => r.id === "primary");
+    const account = (primaryHit?.d?.summary) || ok.find((r) => r.d?.summary)?.d?.summary || "";
+    const merged = [];
+    for (const { d } of ok) {
+      for (const item of d.items || []) merged.push(this.eventOut(item, tz));
+    }
+    merged.sort((x, y) => ((x.start_local || "") < (y.start_local || "") ? -1 : (x.start_local || "") > (y.start_local || "") ? 1 : 0));
+    const seenIds = new Set();
+    const seenKeys = new Set();
+    const events = [];
+    for (const e of merged) {
+      const key = (e.start_local || "") + "|" + String(e.title || "").toLowerCase();
+      if ((e.id && seenIds.has(e.id)) || seenKeys.has(key)) continue;
+      if (e.id) seenIds.add(e.id);
+      seenKeys.add(key);
+      events.push(e);
+    }
+    return { now: T.nowText(tz), from: T.dateStr(d0), to: T.dateStr(d1), events, account };
   }
 
   async getEvent(user, tz, id) {
@@ -977,8 +1073,11 @@ export class Bridge3 {
       // Phones linked before stay linked (alarms and nights), without the owner's settings.
       const bed = bedOf(this, c.board.name);
       if (c.armed && bed) {
+        const hadOwner = !!bed.owner;
         await this.saveOwner(bed, await C.sha256hex(channel));
-        this.log(`[${c.board.name}] the newly linked phone is the alarm owner`);
+        this.log(hadOwner
+          ? `[${c.board.name}] alarm owner transferred to newly linked phone (previous phones remain linked for alarms and nights)`
+          : `[${c.board.name}] the newly linked phone is the alarm owner`);
       }
       const inner = JSON.stringify({ channel, board: c.board.display_name || "NOCTIS" });
       reply = { re: "pair", nonce, ok: true, pub, box: await C.seal(key, inner, "pair:" + nonce) };
@@ -1037,6 +1136,10 @@ export class Bridge3 {
     return a && a.on && Date.now() - a.at < 2 * 86400000 ? a.events : null;
   }
 
+  isAppleAgendaStale(o) {
+    return !!(o?.agenda?.on && Number.isFinite(o.agenda.at) && Date.now() - o.agenda.at >= 2 * 86400000);
+  }
+
   // for /admin/status: what is held per board, as counts and yes/no, never the contents
   async ownerSummary() {
     const out = {};
@@ -1093,12 +1196,31 @@ export class Bridge3 {
     return { available: true, linked, account: String(account).slice(0, 80) };
   }
 
+  alarmSuggestionFor(board) {
+    const feed = this.feeds?.get(board.user_id)?.ev;
+    const snap = this.snap?.get(board.name)?.[1];
+    if (!feed?.events?.length || !snap?.alarms?.length) return null;
+    const tomorrow = T.addDays(T.todayParts(board.timezone), 1);
+    const tomorrowDate = T.dateStr(tomorrow);
+    const wd = new Date(Date.UTC(tomorrow.y, tomorrow.m - 1, tomorrow.d)).getUTCDay();
+    const tomorrowWeekday = wd === 0 ? 7 : wd; // 1=Mon .. 7=Sun (matches alarm days[])
+    return computeAlarmSuggestion({ events: feed.events, alarms: snap.alarms, tomorrowDate, tomorrowWeekday });
+  }
+
   async appState(board) {
     const o = this.owner(board.name);
     const [calendar, gmail] = await Promise.all([this.conn(board, "googlecalendar"), this.conn(board, "gmail")]);
-    return { board: board.display_name || "NOCTIS", assistant: this.agentUp(board.name), calendar, gmail,
+    const suggestion = this.alarmSuggestionFor(board);
+    const state = { board: board.display_name || "NOCTIS", assistant: this.agentUp(board.name), calendar, gmail,
       settings: this.settingsOf(board.name), contacts: o.contacts || [], notes: (o.notes || []).slice(0, 8),
+      bedsideNotes: (o.bedsideNotes || []).slice(0, 12),
       now: T.nowText(board.timezone), voice_console: !!this.env.XIAOZHI_CONSOLE_TOKEN };
+    if (this.isAppleAgendaStale(o)) {
+      state.appleCalendarStale = true;
+      state.appleCalendarSyncedAt = o.agenda.at;
+    }
+    if (suggestion) state.alarmSuggestion = suggestion;
+    return state;
   }
 
   async isOwner(channel, name) {
@@ -1150,9 +1272,9 @@ export class Bridge3 {
       if (canSyncAlarms && op !== "unlink" && op !== "forget" && bedOf(this, board.name)) this.keepAwake(board);
       // CLAUDE.md: every phone or tablet linked to a clock may sync its alarms and start or end its night
       const sharedOps = ["alarms", "inspect", "start", "finish", "receipt"];
-      const unlinkedOwnerOps = ["settings", "contacts", "connect", "disconnect", "events", "agenda"];
+      const unlinkedOwnerOps = ["settings", "contacts", "connect", "disconnect", "events", "agenda", "bedsideNotes"];
       const allowUnlinkedOwner = !bedOf(this, board.name) && linked && unlinkedOwnerOps.includes(op);
-      if (["pulse","retryUpdate","continue","chat","connect","disconnect","events","settings","contacts","agenda"].includes(op) && !owner && !allowUnlinkedOwner)
+      if (["pulse","retryUpdate","continue","chat","connect","disconnect","events","settings","contacts","agenda","bedsideNotes"].includes(op) && !owner && !allowUnlinkedOwner)
         throw new Error("Owner access required.");
       if (op === "inspect" && !canSyncAlarms) throw new Error("Pair this device with NOCTIS to sync alarms.");
       if (isFirmwareOp(op)) {
@@ -1196,7 +1318,13 @@ export class Bridge3 {
           out.state = { ...(await this.appState(board)), ...result };
         } else {
           Object.assign(out, result);
-          if (op === "start" || op === "finish" || op === "receipt") this.snap.delete(board.name);
+          if (op === "start") {
+            // Preserve active night state in snap so a mid-night Wi-Fi drop doesn't erase tracking.
+            const prev = this.snap.get(board.name)?.[1] || { bedside: true };
+            this.snap.set(board.name, [Date.now(), { ...prev, night: result.start, tracking: true }]);
+          } else if (op === "finish" || op === "receipt") {
+            this.snap.delete(board.name);
+          }
         }
       } else if (op === "hello") {
         const who = req.who || {};
@@ -1268,6 +1396,22 @@ export class Bridge3 {
         this.dirty.add(board.user_id);
         this.log(`[${board.name}] Apple Calendar from the app: ${args.on ? list.length + " events" : "off"}`);
         out.state = await this.appState(board);
+      } else if (op === "bedsideNotes") {
+        const action = String(args.action || "");
+        if (action === "clear") {
+          await this.updateOwner(board.name, (o) => { o.bedsideNotes = []; });
+        } else if (action === "dismiss" && typeof args.id === "string" && args.id) {
+          await this.updateOwner(board.name, (o) => {
+            o.bedsideNotes = (o.bedsideNotes || []).filter((n) => n.id !== args.id);
+          });
+        } else if (action === "add" && typeof args.text === "string" && args.text.trim()) {
+          const text = args.text.replace(/\s+/g, " ").trim().slice(0, 200);
+          const note = { id: C.randomHex(6), text, at: T.shortStamp(tz) };
+          await this.updateOwner(board.name, (o) => { o.bedsideNotes = [note, ...(o.bedsideNotes || [])].slice(0, 20); });
+        } else {
+          throw new Error("Specify a valid note action.");
+        }
+        out.state = await this.appState(board);
       } else if (op === "forget") {
         if (bedOf(this, board.name) && !owner) throw new Error("Owner access required.");
         // "Delete account and data" and "Turn off sharing": everything this bridge holds for the owner goes, then the link
@@ -1278,7 +1422,7 @@ export class Bridge3 {
         this.relay?.unprotect?.(`noctis-app-${channel}-dn`);
         await this.save();
         if (owner) await this.saveOwner(bedOf(this, board.name), null);   // the next phone linked becomes the owner
-        this.log(`[${board.name}] a phone unlinked itself`);
+        this.log(`[${board.name}] ${owner ? "owner" : "linked"} phone unlinked itself`);
       } else {
         throw new Error(`Unknown request ${op}.`);
       }
@@ -1753,8 +1897,153 @@ export class Bridge3 {
     return { sent: true, to: d.to.name, subject: d.subject };
   }
 
+  ownerVoiceSettings(board) {
+    const s = this.settingsOf(board.name);
+    const out = {
+      nickname: s.nickname || "",
+      answer_length: (typeof s.length === "string" && Object.hasOwn(LENGTH_GUIDE, s.length)) ? LENGTH_GUIDE[s.length] : LENGTH_GUIDE.brief,
+    };
+    if (typeof s.personality === "string" && Object.hasOwn(STYLE_GUIDE, s.personality)) {
+      out.personality = s.personality;
+      out.how_to_speak = STYLE_GUIDE[s.personality];
+    }
+    if (s.about) out.about_owner = s.about;
+    return out;
+  }
+
+  async mergedDayEvents(board, dateStr) {
+    const tz = board.timezone;
+    const apple = this.agendaOf(board.name);
+    let google = false;
+    let calendar_error = null;
+    const raw = [];
+    if (this.cal) {
+      try {
+        google = await this.cal.connected(board.user_id);
+        if (google) {
+          const got = await this.listEvents(board.user_id, tz, { date_from: dateStr, date_to: dateStr });
+          raw.push(...(got.events || []));
+        }
+      } catch (e) {
+        this.log(`[${board.name}] bundled calendar read failed: ${e.message}`);
+        calendar_error = "Could not read Google Calendar right now.";
+      }
+    }
+    if (apple) {
+      raw.push(...this.appleEvents(apple, tz, { date_from: dateStr, date_to: dateStr }).events);
+    }
+    raw.sort((x, y) => ((x.start_local || "") < (y.start_local || "") ? -1 : (x.start_local || "") > (y.start_local || "") ? 1 : 0));
+    const seen = new Set();
+    const events = [];
+    for (const e of raw) {
+      const k = (e.start_local || "") + "|" + String(e.title || "").toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      events.push(e);
+    }
+    return { linked: google || !!apple, events, calendar_error };
+  }
+
+  async morningBriefing(board) {
+    const tz = board.timezone;
+    const todayStr = T.dateStr(T.todayParts(tz));
+    const nowMin = T.localMinute(tz);
+    const { linked, events, calendar_error } = await this.mergedDayEvents(board, todayStr);
+    const upcoming = events
+      .filter((e) => {
+        const s = String(e.start_local || "");
+        return s.length === 10 || s >= nowMin;
+      })
+      .slice(0, 10);
+    const o = this.owner(board.name);
+    const bedsideNotes = (o.bedsideNotes || []).slice(0, 10);
+    const out = {
+      now: T.nowText(tz),
+      settings: this.ownerVoiceSettings(board),
+      calendar_connected: linked,
+      events: upcoming,
+      bedsideNotes,
+    };
+    if (this.isAppleAgendaStale(o)) {
+      out.appleCalendarStale = true;
+      out.appleCalendarSyncedAt = o.agenda.at;
+    }
+    if (calendar_error) out.calendar_error = calendar_error;
+    return out;
+  }
+
+  async nightCheckin(board) {
+    const tz = board.timezone;
+    const tomorrow = T.addDays(T.todayParts(tz), 1);
+    const tomorrowDate = T.dateStr(tomorrow);
+    const wd = new Date(Date.UTC(tomorrow.y, tomorrow.m - 1, tomorrow.d)).getUTCDay();
+    const tomorrowWeekday = wd === 0 ? 7 : wd;
+    const { linked, events, calendar_error } = await this.mergedDayEvents(board, tomorrowDate);
+
+    let tomorrowEvents = events;
+    let suggestionEvents = events.map((e) => {
+      const s = String(e.start_local || "");
+      const allday = s.length === 10;
+      return { title: e.title, start: allday ? s + " 00:00" : s, allday };
+    });
+    let feedLinked = false;
+    if (!tomorrowEvents.length && !linked) {
+      const feed = this.feeds?.get(board.user_id)?.ev;
+      if (feed?.events?.length) {
+        feedLinked = !!feed.linked;
+        const feedTomorrow = feed.events.filter((e) => typeof e.start === "string" && e.start.startsWith(tomorrowDate));
+        if (feedTomorrow.length) {
+          suggestionEvents = feedTomorrow;
+          tomorrowEvents = feedTomorrow.map((e) => ({
+            title: e.title,
+            start: e.allday ? tomorrowDate + " (all day)" : T.sayWall(T.wallTime(e.start)),
+            start_local: e.allday ? tomorrowDate : e.start,
+          }));
+        }
+      }
+    }
+
+    const snap = this.snap?.get(board.name)?.[1];
+    const alarms = Array.isArray(snap?.alarms) ? snap.alarms : null;
+    let nextAlarm = null;
+    if (alarms) {
+      const yyyymmdd = tomorrowDate.replace(/-/g, "");
+      const activeTomorrow = alarms
+        .filter((a) => {
+          if (!a || !a.on || typeof a.time !== "string" || !/^\d{2}:\d{2}$/.test(a.time)) return false;
+          if (a.omit && String(a.omit) === yyyymmdd) return false;
+          if (Array.isArray(a.days) && a.days.length) return a.days.includes(tomorrowWeekday);
+          return !a.date || String(a.date) === yyyymmdd;
+        })
+        .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+      if (activeTomorrow.length) {
+        nextAlarm = { id: activeTomorrow[0].id, time: activeTomorrow[0].time, window: activeTomorrow[0].window || 0 };
+      }
+    }
+
+    const alarmSuggestion = alarms
+      ? computeAlarmSuggestion({ events: suggestionEvents, alarms, tomorrowDate, tomorrowWeekday })
+      : null;
+
+    const out = {
+      now: T.nowText(tz),
+      settings: this.ownerVoiceSettings(board),
+      calendar_connected: linked || feedLinked,
+      tomorrow_date: tomorrowDate,
+      tomorrow_first_event: tomorrowEvents[0] || null,
+      alarms_known: !!alarms,
+      next_alarm: nextAlarm,
+      alarmSuggestion,
+      bedsideNotesCount: (this.owner(board.name).bedsideNotes || []).length,
+    };
+    if (calendar_error) out.calendar_error = calendar_error;
+    return out;
+  }
+
   async callAppTool(board, name, args) {
     if (name === "noctis.get_owner_settings") return this.ownerSettings(board);
+    if (name === "noctis.morning_briefing") return this.morningBriefing(board);
+    if (name === "noctis.night_checkin") return this.nightCheckin(board);
     if (name === "noctis.link_phone") {
       const code = await this.newCode(board);
       return { code, say: `${code.slice(0, 3)} ${code.slice(3)}`, valid_minutes: CODE_MINUTES };
@@ -1765,6 +2054,47 @@ export class Bridge3 {
       if (!Object.keys(nw).length) return { error: "Unknown setting or value. personality is Warm, Calm or Professional." };
       await this.updateOwner(board.name, (o) => { o.settings = { ...(o.settings || {}), ...nw }; });
       return { saved: true, ...nw };
+    }
+    if (name === "noctis.save_note") {
+      const text = String(args.text || "").replace(/\s+/g, " ").trim().slice(0, 200);
+      if (!text) return { error: "Nothing to save. Tell me what you want to remember." };
+      const note = { id: C.randomHex(6), text, at: T.shortStamp(board.timezone) };
+      await this.updateOwner(board.name, (o) => { o.bedsideNotes = [note, ...(o.bedsideNotes || [])].slice(0, 20); });
+      this.log(`[${board.name}] bedside note saved`);
+      return { saved: true, id: note.id, at: note.at, message: "Saved for morning." };
+    }
+    if (name === "noctis.list_notes") {
+      const notes = (this.owner(board.name).bedsideNotes || []).slice(0, 10);
+      return { now: T.nowText(board.timezone), count: notes.length, notes };
+    }
+    if (name === "noctis.dismiss_note") {
+      const id = String(args.id || "").trim();
+      const query = String(args.query || "").trim().toLowerCase();
+      if (!id && !query) return { error: "Specify a note id or a word from the note to dismiss." };
+      const notes = this.owner(board.name).bedsideNotes || [];
+      let hit = null;
+      if (id) {
+        hit = notes.find((n) => n.id === id) || null;
+      } else {
+        const matches = notes.filter((n) => String(n.text || "").toLowerCase().includes(query));
+        if (matches.length > 1) {
+          return { dismissed: false, error: "More than one note matches. Ask which one to dismiss.",
+            matches: matches.map((n) => ({ id: n.id, text: n.text })) };
+        }
+        hit = matches[0] || null;
+      }
+      if (!hit) return { dismissed: false, error: "No saved note matched that.", remaining: notes.length };
+      await this.updateOwner(board.name, (o) => {
+        o.bedsideNotes = (o.bedsideNotes || []).filter((n) => n.id !== hit.id);
+      });
+      this.log(`[${board.name}] bedside note dismissed`);
+      return { dismissed: true, note: hit, remaining: (this.owner(board.name).bedsideNotes || []).length };
+    }
+    if (name === "noctis.clear_notes") {
+      const removed = (this.owner(board.name).bedsideNotes || []).length;
+      await this.updateOwner(board.name, (o) => { o.bedsideNotes = []; });
+      this.log(`[${board.name}] bedside notes cleared (${removed})`);
+      return { cleared: true, removed, remaining: 0 };
     }
     if (name === "email.send") {
       if (!this.cal) return { error: "Email isn't set up on the NOCTIS server." };

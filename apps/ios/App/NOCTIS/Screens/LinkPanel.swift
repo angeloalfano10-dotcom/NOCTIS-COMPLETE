@@ -116,6 +116,12 @@ struct LinkCode: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if !model.sharingAllowed {
+                InlineShareConsent {
+                    flow.showsConsent = true
+                }
+                .transition(.opacity)
+            }
             CodeInput(code: $flow.code, phase: flow.phase(model), focus: focus) { _ in flow.submit(model) }
             if let problem = flow.problem(model) {
                 Notice(text: problem, kind: .error)
@@ -124,6 +130,7 @@ struct LinkCode: View {
             }
         }
         .animation(Pace.state, value: flow.problem(model))
+        .animation(Pace.state, value: model.sharingAllowed)
         .sheet(isPresented: $flow.showsConsent) {
             ShareConsentSheet(mode: .ask) { flow.submit(model) }
         }
@@ -221,5 +228,44 @@ private struct Instruction: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Inline sharing consent shown before the 6-digit code input so typing a valid code isn't interrupted mid-flow.
+private struct InlineShareConsent: View {
+    @Environment(AppModel.self) private var model
+    let onDetails: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Share settings with NOCTIS’s services")
+                    .noctis(.small)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    Haptics.tap()
+                    onDetails()
+                } label: {
+                    Text("What’s shared")
+                        .noctis(.footnote, .accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens full sharing details.")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle("Share settings with NOCTIS’s services", isOn: Binding(
+                get: { model.sharingAllowed },
+                set: { on in
+                    guard on else { return }
+                    model.allowSharing()
+                    Haptics.selection()
+                }
+            ))
+            .labelsHidden()
+            .tint(Ink.accent)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Ink.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

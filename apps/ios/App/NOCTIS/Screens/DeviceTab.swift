@@ -44,13 +44,13 @@ struct DeviceTab: View {
         WorldPage(refresh: true) { height in
             ZStack(alignment: .top) {
                 NoctisTouch()
-                    .frame(height: Design.y(isLinking ? 250 : 400))
-                    .padding(.top, Design.y(90))
-                VStack(alignment: .leading, spacing: 28) {
+                    .frame(height: Design.y(isLinking ? 250 : 180))
+                    .padding(.top, Design.y(isLinking ? 90 : 60))
+                VStack(alignment: .leading, spacing: isLinking ? 28 : 22) {
                     if isLinking { link } else { clock }
                 }
                 .padding(.horizontal, Metric.margin)
-                .padding(.top, Design.y(isLinking ? 356 : 506))
+                .padding(.top, Design.y(isLinking ? 356 : 256))
                 .padding(.bottom, 32)
                 .animation(Pace.page, value: isLinking)
             }

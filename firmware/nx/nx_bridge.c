@@ -34,15 +34,21 @@ static void save(const nx_settings *s) { hal_settings_save("nxcfg", s, sizeof *s
 /* NOCTIS merge: separate from nx_settings and alarms, so upgrades preserve both. */
 typedef struct { uint8_t sound, rise, snooze, buzz; } wake_options;
 static wake_options wake;
-static uint8_t alarm_level, level_draft, night_mode, s_night_red, s_quiet_mode;
+static uint8_t alarm_level, level_draft, night_mode, s_quiet_mode;
 static int night_display(void) { return night_mode; }
-static bool night_red_get(void) { return false; }
-static void night_red_set(bool on) { (void)on; s_night_red = 0; }
+static bool night_red_get(void) { return night_mode == 3; }
+static void night_red_set(bool on) {
+  uint8_t next = on ? 3 : (night_mode == 3 ? 1 : night_mode);
+  if (next != night_mode) {
+    night_mode = next;
+    hal_settings_save("night_mode", &night_mode, 1);
+  }
+}
 static bool quiet_get(void) { return s_quiet_mode != 0; }
 static void quiet_set(bool on) { s_quiet_mode = on ? 1 : 0; hal_settings_save("quiet_mode", &s_quiet_mode, 1); }
 static void more_page(ui_anim_t anim);
 static void page_open(void);
-static const char *display_modes[] = {"Eyes", "Dim clock", "Dark", ""};
+static const char *display_modes[] = {"Eyes", "Dim clock", "Dark", "Red dim", ""};
 static time_t now_s(void);
 static void mirror_next(time_t now);
 /* NOCTIS merge: never reorder persisted sound IDs. */
@@ -102,7 +108,7 @@ static void alarm_tick(lv_timer_t *t) {
     hal_wake_sound(ringing_tone, (uint8_t)v);
     last_phrase = el;
   }
-  if (!demo && wake.buzz && el > 30000 && (el / 4000) % 2 == 0) hal_vibrate(700);
+  if (!demo && wake.buzz && el > 10000 && (el / 4000) % 2 == 0) hal_vibrate(700);
 }
 
 static void alarm_sound(bool on, bool ramp) {
@@ -369,7 +375,7 @@ static void more_wake(lv_event_t *e) {
   }
   refresh_level();
   snooze_choice = wake_row(scr, 276, "Snooze", snooze, wake.snooze);
-  lv_obj_set_pos(ui_label(scr, f_small, C_TEXT, "Vibrate after 30 seconds"), 34, 373);
+  lv_obj_set_pos(ui_label(scr, f_small, C_TEXT, "Vibrate after 10 seconds"), 34, 373);
   motor_choice = ui_switch(scr, wake.buzz);
   lv_obj_add_event_cb(motor_choice, wake_change, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_set_pos(motor_choice, 375, 366);
@@ -427,13 +433,14 @@ static void confirm_setup(lv_event_t *e) {
   lv_obj_set_size(yes, 412, 64); lv_obj_set_pos(yes, 34, 394);
   ui_load(scr, UI_LEFT);
 }
-static lv_obj_t *night_rows[3], *night_marks[3];
+static lv_obj_t *night_rows[4], *night_marks[4];
 static void night_select(lv_event_t *e) {
   if (e) {
     night_mode = (uint8_t)(intptr_t)lv_event_get_user_data(e);
     hal_settings_save("night_mode", &night_mode, 1);
+    nx_os_settings_changed(false);
   }
-  for (int i=0; i<3; ++i) {
+  for (int i=0; i<4; ++i) {
     bool active = i == night_mode;
     lv_obj_set_style_bg_color(night_rows[i], active ? C_PRESS : C_TILE, 0);
     lv_obj_set_style_border_width(night_rows[i], active ? 2 : 0, 0);
@@ -443,18 +450,18 @@ static void night_select(lv_event_t *e) {
 }
 static void night_page(lv_event_t *e) {
   (void)e;
-  static const char *desc[] = {"Tap the sleepy eyes for the time", "Keep the time softly lit", "Screen off until a tap or alarm"};
+  static const char *desc[] = {"Tap the sleepy eyes for the time", "Keep the time softly lit", "Screen off until a tap or alarm", "Soft red clock for dark rooms"};
   lv_obj_t *scr = ui_page();
   ui_header(scr, "Night display", options_back, NULL);
-  for (int i=0; i<3; ++i) {
+  for (int i=0; i<4; ++i) {
     lv_obj_t *b = night_rows[i] = lv_button_create(scr);
     ui_plain(b); lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(b, 412, 96); lv_obj_set_pos(b, 34, 100+i*108);
+    lv_obj_set_size(b, 412, 84); lv_obj_set_pos(b, 34, 92+i*92);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0); lv_obj_set_style_radius(b, 22, 0);
     lv_obj_set_style_border_color(b, C_PERI, 0);
     lv_obj_set_style_bg_color(b, C_PRESS, LV_STATE_PRESSED);
-    lv_obj_set_pos(ui_label(b, f_body, C_TEXT, display_modes[i]), 20, 16);
-    lv_obj_set_pos(ui_label(b, f_small, C_DIM, desc[i]), 20, 53);
+    lv_obj_set_pos(ui_label(b, f_body, C_TEXT, display_modes[i]), 20, 14);
+    lv_obj_set_pos(ui_label(b, f_small, C_DIM, desc[i]), 20, 48);
     lv_obj_t *dot = night_marks[i] = lv_obj_create(b); ui_plain(dot);
     lv_obj_set_size(dot, 20, 20); lv_obj_align(dot, LV_ALIGN_RIGHT_MID, -20, 0);
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
@@ -559,14 +566,15 @@ static int alarm_list(nx_alarm_item *out, int max_n) {
     noctis_alarm_next(now, &next_at, &next_slot);
     skipped_at = noctis_alarm_skipped(now, &skipped_slot);
   }
-  typedef struct { nx_alarm_item item; time_t when; int sort_key; } alarm_sort_t;
-  alarm_sort_t tmp[NOCTIS_ALARM_MAX];
+  /* NOCTIS merge: fill the caller's array directly. Sorting twice used
+   * another kilobyte on the LVGL stack and shuffled equal-time rows. */
   int n = 0;
   for (int i = 0; i < NOCTIS_ALARM_MAX; i++) {
     const noctis_alarm_t *a = noctis_alarm_at(i);
     if (!a) continue;
-    memset(&tmp[n], 0, sizeof tmp[n]);
-    nx_alarm_item *it = &tmp[n].item;
+    if (n == max_n) break;
+    nx_alarm_item *it = &out[n];
+    memset(it, 0, sizeof *it);
     it->slot = i;
     it->hour = a->hour;
     it->minute = a->minute;
@@ -582,8 +590,6 @@ static int alarm_list(nx_alarm_item *out, int max_n) {
     }
     snprintf(it->meta, sizeof it->meta, "%s · %s", desc, noctis_sounds[noctis_tone(i)]);
     time_t when = alarm_next_occurrence(a, i, now, skipped_slot, skipped_at);
-    tmp[n].when = when;
-    tmp[n].sort_key = (int)a->hour * 60 + a->minute;
     if (when > now) {
       int mins = (int)((when - now + 59) / 60);
       if (mins < 1440) {
@@ -600,24 +606,6 @@ static int alarm_list(nx_alarm_item *out, int max_n) {
     }
     n++;
   }
-  /* Sort: upcoming enabled alarms (earliest first), then enabled without time, then disabled by clock time */
-  for (int i = 0; i < n; i++) {
-    for (int j = i + 1; j < n; j++) {
-      int grp_i = tmp[i].when > 0 ? 0 : (tmp[i].item.enabled ? 1 : 2);
-      int grp_j = tmp[j].when > 0 ? 0 : (tmp[j].item.enabled ? 1 : 2);
-      bool swap = false;
-      if (grp_j < grp_i) swap = true;
-      else if (grp_j == grp_i) {
-        if (grp_i == 0 && tmp[j].when < tmp[i].when) swap = true;
-        else if (grp_i != 0 && tmp[j].sort_key < tmp[i].sort_key) swap = true;
-      }
-      if (swap) {
-        alarm_sort_t t = tmp[i]; tmp[i] = tmp[j]; tmp[j] = t;
-      }
-    }
-  }
-  if (n > max_n) n = max_n;
-  for (int i = 0; i < n; i++) out[i] = tmp[i].item;
   return n;
 }
 
@@ -670,9 +658,10 @@ static int wake_min(void) {
 
 /* NOCTIS merge: keep night display independent of the alarm picker. */
 void noctis_set_night_mode(int mode, bool sleep_now) {
-  if (mode >= 0 && mode <= 2) {
+  if (mode >= 0 && mode <= 3) {
     night_mode = (uint8_t)mode;
     hal_settings_save("night_mode", &night_mode, 1);
+    nx_os_settings_changed(false);
   }
   if (sleep_now) { nx_show(); nx_os_force("sleep"); }
 }
@@ -703,8 +692,19 @@ void noctis_remote_sleep(bool on) {
  * between, it rings again after the restart (alarms.c rings one missed by up to 30 minutes). */
 static int open_slot = -1;
 static char open_id[33];
+/* NOCTIS merge: a failed save must not be reported as a successful dismissal.
+ * Retry on a timer, never in a loop on the touch or audio path. */
+static uint32_t retry_at;
+static int attempts;
 static void ring_settled(void) {
-  if (open_slot >= 0 && !strcmp(alarm_book()->links[open_slot].id, open_id)) noctis_alarm_rang(open_slot);
+  if (open_slot >= 0 && !strcmp(alarm_book()->links[open_slot].id, open_id) &&
+      !noctis_alarm_rang(open_slot)) {
+    if (!attempts) nx_os_toast("Stop not saved. Retrying", 0);
+    retry_at = lv_tick_get() + 5000;
+    if (++attempts < 3) return;
+    nx_os_toast("Check alarm after restart", 0);
+  }
+  attempts = 0;
   open_slot = -1;
 }
 
@@ -716,6 +716,7 @@ static void ring(void) {
   ringing_tone = noctis_tone(s_ring_slot);
   if (!demo) {
     ring_settled();                                    /* an earlier one still snoozed: this one takes over */
+    attempts = 0;
     open_slot = s_ring_slot;
     snprintf(open_id, sizeof open_id, "%s", alarm_book()->links[open_slot].id);
   }
@@ -751,8 +752,16 @@ static void alarm_engine(lv_timer_t *t) {
     auto_clock = NULL;
   }
   static int tidy; if (++tidy >= 60) { tidy = 0; noctis_alarm_tidy(now); }   /* once a minute */
-  if (!strcmp(nx_os_mode_name(), "boot")) return;       /* the face can't ring yet; a due alarm waits for it */
-  if (open_slot >= 0 && strcmp(nx_os_mode_name(), "alarm") && !nx_os_snooze_time()) ring_settled();
+  /* NOCTIS merge: the UI is ready before this timer starts. A real wake preempts the intro. */
+  /* NOCTIS merge: a moved/deleted one-off is no longer the alarm that
+   * snoozed. Its old countdown must never ring or delete the replacement. */
+  if (open_slot >= 0 && !noctis_alarm_pending(open_slot)) {
+    nx_os_cancel_snooze();
+    open_slot = -1;
+    attempts = 0;
+  }
+  if (open_slot >= 0 && strcmp(nx_os_mode_name(), "alarm") && !nx_os_snooze_time() &&
+      (!attempts || (int32_t)(lv_tick_get() - retry_at) >= 0)) ring_settled();
   int secs = 0, slot = noctis_alarm_poll(now, &secs);
   /* The platform owns snooze in every screen, including Settings where NX is
      paused. A separately scheduled alarm due now takes priority. */
@@ -825,6 +834,9 @@ static bool boot_complete(void) {
   struct tm t; hal_get_time(&t);
   if (t.tm_year >= 125) return false;
   nx_os_force("idle");
+  /* NOCTIS merge: no valid RTC. The time editor pauses NX and must be
+   * visible even if the fallback epoch landed in screen-off hours. */
+  hal_backlight(25);
   page_open(); show_set_time(NULL);
   return true;
 }
@@ -835,8 +847,7 @@ void noctis_start(void) {
     wake = (wake_options){0, 1, 1, 1};
   if (!hal_settings_load("wake_level", &alarm_level, 1) || alarm_level < 60 || alarm_level > 100)
     alarm_level = 0;  /* preserve the previous behaviour until Wake-up is saved */
-  if (!hal_settings_load("night_mode", &night_mode, 1) || night_mode > 2) night_mode = 0;
-  s_night_red = 0;
+  if (!hal_settings_load("night_mode", &night_mode, 1) || night_mode > 3) night_mode = 0;
   if (!hal_settings_load("quiet_mode", &s_quiet_mode, 1) || s_quiet_mode > 1) s_quiet_mode = 0;
   bool existing = hal_settings_load("nxcfg", &s, sizeof s);
   if (!existing) nx_settings_defaults(&s);
@@ -918,6 +929,9 @@ static const char *tool_line(const char *text) {
     {"self.get_system_info", "Checking myself..."},
     {"self.noctis.set_night_mode", "Updating night mode..."},
     {"self.noctis.set_theme", "Switching theme..."},          {"self.noctis.get_environment", "Checking your room..."},
+    {"noctis.morning_briefing", "Checking your morning..."},  {"noctis.night_checkin", "Checking tonight..."},
+    {"noctis.dismiss_note", "Removing that note..."},         {"noctis.clear_notes", "Clearing your notes..."},
+    {"noctis.save_note", "Saving your note..."},              {"noctis.list_notes", "Reading your notes..."},
   };
   if (!text) return NULL;
   for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) if (strstr(text, T[i].tool)) return T[i].say;

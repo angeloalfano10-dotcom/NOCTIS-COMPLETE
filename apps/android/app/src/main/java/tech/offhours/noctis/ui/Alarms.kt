@@ -59,6 +59,7 @@ private fun plainDate(yyyymmdd: String): String = runCatching {
 fun AlarmsSection(ui: Ui, m: AppModel) {
     val actions = LocalActions.current
     val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    val now = rememberClock(m)
     val scope = rememberCoroutineScope()
     val haptic = Haptic()
     var draft by remember { mutableStateOf<List<DeviceAlarm>?>(null) }
@@ -103,13 +104,36 @@ fun AlarmsSection(ui: Ui, m: AppModel) {
                 else Tile(padding = 0.dp) {
                     list.forEachIndexed { i, a ->
                         if (i > 0) Hairline()
-                        AlarmRow(a, is24, onEdit = { actions.editAlarm(a) }, onToggle = { on ->
-                            val next = list.map { if (it.id == a.id) it.copy(on = on).movedOn(m.clockNow()) else it }
-                            // The switch moves at once. The save waits for the owner to stop flipping.
-                            draft = next
-                            saveJob?.cancel()
-                            saveJob = scope.launch { delay(600); send(next) }
-                        })
+                        val skipped = a.isSkipped(now)
+                        val skipKey = a.nextOccurrenceDateKey(now)
+                        val canShowSkip = skipKey != null && (skipped || a.canSkip(list, now))
+                        val skipDay = if (skipKey != null) DeviceAlarm.friendlyDateKey(skipKey, now, a.resolvedZone(now.zone)) else null
+                        val skipLabelDay = if (skipDay == "Today" || skipDay == "Tomorrow") skipDay.lowercase() else skipDay
+                        val skipTitle = if (canShowSkip && skipLabelDay != null) {
+                            if (skipped) "Undo skip" else "Skip $skipLabelDay"
+                        } else null
+                        val skippedText = if (skipped && skipDay != null) "Skipped $skipDay" else null
+                        AlarmRow(
+                            a = a,
+                            is24 = is24,
+                            skippedText = skippedText,
+                            skipTitle = skipTitle,
+                            onSkip = if (canShowSkip && skipKey != null) {
+                                {
+                                    saveJob?.cancel()
+                                    val next = list.map { if (it.id == a.id) it.copy(omit = if (skipped) null else skipKey) else it }
+                                    scope.launch { send(next) }
+                                }
+                            } else null,
+                            onEdit = { actions.editAlarm(a) },
+                            onToggle = { on ->
+                                val next = list.map { if (it.id == a.id) it.copy(on = on).movedOn(m.clockNow()) else it }
+                                // The switch moves at once. The save waits for the owner to stop flipping.
+                                draft = next
+                                saveJob?.cancel()
+                                saveJob = scope.launch { delay(600); send(next) }
+                            },
+                        )
                     }
                 }
                 if (list.size < DeviceAlarm.LIMIT) SmallPill(if (list.isEmpty()) "Add an alarm" else "Add another", { actions.editAlarm(null) }, icon = Glyphs.Plus)
@@ -123,21 +147,41 @@ fun AlarmsSection(ui: Ui, m: AppModel) {
 }
 
 @Composable
-private fun AlarmRow(a: DeviceAlarm, is24: Boolean, onEdit: () -> Unit, onToggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Edit alarm", onClick = onEdit).padding(horizontal = 18.dp, vertical = 12.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${alarmTime(a, is24)}, ${a.daysText}. ${a.windowText}" },
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Txt(alarmTime(a, is24), T.Big.copy(fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)), if (a.on) P.primary else P.secondary)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(Glyphs.Speaker, tint = P.secondary, size = 16.dp)
-                Txt(a.tone?.let { DeviceAlarm.ALL_TONES.getOrNull(it) } ?: "Sound set on NOCTIS", T.Small, P.secondary)
+private fun AlarmRow(
+    a: DeviceAlarm,
+    is24: Boolean,
+    skippedText: String? = null,
+    skipTitle: String? = null,
+    onSkip: (() -> Unit)? = null,
+    onEdit: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Edit alarm", onClick = onEdit).padding(horizontal = 18.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) {
+                    val base = "${alarmTime(a, is24)}, ${a.daysText}. ${a.windowText}"
+                    contentDescription = skippedText?.let { "$base. $it" } ?: base
+                },
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Txt(alarmTime(a, is24), T.Big.copy(fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)), if (a.on) P.primary else P.secondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Glyphs.Speaker, tint = P.secondary, size = 16.dp)
+                    Txt(a.tone?.let { DeviceAlarm.ALL_TONES.getOrNull(it) } ?: "Sound set on NOCTIS", T.Small, P.secondary)
+                }
+                a.date?.takeIf { a.days.isEmpty() }?.let { Txt("On ${plainDate(it)}", T.Small, P.secondary) }
+                if (skippedText != null) Txt(skippedText, T.Small, P.accent)
+                else if (a.omit != null) Txt("Next occurrence skipped or already rung", T.Small, P.secondary)
+                Txt(a.daysText + if (a.window > 0) ", wakes you up to ${a.window} min early" else "", T.Small, P.secondary)
             }
-            a.date?.takeIf { a.days.isEmpty() }?.let { Txt("On ${plainDate(it)}", T.Small, P.secondary) }
-            if (a.omit != null) Txt("Next occurrence skipped or already rung", T.Small, P.secondary)
-            Txt(a.daysText + if (a.window > 0) ", wakes you up to ${a.window} min early" else "", T.Small, P.secondary)
+            NoctisSwitch(a.on, onToggle, "Alarm at ${alarmTime(a, is24)}")
         }
-        NoctisSwitch(a.on, onToggle, "Alarm at ${alarmTime(a, is24)}")
+        if (skipTitle != null && onSkip != null) {
+            Hairline(start = 18.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SmallPill(skipTitle, onSkip)
+            }
+        }
     }
 }
 

@@ -6,6 +6,7 @@ import NoctisCore
 @MainActor
 enum ShortcutRuntime {
     static var performStartSleep: (@MainActor () async -> Result<String, ShortcutFailure>)?
+    static var performEndSleep: (@MainActor () async -> Result<String, ShortcutFailure>)?
 }
 
 private enum ShortcutIntentError: Error, CustomLocalizedStringResourceConvertible {
@@ -69,6 +70,39 @@ struct StartSleepShortcutIntent: AppIntent {
     }
 }
 
+/// App Shortcut exposing NOCTIS's End Sleep action for morning automations.
+struct EndSleepShortcutIntent: AppIntent {
+    static var title: LocalizedStringResource = "End sleep on NOCTIS"
+    static var description = IntentDescription("End tonight’s active sleep session on your linked bedside NOCTIS.")
+    static var openAppWhenRun: Bool = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let outcome: Result<String, ShortcutFailure>
+        if let handler = ShortcutRuntime.performEndSleep {
+            outcome = await handler()
+        } else {
+            let model = AppModel(
+                account: ColdLaunchAccount(),
+                store: FileLocalStore(),
+                secrets: KeychainSecretStore(),
+                weather: OpenMeteo(),
+                bridges: RelayBridgeProvider()
+            )
+            await model.start()
+            await model.refreshAndWait(force: true)
+            outcome = await model.endSleepFromShortcut()
+        }
+
+        switch outcome {
+        case .success(let confirmation):
+            return .result(dialog: IntentDialog(stringLiteral: confirmation))
+        case .failure(let failure):
+            throw ShortcutIntentError.message(failure.message)
+        }
+    }
+}
+
 struct NoctisAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -79,6 +113,15 @@ struct NoctisAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Start sleep on NOCTIS",
             systemImageName: "moon.stars.fill"
+        )
+        AppShortcut(
+            intent: EndSleepShortcutIntent(),
+            phrases: [
+                "End sleep on \(.applicationName)",
+                "Stop NOCTIS sleep with \(.applicationName)",
+            ],
+            shortTitle: "End sleep on NOCTIS",
+            systemImageName: "sun.horizon.fill"
         )
     }
 }

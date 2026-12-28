@@ -62,6 +62,33 @@ export function appTools(withEmail) {
         "three (for example 'four eight one, two nine three') and tell them to type it into the " +
         "offhours app. It works for 10 minutes.",
       inputSchema: obj({}, []) },
+    { name: "noctis.save_note",
+      description: "Save a short bedside thought or reminder for the morning (zero-phone brain dump), when the " +
+        "owner says 'note ...', 'remember to ...', or asks you to jot something down for tomorrow. " +
+        "Confirm briefly in a few words ('Saved for morning.').",
+      inputSchema: obj({ text: { type: "string", description: "short note, up to 200 characters" } }, ["text"]) },
+    { name: "noctis.list_notes",
+      description: "Read back the owner's saved bedside notes from last night or recently (for the morning " +
+        "briefing or when they ask what they noted down).",
+      inputSchema: obj({}, []) },
+    { name: "noctis.dismiss_note",
+      description: "Remove one saved bedside note when the owner says they took care of it or asks to clear " +
+        "or dismiss a specific note. Pass id if known, or query with a word or phrase from the note.",
+      inputSchema: obj({ id: { type: "string", description: "note id from noctis.list_notes or noctis.morning_briefing" },
+        query: { type: "string", description: "word or phrase from the note to match" } }, []) },
+    { name: "noctis.clear_notes",
+      description: "Clear all saved bedside notes when the owner asks to clear or wipe all their notes.",
+      inputSchema: obj({}, []) },
+    { name: "noctis.morning_briefing",
+      description: "Get everything needed for a morning greeting or briefing in one call: owner settings " +
+        "(nickname, personality/how_to_speak, answer_length), local now, today's upcoming calendar events " +
+        "(Google and Apple merged if connected), and saved bedside notes.",
+      inputSchema: obj({}, []) },
+    { name: "noctis.night_checkin",
+      description: "Get everything needed for a bedtime check-in in one call: owner settings, local now, " +
+        "tomorrow's first event, next armed alarm (if known), any alarmSuggestion for an early event tomorrow, " +
+        "and saved bedside notes count.",
+      inputSchema: obj({}, []) },
   ];
   if (withEmail) {
     tools.push({ name: "email.send",
@@ -112,7 +139,7 @@ export const LENGTH_GUIDE = {
   short: "Keep answers to two or three sentences.",
   detail: "Give fuller answers when the question needs it, still without filler.",
 };
-export const SETTINGS_DEFAULT = { nickname: "", personality: "", voice: "", length: "brief", about: "" };
+export const SETTINGS_DEFAULT = { nickname: "", personality: "", voice: "", length: "brief", about: "", calendarIds: ["primary"] };
 export const title = (s) => String(s).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function cleanSettings(a) {
@@ -122,5 +149,18 @@ export function cleanSettings(a) {
   if (typeof a.voice === "string" && Object.hasOwn(VOICES, a.voice.toLowerCase())) out.voice = title(a.voice);
   if (typeof a.length === "string" && Object.hasOwn(LENGTH_GUIDE, a.length)) out.length = a.length;
   if (typeof a.about === "string") out.about = a.about.trim().slice(0, 500);
+  if (Array.isArray(a.calendarIds)) {
+    const seen = new Set();
+    const ids = [];
+    for (const raw of a.calendarIds) {
+      if (typeof raw !== "string") continue;
+      const id = raw.trim().slice(0, 256);
+      if (!id || /[\r\n\0]/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+      if (ids.length === 5) break;
+    }
+    out.calendarIds = ids.length ? ids : ["primary"];
+  }
   return out;
 }

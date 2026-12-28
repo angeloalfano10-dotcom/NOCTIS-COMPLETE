@@ -50,6 +50,14 @@ struct NoctisApp: App {
             if real.linked { SharedSnapshotStore.save(real.nextAlarmSnapshot()) }
             return result
         }
+        ShortcutRuntime.performEndSleep = { [weak real] in
+            guard let real else { return .failure(.notLinked) }
+            real.start()
+            await real.refreshAndWait(force: true)
+            let result = await real.endSleepFromShortcut()
+            if real.linked { SharedSnapshotStore.save(real.nextAlarmSnapshot()) }
+            return result
+        }
     }
 
     /// The widgets show the owner's own NOCTIS: never the sample app, nor the demo the screenshots use.
