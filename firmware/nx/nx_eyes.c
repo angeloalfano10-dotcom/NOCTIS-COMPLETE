@@ -43,7 +43,7 @@ void nx_eyes_pose(const nx_eyes *E, nx_preset p, nx_pose2 *o) {
     case NX_PRE_HELLO:        o->e[0] = (nx_pose){CX - 58, 198, 70, 86}; o->e[1] = (nx_pose){CX + 58, 198, 70, 86}; break;
     case NX_PRE_HEADER:       o->e[0] = (nx_pose){CX - 17, 60, 15, 18}; o->e[1] = (nx_pose){CX + 17, 60, 15, 18}; break;
     case NX_PRE_WAKE:         o->e[0] = (nx_pose){CX - 36, 68, 44, 54}; o->e[1] = (nx_pose){CX + 36, 68, 44, 54}; break;
-    case NX_PRE_GLANCE:       o->e[0] = (nx_pose){CX - 58, 154, 70, 86}; o->e[1] = (nx_pose){CX + 58, 154, 70, 86}; break;
+    case NX_PRE_GLANCE:       o->e[0] = (nx_pose){CX - 32, 60, 36, 46}; o->e[1] = (nx_pose){CX + 32, 60, 36, 46}; break;
   }
 }
 

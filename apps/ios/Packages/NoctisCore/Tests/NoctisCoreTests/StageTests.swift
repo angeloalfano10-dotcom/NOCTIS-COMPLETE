@@ -117,7 +117,7 @@ final class TonightPanelTests: XCTestCase {
         let off = TonightPanel.build(presentation: presentation(.disconnected, .refreshDevice), now: now, alarmAt: nil,
                                      firstEvent: nil, weather: nil, linked: true, time: time)
         XCTAssertEqual(off.strong, "NOCTIS is offline.")
-        XCTAssertEqual(off.button, "Refresh NOCTIS")
+        XCTAssertEqual(off.button, "Try again")
         let unlinked = TonightPanel.build(presentation: presentation(.disconnected, .linkDevice), now: now, alarmAt: nil,
                                           firstEvent: "x", weather: nil, linked: false, time: time)
         XCTAssertEqual(unlinked.strong, "NOCTIS isn’t linked.")

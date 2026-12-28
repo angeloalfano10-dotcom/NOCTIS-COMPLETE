@@ -26,6 +26,8 @@ struct Frame {
     float4 mist;         // colour of the far haze; w: how much of a day it is
     float4 plastic;      // NOCTIS's own colour, kept in any light
     float4 drops[12];    // x, z, age, strength
+    float4 weather;      // cloud, fog, rain, snow, each 0 to 1
+    float4 storm;        // glow of far lightning, how dark the cloud is
 };
 
 struct Object {
@@ -79,8 +81,13 @@ static float3 stars(float2 p, constant Frame &f) {
     return c + float3(0.9, 0.95, 1) * f.pole.y * (exp(-r * r / 2.4) * 1.6 + 0.16 * exp(-r / 9));
 }
 
+static float cloudNoise(float2 q, float drift, texture3d<float> n) {
+    constexpr sampler s(filter::linear, address::repeat);
+    return n.sample(s, float3(q.x + drift, q.y, 0.5) / 32).r;
+}
+
 /// p: points right of the left edge, and above the horizon. Linear light.
-static float3 skyAt(float2 p, constant Frame &f) {
+static float3 skyAt(float2 p, constant Frame &f, texture3d<float> n) {
     float alt = f.sky.x, h = max(p.y, 0.0) / 430;
     float3 zenith = byAltitude(alt, float3(0.0018, 0.0026, 0.0065), float3(0.006, 0.013, 0.042), float3(0.026, 0.05, 0.125),
                                float3(0.06, 0.115, 0.23), float3(0.11, 0.23, 0.42));
@@ -90,16 +97,45 @@ static float3 skyAt(float2 p, constant Frame &f) {
                             float3(0.88, 0.43, 0.18), float3(0.52, 0.58, 0.62));
     float3 c = mix(low, middle, 1 - exp(-h * 5.2));
     c = mix(c, zenith, smoothstep(0.12, 1.05, h));
+    // Clouds drift slowly. Every drift comes round in the hour the seconds wrap at, so nothing jumps.
+    float cover = f.weather.x, fog = f.weather.y, cloud = 0, puff = 0.5;
+    if (cover > 0.001) {
+        float t = f.sky.w;
+        puff = cloudNoise(float2(p.x / 31 + 11, p.y / 17 + 5), t * (32.0 * 9 / 3600), n);
+        float v = 0.6 * cloudNoise(float2(p.x / 70, p.y / 34), t * (32.0 * 6 / 3600), n) + 0.28 * puff
+            + 0.12 * cloudNoise(float2(p.x / 13 + 3, p.y / 8 + 19), t * (32.0 * 12 / 3600), n);
+        float edge = mix(0.72, 0.28, cover);
+        cloud = smoothstep(edge - 0.08, edge + 0.22, v);
+    }
+    float veil = smoothstep(0.45, 1.0, cover);
+    float hidden = max(max(cloud * 0.9, veil), fog);
     float2 g = p - f.sun.xy;
     float up = smoothstep(-13.0, -1.0, alt) * (1 - smoothstep(9.0, 30.0, alt) * 0.8);
+    up *= 1 - 0.85 * hidden;
     c += up * (float3(1, 0.34, 0.1) * 0.55 * exp(-length(g / float2(190, 62))) + float3(1, 0.5, 0.2) * 0.5 * exp(-length(g / float2(60, 46))));
     float sd = length(g);
-    c += smoothstep(-2.4, -0.6, alt) * float3(1, 0.74, 0.42) * ((1 - smoothstep(14.0, 15.5, sd)) * 1.5 + 0.5 * exp(-sd / 15));
+    c += (1 - 0.94 * hidden) * smoothstep(-2.4, -0.6, alt) * float3(1, 0.74, 0.42) * ((1 - smoothstep(14.0, 15.5, sd)) * 1.5 + 0.5 * exp(-sd / 15));
     float night = 1 - smoothstep(-13.0, -5.0, alt);
     if (night > 0 && p.y > 26) {
         float room = 1 - f.lake.x * (1 - smoothstep(0.75, 1.15, length((p - f.sun.zw) / float2(185, 82))));
-        c += stars(p, f) * night * smoothstep(26.0, 80.0, p.y) * room;
+        c += stars(p, f) * night * smoothstep(26.0, 80.0, p.y) * room * (1 - hidden);
     }
+    float day = f.mist.w;
+    if (cover > 0.001) {
+        // Never bright enough to lose the white words over it.
+        float3 body = mix(float3(0.013, 0.018, 0.033), float3(0.16, 0.2, 0.28), day) * (1 - 0.55 * f.storm.y);
+        body = mix(body, c, 0.2);
+        float light = 0.75 + 0.5 * puff;
+        c = mix(c, body * 0.9, veil * 0.7);
+        c = mix(c, body * light * (1 + (1 - veil) * 0.8 * day), cloud * (0.45 + 0.4 * cover));
+    }
+    if (fog > 0.001) {
+        float wisp = cloudNoise(float2(p.x / 120, p.y / 26), f.sky.w * (32.0 * 8 / 3600), n);
+        float3 grey = mix(float3(0.022, 0.028, 0.045), float3(0.2, 0.23, 0.27), day);
+        float thick = fog * saturate(0.3 + 0.62 * exp(-max(p.y, 0.0) / (130 + 110 * wisp)));
+        c = mix(c, grey * (0.88 + 0.24 * wisp), thick);
+    }
+    c += float3(0.2, 0.23, 0.42) * f.storm.x * (0.12 + 0.3 * cloud) * smoothstep(0.0, 140.0, p.y);
     return c;
 }
 
@@ -131,14 +167,64 @@ vertex FlatOut flatVertex(uint id [[vertex_id]]) {
 /// A place on the screen in design points.
 static float2 designPoint(float2 pixel, constant Frame &f) { return float2(pixel.x / f.screen.x + f.screen.y, pixel.y / f.screen.x); }
 
-fragment float4 skyFragment(FlatOut in [[stage_in]], constant Frame &f [[buffer(0)]]) {
+static float hash2(float2 p) {
+    float3 q = fract(float3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+/// Thin slanting streaks, two depths of them. s: design points, y down. With the seconds held they stand still.
+static float rainAt(float2 s, float t) {
+    float sum = 0;
+    for (int i = 0; i < 2; i++) {
+        float width = i == 0 ? 12.0 : 19.0, period = i == 0 ? 150.0 : 210.0, speed = i == 0 ? 2.5 : 2.8;
+        float x = (s.x + s.y * 0.14) / width, column = floor(x);
+        float y = s.y / period - t * speed + hash2(float2(column, float(i) + 3.0));
+        float along = fract(y);
+        if (hash2(float2(column + float(i) * 101.0, wrap(floor(y), 64.0))) > 0.5) continue;
+        float streak = smoothstep(0.0, 0.3, along) * (1 - smoothstep(0.3, 0.34, along));
+        float side = saturate(1 - abs(fract(x) - 0.5) * width / 0.9);
+        sum += streak * side * (i == 0 ? 0.6 : 1.0);
+    }
+    return sum;
+}
+
+/// Soft flakes that sway as they fall, two sizes of them.
+static float snowAt(float2 s, float t) {
+    float sum = 0;
+    for (int i = 0; i < 2; i++) {
+        float cell = i == 0 ? 26.0 : 38.0, radius = i == 0 ? 1.5 : 2.4;
+        // Both speeds bring the pattern back to itself in an hour.
+        float speed = cell * 64.0 * (i == 0 ? 40.0 : 50.0) / 3600.0;
+        float2 q = float2(s.x + 6 * sin(t * 0.698132 + s.y / 70 + float(i) * 2.0), s.y - t * speed);
+        float2 id = floor(q / cell);
+        id.y = wrap(id.y, 64.0);
+        id.x += float(i) * 57.0;
+        if (hash2(id) > 0.5) continue;
+        float2 middle = 0.2 + 0.6 * float2(hash2(id + 7.3), hash2(id + 19.1));
+        float d = length((fract(q / cell) - middle) * cell);
+        sum += (1 - smoothstep(radius * 0.3, radius, d)) * (i == 0 ? 0.6 : 1.0);
+    }
+    return sum;
+}
+
+fragment float4 skyFragment(FlatOut in [[stage_in]], constant Frame &f [[buffer(0)]], texture3d<float> n [[texture(0)]]) {
     float2 s = designPoint(in.position.xy, f);
-    return float4(show(skyAt(float2(s.x, f.pole.x - s.y), f)) + grain(in.position.xy) / 200, 1);
+    float3 c = skyAt(float2(s.x, f.pole.x - s.y), f, n);
+    float day = f.mist.w;
+    if (f.weather.z > 0.001) {
+        c = mix(c, mix(float3(0.2, 0.26, 0.4), float3(0.55, 0.64, 0.8), day), saturate(rainAt(s, f.sky.w) * f.weather.z * 0.4));
+    }
+    if (f.weather.w > 0.001) {
+        c = mix(c, mix(float3(0.4, 0.46, 0.6), float3(0.85, 0.89, 0.95), day), saturate(snowAt(s, f.sky.w) * f.weather.w * 0.8));
+    }
+    return float4(show(c) + grain(in.position.xy) / 200, 1);
 }
 
 // MARK: - The lake
 
-fragment float4 lakeFragment(FlatOut in [[stage_in]], constant Frame &f [[buffer(0)]], texture2d<float> mirror [[texture(0)]]) {
+fragment float4 lakeFragment(FlatOut in [[stage_in]], constant Frame &f [[buffer(0)]], texture2d<float> mirror [[texture(0)]],
+                             texture3d<float> n3 [[texture(1)]]) {
     constexpr sampler smooth(filter::linear, address::clamp_to_edge);
     float2 s = designPoint(in.position.xy, f);
     float hor = f.pole.x, below = s.y - hor, t = f.sky.w;
@@ -168,10 +254,10 @@ fragment float4 lakeFragment(FlatOut in [[stage_in]], constant Frame &f [[buffer
     float2 at = float2(s.x + off.x, max(below + off.y, 0.0));
     float4 o = mirror.sample(smooth, float2((at.x - f.screen.y) / f.screen.z, (hor + at.y) / f.camera.w));
     float3 seen = o.a > 0.003 ? show(tone(o.rgb / o.a)) : float3(0);
-    float3 col = mix(show(skyAt(at, f)), seen, saturate(o.a));
+    float3 col = mix(show(skyAt(at, f, n3)), seen, saturate(o.a));
     float dip = 1 - smoothstep(0.0, 1.0, (s.y - f.lake.y + 150) / 190);
     col *= mix(0.9, 0.62, smoothstep(0.0, 170.0, below));
-    col += show(skyAt(float2(s.x, 8), f)) * clamp(crest, 0.0, 1.0) * 0.22 * near;
+    col += show(skyAt(float2(s.x, 8), f, n3)) * clamp(crest, 0.0, 1.0) * 0.22 * near;
     col = col * dip + grain(in.position.xy) / 220;
     return float4(col, 1) * smoothstep(-0.6, 0.6, below);
 }
@@ -276,7 +362,7 @@ fragment float4 rockFragment(RockOut in [[stage_in]], constant Frame &f [[buffer
     g /= e;
     g -= bn * dot(g, bn);
     float3 rn = normalize(bn + g * 0.085);
-    float lie = value(p * 1.7, n) * 0.6 + value(p * 6, n) * 0.4, line = mix(1.75, 0.95, in.data.x);
+    float lie = value(p * 1.7, n) * 0.6 + value(p * 6, n) * 0.4, line = mix(1.75, 0.95, in.data.x) - 0.5 * f.weather.w;
     float snow = smoothstep(line - 0.3, line + 0.5, p.y + (lie - 0.5) * 1.1)
         * smoothstep(0.4, 0.56, bn.y * 0.75 + rn.y * 0.25 + (lie - 0.5) * 0.16 + in.data.x * 0.05 + max(0.0, p.y - 2) * 0.085);
     float wood = (1 - smoothstep(0.75, 1.25, p.y + (lie - 0.5) * 0.9)) * smoothstep(0.45, 0.7, bn.y);
@@ -305,6 +391,8 @@ fragment float4 rockFragment(RockOut in [[stage_in]], constant Frame &f [[buffer
     float3 cool = mix(float3(0.012, 0.017, 0.034), float3(0.2, 0.215, 0.3), day);
     c = mix(c, cool, clamp(0.03 + 0.3 * low, 0.0, 0.9));
     c = mix(c, mix(cool, f.mist.rgb, 0.45), far * 0.75);
+    // Fog swallows the far ranges first.
+    c = mix(c, mix(float3(0.022, 0.028, 0.045), float3(0.2, 0.23, 0.27), day), f.weather.y * saturate(0.15 + 0.6 * far + 0.2 * low));
     return finish(c, pass, in.position.xy);
 }
 

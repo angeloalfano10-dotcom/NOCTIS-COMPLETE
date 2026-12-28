@@ -238,13 +238,12 @@ extension AppModel {
         "\(local.ai.personality.rawValue), \(VoicePicker.gender(local.ai.voice).lowercased())"
     }
 
-    /// What is connected, by name: "Google Calendar, Gmail, Limassol".
+    /// What is connected, by name: "Google Calendar, Gmail".
     var connectionSummary: String {
         var parts: [String] = []
         if remote?.calendar.linked == true { parts.append("Google Calendar") }
         if appleCalendarOn { parts.append("Apple Calendar") }
         if remote?.gmail.linked == true { parts.append("Gmail") }
-        if let place = local.place { parts.append(place.name) }
         if !parts.isEmpty { return parts.joined(separator: ", ") }
         if linked && remote == nil { return reach == .checking ? "Checking" : "NOCTIS isn’t answering" }
         return "Nothing connected yet"

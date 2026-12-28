@@ -354,3 +354,46 @@ final class DeviceAlarmTests: XCTestCase {
         }
     }
 }
+
+/// A night ended or fetched without the night screen.
+final class NightWithoutItsScreenTests: XCTestCase {
+    @MainActor
+    func testCancellingANightKeepsNothingAndItDoesNotComeBack() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.nightStart = Date(timeIntervalSince1970: 1_800_000_100)
+        await h.start()
+        let remote = try XCTUnwrap(h.model.remote)
+        let session = SleepSession(book: SleepBook(store: MemorySleepStore()), noctis: h.model)
+        h.noctis.online = false
+        session.receiveBoardNight(remote)
+        await h.until("the report to fail") { !session.syncing }
+        session.closeNight()
+        XCTAssertFalse(session.showsScreen)
+        XCTAssertTrue(session.isTracking, "closing the screen leaves the night running")
+        h.noctis.online = true
+        session.cancelNight()
+        await h.until("the night to be cancelled") { session.state == .idle }
+        XCTAssertTrue(session.book.nights.isEmpty)
+        session.receiveBoardNight(remote)
+        XCTAssertEqual(session.state, .idle)
+    }
+
+    @MainActor
+    func testALeftReportComesHomeWithoutTheNightScreen() async throws {
+        let h = try await Harness(linked: true)
+        h.noctis.nightStart = Date(timeIntervalSince1970: 1_800_000_200)
+        await h.start()
+        let remote = try XCTUnwrap(h.model.remote)
+        let session = SleepSession(book: SleepBook(store: MemorySleepStore()), noctis: h.model)
+        h.noctis.online = false
+        session.receiveBoardNight(remote)
+        await h.until("the report to fail") { session.syncError != nil && !session.syncing }
+        session.leaveReport()
+        h.noctis.online = true
+        session.getLeftReport(remote)
+        await h.until("the report") { !session.fetchingReport }
+        XCTAssertEqual(session.state, .idle)
+        XCTAssertNil(session.reportError)
+        XCTAssertEqual(session.book.nights.count, 1)
+    }
+}

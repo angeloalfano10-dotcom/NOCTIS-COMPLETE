@@ -32,7 +32,7 @@ final class World {
         case .morning: return Shot(y: 520, k: 11.2, hor: 470, pole: 150, dusk: 625, clock: 338, size: 1.16, seen: 1, big: 3.3, away: 1.5, rake: 0.5)
         case .sleep: return Shot(y: 400, k: 24, hor: 492, pole: 165, dusk: 560, clock: 165, size: 1, seen: 1, z: far, big: 1, away: -40, rake: 1)
         case .nights: return Shot(y: 500, k: 32, hor: 556, pole: 165, dusk: 730, clock: 165, size: 1, seen: 1, z: far, big: 1, away: -40, rake: 1)
-        case .noctis: return Shot(y: 336, k: 25, hor: 338, pole: 150, dusk: 515, clock: 157, size: 1, seen: 0)
+        case .noctis: return Shot(y: 236, k: 15.5, hor: 226, pole: 110, dusk: 400, clock: 157, size: 1, seen: 0)
         }
     }
 
@@ -46,6 +46,9 @@ final class World {
     var away = Spring(0), big = Spring(2.6), rake = Spring(0), star = Spring(0, 30, 6)
     /// The big time goes faint when it is only an offer, and away when there is nothing to tell.
     var faint = Spring(1)
+    /// The weather in the sky, each 0 to 1. One fades into the next.
+    private(set) var cover = Spring(0, 5, 4.5), fog = Spring(0, 5, 4.5), rain = Spring(0, 5, 4.5)
+    private(set) var snow = Spring(0, 5, 4.5), gloom = Spring(0, 5, 4.5), thunder = Spring(0, 5, 4.5)
     /// The sky is at another hour for a moment, because someone asked for it.
     var visiting = false
     var swayX = Spring(0, 40, 12), swayY = Spring(0, 40, 12), hop = Spring(0, 260, 13)
@@ -144,11 +147,20 @@ final class World {
         house.target = next == .night ? 0 : 1
         star.target = next == .night ? 1 : 0
         if first { house.jump(house.target); star.jump(star.target) }
-        face.feeling = next == .night ? .asleep : next == .morning ? .happy : evening ? .sleepy : .open
+        face.feeling = restingFeeling
         day.feel(11, 6.6)
         ranges.visible = next == .nights ? .shelf : .one
         if was == .night && next == .morning { ranges.sink() }
         lively = 3
+    }
+
+    /// The face this place has when nothing else is happening.
+    private var restingFeeling: FaceLife.Feeling {
+        if place == .night { return .asleep }
+        if troubled, [.tonight, .noctis, .alarm].contains(place) { return .sad }
+        if tracking, place == .tonight { return .asleep }
+        if place == .morning { return .happy }
+        return evening ? .sleepy : .open
     }
 
     /// Late: heavier eyelids.
@@ -178,10 +190,7 @@ final class World {
             // The seconds between two looks at the clock are too little to see: no need to swing there.
             if day.resting, abs(day.value - minutes) < 1.5 { day.jump(minutes) } else { day.target = minutes }
         }
-        if place == .tonight || place == .noctis {
-            let wanted: FaceLife.Feeling = troubled ? .sad : evening ? .sleepy : .open
-            if face.feeling != wanted { face.feeling = wanted }
-        }
+        if place == .tonight || place == .noctis, face.feeling != restingFeeling { face.feeling = restingFeeling }
     }
 
     /// Goes somewhere, with the light that belongs there.
@@ -217,8 +226,62 @@ final class World {
         day.target = now
     }
 
-    /// NOCTIS can't be reached: its face says so.
-    var troubled = false
+    /// NOCTIS can't be reached: its face says so, at once.
+    var troubled = false {
+        didSet {
+            guard troubled != oldValue, [.tonight, .noctis, .alarm].contains(place) else { return }
+            face.feeling = restingFeeling
+            stir()
+        }
+    }
+
+    /// A night is being tracked: on Tonight, NOCTIS sleeps too.
+    var tracking = false {
+        didSet {
+            guard tracking != oldValue, place == .tonight else { return }
+            face.feeling = restingFeeling
+            stir()
+        }
+    }
+
+    // MARK: The weather
+
+    /// What the sky is doing outside. Nil, before a forecast has come, is a clear sky.
+    func weather(_ condition: SkyCondition?) {
+        var want = (cover: 0.0, fog: 0.0, rain: 0.0, snow: 0.0, gloom: 0.0, thunder: 0.0)
+        switch condition ?? .clear {
+        case .clear: break
+        case .partlyCloudy: want.cover = 0.4
+        case .cloudy: want.cover = 0.88; want.gloom = 0.2
+        case .fog: want.cover = 0.3; want.fog = 1
+        case .rain: want.cover = 0.92; want.rain = 0.85; want.gloom = 0.45
+        case .storm: want.cover = 1; want.rain = 1; want.gloom = 1; want.thunder = 1
+        case .snow: want.cover = 0.75; want.snow = 1
+        }
+        let jump = still || !arrived
+        var changed = false
+        func put(_ spring: inout Spring, _ to: Double) {
+            guard spring.target != to else { return }
+            changed = true
+            if jump { spring.jump(to) } else { spring.target = to }
+        }
+        put(&cover, want.cover); put(&fog, want.fog); put(&rain, want.rain); put(&snow, want.snow)
+        put(&gloom, want.gloom); put(&thunder, want.thunder)
+        if changed { stir(3) }
+    }
+
+    private var nextRaindrop = 0.0
+
+    /// Rain rings the lake, gently. It doesn't wake the screen to full speed, and stands still with everything else.
+    private func rainOnWater(_ dt: Double) {
+        guard !still, rain.value > 0.3, place != .sleep, place != .nights else { return }
+        nextRaindrop -= dt
+        guard nextRaindrop <= 0 else { return }
+        nextRaindrop = place == .night ? 0.7 : 0.32
+        drops[nextDrop] = SIMD4(Float(away.value + .random(in: -20...20)), Float(z.value + .random(in: -14...36)), 0,
+                                Float(0.12 * rain.value))
+        nextDrop = (nextDrop + 1) % drops.count
+    }
 
     /// Tomorrow's first sun, just over the horizon: the light of the morning and of the Sleep page.
     var dawn: Double {
@@ -347,6 +410,9 @@ final class World {
         faint.step(dt, still: s); mark.step(dt, still: s); touch.step(dt, still: s)
         if place != .night { tail.target = day.target }
         tail.step(dt, still: s)
+        cover.step(dt, still: s); fog.step(dt, still: s); rain.step(dt, still: s); snow.step(dt, still: s)
+        gloom.step(dt, still: s); thunder.step(dt, still: s)
+        rainOnWater(dt)
 
         let tilt = s ? (x: 0, y: 0) : MotionSource.shared.vector
         swayX.target = tilt.x * 0.11

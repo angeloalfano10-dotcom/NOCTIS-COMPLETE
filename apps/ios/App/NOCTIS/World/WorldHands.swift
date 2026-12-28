@@ -150,17 +150,17 @@ struct TimeHandle: View {
     static let height: CGFloat = 122
 
     var body: some View {
-        ZStack(alignment: .trailing) {
+        ZStack {
+            // Only as wide as the figures: a pull-down at the side of the page refreshes it and leaves the time alone.
             HandlePad(grab: grab, minutes: minutes, choose: choose, tap: tap)
-            VStack(spacing: 20) {
-                Image(systemName: "chevron.up").offset(y: grab.minutes == nil ? 0 : -6)
-                Image(systemName: "chevron.down").offset(y: grab.minutes == nil ? 0 : 6)
+                .frame(width: 280 * Design.scale)
+            VStack(spacing: 8) {
+                arrow("chevron.up", by: 5).offset(y: grab.minutes == nil ? 0 : -6)
+                arrow("chevron.down", by: -5).offset(y: grab.minutes == nil ? 0 : 6)
             }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white.opacity(grab.minutes == nil ? 0.5 : 1))
-            .padding(.trailing, 22)
+            .padding(.trailing, 6)
+            .frame(maxWidth: .infinity, alignment: .trailing)
             .animation(Pace.touch, value: grab.minutes == nil)
-            .allowsHitTesting(false)
         }
         .frame(height: Self.height * Design.scale)
         .accessibilityElement(children: .ignore)
@@ -169,11 +169,24 @@ struct TimeHandle: View {
         .accessibilityHint(tapHint)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { tap() }
-        .accessibilityAdjustableAction { way in
-            let next = way == .increment ? minutes + 5 : minutes - 5
-            Haptics.tick()
-            choose((next + 1440) % 1440)
+        .accessibilityAdjustableAction { way in step(way == .increment ? 5 : -5) }
+    }
+
+    private func arrow(_ symbol: String, by change: Int) -> some View {
+        Button { step(change) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(PressStyle(scale: 0.86, haptic: false))
+    }
+
+    /// Five minutes on or back.
+    private func step(_ change: Int) {
+        Haptics.tick()
+        choose((minutes + change + 1440) % 1440)
     }
 }
 

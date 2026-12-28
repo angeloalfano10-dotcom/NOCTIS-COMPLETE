@@ -37,16 +37,21 @@ struct WorldPage<Content: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(\.activePage) private var active
     @Environment(\.worldPage) private var behind
+    @State private var scrolled = false
 
     var body: some View {
-        GeometryReader { geo in
-            if refresh {
-                scroll(geo.size.height).refreshable { await model.refreshAndWait(force: true) }
-            } else {
-                scroll(geo.size.height)
+        ZStack(alignment: .top) {
+            GeometryReader { geo in
+                if refresh {
+                    scroll(geo.size.height).refreshable { await model.refreshAndWait(force: true) }
+                } else {
+                    scroll(geo.size.height)
+                }
             }
+            .ignoresSafeArea(edges: .top)
+            StatusBarShade().opacity(scrolled ? 1 : 0)
+                .animation(Pace.state, value: scrolled)
         }
-        .ignoresSafeArea(edges: .top)
         .background { WorldBackdrop(active: behind).ignoresSafeArea() }
     }
 
@@ -54,10 +59,24 @@ struct WorldPage<Content: View>: View {
         ScrollView {
             content(height)
                 .frame(maxWidth: .infinity, alignment: .top)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < -8 } action: { scrolled = $0 }
                 .movesWorld(active)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+/// Keeps the phone's clock and battery readable over words that scroll up under them.
+struct StatusBarShade: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 1).background(Brand.night, ignoresSafeAreaEdges: .top)
+            LinearGradient(colors: [Brand.night, Brand.night.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 20)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

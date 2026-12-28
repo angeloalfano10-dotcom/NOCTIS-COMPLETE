@@ -52,7 +52,7 @@ enum WidgetPublisher {
             savedAt: now, linked: model.linked, alarmAt: alarmAt,
             bedtime: alarmAt.map { $0.addingTimeInterval(-TonightPanel.sleepGoal) },
             firstEvent: inputs.firstEvent(now), weather: model.current.map(WidgetWeather.init),
-            latitude: place?.lat, longitude: place?.lon, lastNight: night, moments: moments)
+            latitude: place?.lat, longitude: place?.lon, lastNight: night, moments: moments, alarms: model.displayedAlarms)
         if let data = board.encoded() {
             UserDefaults(suiteName: NextAlarmSnapshot.appGroup)?.set(data, forKey: WidgetBoard.storageKey)
         }
@@ -68,6 +68,7 @@ enum WidgetPublisher {
     static func erase() {
         erased += 1
         UserDefaults(suiteName: NextAlarmSnapshot.appGroup)?.removeObject(forKey: WidgetBoard.storageKey)
+        UserDefaults(suiteName: NextAlarmSnapshot.appGroup)?.removeObject(forKey: WidgetForecast.storageKey)
         WidgetPictures.shared.erase()
         reload()
     }

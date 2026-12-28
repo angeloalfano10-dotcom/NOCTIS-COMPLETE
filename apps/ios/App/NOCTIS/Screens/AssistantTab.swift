@@ -15,6 +15,13 @@ struct AssistantTab: View {
     @State private var nicknameSaved = false
     @State private var aboutSaved = false
     @FocusState private var focus: Tag?
+    /// The words as they were last kept, so only what the owner typed here is saved on the way out.
+    @State private var nicknameBase = ""
+    @State private var aboutBase = ""
+    /// Which choice was just kept: a small tick by its heading, instead of a message over the page each tap.
+    private enum Kept: Equatable { case personality, answers }
+    @State private var kept: Kept?
+    @State private var keptCount = 0
 
     private var ai: AiSettings { model.local.ai }
     private var trimmedNickname: String { nickname.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -23,29 +30,51 @@ struct AssistantTab: View {
     var body: some View {
         TabPage(title: "How it talks", pushed: pushed) {
             VStack(alignment: .leading, spacing: 12) {
-                PageIntro(model.linked ? "Changes reach NOCTIS right away and start from your next conversation."
-                                       : "Saved on this phone. They reach NOCTIS once it’s linked.")
+                PageIntro(intro)
                 if model.hasPendingChanges { PendingNote().transition(.opacity) }
             }
             .animation(Pace.state, value: model.hasPendingChanges)
             .arrives(0)
-            LabeledSection("Personality") { personality }.arrives(1)
+            LabeledSection("Personality", trailing: kept == .personality ? "Saved" : nil) { personality }.arrives(1)
             LabeledSection("Voice") { voice }.arrives(2)
-            LabeledSection("Answers") { answers }.arrives(3)
+            LabeledSection("Answers", trailing: kept == .answers ? "Saved" : nil) { answers }.arrives(3)
             LabeledSection("What it calls you") { callsYou }.arrives(4)
             LabeledSection("About you") { aboutYou }.arrives(5)
             LabeledSection("Try saying") { trySaying }.arrives(6)
         }
+        .task(id: keptCount) {
+            guard keptCount > 0 else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { withAnimation(Pace.state) { kept = nil } }
+        }
         .onAppear {
             nickname = ai.nickname
             about = ai.about
+            nicknameBase = ai.nickname
+            aboutBase = ai.about
+        }
+        // Words typed and not saved are kept when the page is left.
+        .onDisappear {
+            if trimmedNickname != nicknameBase && trimmedNickname != ai.nickname { saveNickname() }
+            if trimmedAbout != aboutBase && trimmedAbout != ai.about && model.fits(ai: candidate) { saveAbout() }
         }
         .onChange(of: ai.nickname) { old, new in
-            if focus != .nickname || trimmedNickname == old { nickname = new }
+            if focus != .nickname || trimmedNickname == old { nickname = new; nicknameBase = new }
         }
         .onChange(of: ai.about) { old, new in
-            if trimmedAbout == old { about = new }
+            if trimmedAbout == old { about = new; aboutBase = new }
         }
+    }
+
+    private var intro: String {
+        if !model.linked { return "Saved on this phone. They reach NOCTIS once it’s linked." }
+        if model.outOfReach { return "NOCTIS can’t be reached. Changes are saved and reach it when it’s back." }
+        return "Changes reach NOCTIS right away and start from your next conversation."
+    }
+
+    private func tick(_ which: Kept) {
+        withAnimation(Pace.state) { kept = which }
+        keptCount += 1
     }
 
     // MARK: Character and voice
@@ -54,7 +83,7 @@ struct AssistantTab: View {
         PersonalityPicker(selected: ai.personality, name: model.name) { p in
             var next = ai
             next.personality = p
-            model.saveAi(next)
+            if model.saveAi(next, confirm: nil) { tick(.personality) }
         }
     }
 
@@ -63,10 +92,14 @@ struct AssistantTab: View {
             VoicePicker(selected: ai.voice) { v in
                 var next = ai
                 next.voice = v
-                model.saveAi(next, confirm: "\(VoicePicker.gender(v)) voice. It starts next conversation")
+                let cannot = model.linked && model.remote?.voiceConsole == false
+                model.saveAi(next, confirm: cannot ? "Saved for later. NOCTIS keeps its current voice for now"
+                                                   : "\(VoicePicker.gender(v)) voice. It starts next conversation")
             }
             if let remote = model.remote, !remote.voiceConsole {
                 Footnote("NOCTIS can’t switch voices at the moment, so it keeps its current one. Your choice is saved.")
+            } else if model.linked {
+                Footnote("To hear it, pick one, then hold NOCTIS’s face and say hello.")
             }
         }
     }
@@ -149,13 +182,14 @@ struct AssistantTab: View {
         guard trimmedNickname != ai.nickname else { return }
         var next = ai
         next.nickname = trimmedNickname
-        if model.saveAi(next) { nicknameSaved = true }
+        if model.saveAi(next) { nicknameSaved = true; nicknameBase = trimmedNickname }
     }
 
     private func saveAbout() {
         guard trimmedAbout != ai.about else { return }
         if model.saveAi(candidate) {
             about = trimmedAbout
+            aboutBase = trimmedAbout
             aboutSaved = true
         }
     }
@@ -177,7 +211,7 @@ struct AssistantTab: View {
             set: { index in
                 var next = ai
                 next.length = AnswerLength.allCases[index]
-                model.saveAi(next)
+                if model.saveAi(next, confirm: nil) { tick(.answers) }
             })
     }
 

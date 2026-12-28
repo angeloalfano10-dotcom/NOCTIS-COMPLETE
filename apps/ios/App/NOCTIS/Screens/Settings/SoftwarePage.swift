@@ -6,13 +6,15 @@ struct SoftwarePage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var rings = 0
+    @State private var checking = false
+    @State private var justChecked = false
 
     private var watching: [String] {
         [model.firmware?.phase.rawValue ?? "", scenePhase == .active ? "active" : "inactive"]
     }
 
     var body: some View {
-        TabPage(title: "Software", pushed: true) {
+        TabPage(title: "Software updates", pushed: true) {
             PageIntro("NOCTIS downloads updates over Wi-Fi. You don’t need to keep this app open.").arrives(0)
             VStack(alignment: .leading, spacing: 14) {
                 if let fw = model.firmware { known(fw) } else { unknown }
@@ -47,7 +49,7 @@ struct SoftwarePage: View {
             }
         }
         if !model.canReachFirmware {
-            Notice(text: "Showing the last reported status. Refresh when NOCTIS is reachable.")
+            Notice(text: "Showing the last reported status. Try again when NOCTIS can be reached.")
         } else if fw.working || fw.phase == .queued {
             Notice(text: "You can close the app. Keep NOCTIS plugged in.")
         }
@@ -110,11 +112,22 @@ struct SoftwarePage: View {
     }
 
     private var refresh: some View {
-        SmallPill(title: "Refresh software status", busy: false) {
-            Task { await model.refreshSoftwareStatus() }
+        VStack(alignment: .leading, spacing: 8) {
+            SmallPill(title: model.canReachFirmware ? "Check again" : "Try again", busy: checking) {
+                guard !checking else { return }
+                checking = true
+                justChecked = false
+                Task {
+                    await model.refreshSoftwareStatus()
+                    checking = false
+                    justChecked = model.canReachFirmware && model.updateNote == nil
+                    if justChecked { Haptics.success() }
+                }
+            }
+            .disabled(model.isUpdating || checking)
+            .accessibilityIdentifier("refreshSoftwareStatus")
+            if justChecked { Text("Checked just now").noctis(.small, .secondary) }
         }
-        .disabled(model.isUpdating)
-        .accessibilityIdentifier("refreshSoftwareStatus")
     }
 }
 

@@ -555,7 +555,8 @@ def run_all_static_checks(root: Path) -> list[StaticCheckResult]:
         os_active = preprocess_c_source(nx_os_c.read_text(encoding="utf-8", errors="replace"))
         found_boot_end = False
         for lineno, line in os_active:
-            m = re.search(r"after\s*\(\s*(\d+)\s*,\s*EV_BOOT_END\b", line)
+            # The splash ends either on an EV_BOOT_END timer or when BOOT_MS has passed.
+            m = re.search(r"after\s*\(\s*(\d+)\s*,\s*EV_BOOT_END\b", line) or re.search(r"#define\s+BOOT_MS\s+(\d+)", line)
             if m:
                 found_boot_end = True
                 ms = int(m.group(1))
@@ -568,7 +569,7 @@ def run_all_static_checks(root: Path) -> list[StaticCheckResult]:
                         )
                     )
         if not found_boot_end:
-            v17.append(StaticViolation(str(nx_os_c.relative_to(root)), 1, "Missing EV_BOOT_END timer"))
+            v17.append(StaticViolation(str(nx_os_c.relative_to(root)), 1, "Missing boot splash length (EV_BOOT_END timer or BOOT_MS)"))
     results.append(StaticCheckResult("ST-17", "Parallel StartNetwork() & boot splash <=1900ms", not v17, tuple(v17)))
 
     # ST-18: wifi_station.cc direct-connect on WIFI_EVENT_STA_START & HandleScanResult() hook preserved

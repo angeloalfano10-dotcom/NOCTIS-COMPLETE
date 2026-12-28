@@ -13,6 +13,8 @@ struct MainView: View {
     @State private var noctisPath: [MainTab]
     @State private var sheet: Sheet?
     @State private var editor: Editor?
+    /// An editor asked for before NOCTIS had sent its alarms: it opens when they arrive.
+    @State private var waiting: Waiting?
     @State private var stage = StageState()
     @State private var desk = SleepDesk.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,6 +32,16 @@ struct MainView: View {
         let alarm: DeviceAlarm
         let isNew: Bool
         var conflict: String?
+    }
+
+    private struct Waiting {
+        /// The page it was asked from. Going somewhere else drops it.
+        let tab: MainTab
+        let request: Request
+    }
+
+    private enum Request {
+        case edit(DeviceAlarm?), new(Int, Int), next
     }
 
     init(launch: LaunchState = .current) {
@@ -51,17 +63,17 @@ struct MainView: View {
             people: { sheet = .people },
             place: { sheet = .place },
             tab: { choose($0) },
-            editAlarm: { openAlarmEditor($0) },
-            newAlarm: { hour, minute in openAlarmEditor(nil, at: (hour, minute)) })
+            editAlarm: { openAlarmEditor(.edit($0)) },
+            newAlarm: { hour, minute in openAlarmEditor(.new(hour, minute)) })
     }
 
     /// Something has the whole scene: the pages' words step back and the bar goes away.
-    private var covered: Bool { editor != nil || desk.showsNights || sleep.state != .idle }
+    private var covered: Bool { editor != nil || desk.showsNights || sleep.showsScreen }
 
     /// Where the camera stands.
     private var place: World.Place {
         if case .morning = sleep.state { return .morning }
-        if sleep.state != .idle { return .night }
+        if sleep.showsScreen { return .night }
         if editor != nil { return .alarm }
         if desk.showsNights { return .nights }
         switch tab {
@@ -94,9 +106,11 @@ struct MainView: View {
                 .zIndex(1)
             }
             if desk.showsNights { AllNights().transition(.opacity).zIndex(2) }
-            if sleep.state != .idle { SleepModeView().transition(.opacity).zIndex(3) }
+            if sleep.showsScreen { SleepModeView().transition(.opacity).zIndex(3) }
         }
         .animation(reduceMotion ? Pace.state : Pace.page, value: covered)
+        // The night screen can be closed with the night still running: the pages here have the way back to it.
+        .onAppear { sleep.closable = true }
         .background(Brand.night.ignoresSafeArea())
         .overlay { AlarmSetOverlay() }
         .environment(stage)
@@ -116,7 +130,9 @@ struct MainView: View {
             follow()
         }
         .onChange(of: model.reach, initial: true) { _, _ in tellTime() }
+        .onChange(of: alarmGate) { _, _ in openWaiting() }
         .onChange(of: model.linked && model.outOfReach, initial: true) { _, out in World.shared.troubled = out }
+        .onChange(of: sleep.isTracking, initial: true) { _, on in World.shared.tracking = on }
         .onChange(of: reduceMotion, initial: true) { _, now in World.shared.still = now || OnboardingScene.still }
         .onChange(of: TestLab.shared.hourShift) { _, _ in follow(); tellTime() }
         .onChange(of: sheet) { _, now in if now != nil { Haptics.bloom() } }
@@ -185,10 +201,56 @@ struct MainView: View {
                             midnight: Calendar.current.startOfDay(for: adjustNow(Date())))
     }
 
-    private func openAlarmEditor(_ alarm: DeviceAlarm?, at time: (Int, Int)? = nil) {
-        guard model.alarms != nil, model.remote?.boardOffline != true, model.reach == .online else {
-            choose(.device)
+    private var alarmGate: [Bool] { [model.canEditAlarms, checked] }
+
+    /// NOCTIS has been asked and the answer is in.
+    private var checked: Bool { model.reach != .checking && !model.isRefreshing }
+
+    /// Opens the editor over the page that asked. Without the alarms yet, it waits for them there; when they can't be had,
+    /// it says why. It never moves to another page without a word.
+    private func openAlarmEditor(_ request: Request) {
+        waiting = nil
+        if model.canEditAlarms {
+            present(request)
+        } else if !model.linked {
+            choose(.device)                 // where NOCTIS is linked
+            model.say(Say.linkFirstAlarms)
+        } else if !checked {
+            waiting = Waiting(tab: tab, request: request)
+            model.say(Say.gettingAlarms)
+        } else {
+            refuse()
+        }
+    }
+
+    private func openWaiting() {
+        guard let waiting else { return }
+        guard waiting.tab == tab, !covered, sheet == nil else {
+            self.waiting = nil
             return
+        }
+        if model.canEditAlarms {
+            self.waiting = nil
+            model.dismissToast()
+            present(waiting.request)
+        } else if checked {
+            self.waiting = nil
+            refuse()
+        }
+    }
+
+    private func refuse() {
+        Haptics.warning()
+        if let why = model.alarmsBlockedNote { model.say(why) }
+    }
+
+    private func present(_ request: Request) {
+        var alarm: DeviceAlarm?
+        var time: (Int, Int)?
+        switch request {
+        case .edit(let asked): alarm = asked
+        case .new(let hour, let minute): time = (hour, minute)
+        case .next: alarm = sleep.nextAlarm?.alarm
         }
         if let alarm {
             editor = Editor(alarm: alarm, isNew: false)
@@ -208,13 +270,25 @@ struct MainView: View {
         case .device: choose(.device)
         case .wakeTime:
             choose(.tonight)
-            openAlarmEditor(sleep.nextAlarm?.alarm)
+            openAlarmEditor(.next)
         case .refresh:
             choose(.tonight)
             model.refresh(force: true)
         case .startSleep:
             choose(.tonight)
-            if sleep.isTracking { return }
+            if sleep.isTracking {
+                sleep.showNight()
+                return
+            }
+            guard model.linked else {
+                choose(.device)             // where NOCTIS is linked
+                model.say(Say.linkFirstSleep)
+                return
+            }
+            guard model.sharingAllowed else {
+                sheet = .consent
+                return
+            }
             if model.remote?.tracking == true {
                 sleep.receiveBoardNight(model.remote, asked: true)
                 return

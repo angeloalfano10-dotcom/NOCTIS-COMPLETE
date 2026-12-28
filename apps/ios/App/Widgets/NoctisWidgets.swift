@@ -11,6 +11,23 @@ enum WidgetStore {
 
     static func board() -> WidgetBoard? { WidgetBoard.decode(defaults?.data(forKey: WidgetBoard.storageKey)) }
 
+    static func forecast() -> WidgetForecast? {
+        defaults?.data(forKey: WidgetForecast.storageKey).flatMap { try? JSONDecoder().decode(WidgetForecast.self, from: $0) }
+    }
+
+    /// The saved place's weather, asked for by the widget itself once the app's own is getting old. Only the place's
+    /// coordinates leave the phone, to the same forecast service the app uses.
+    static func freshenForecast(for board: WidgetBoard?, at now: Date) async -> WidgetForecast? {
+        let kept = forecast()
+        guard let board, let lat = board.latitude, let lon = board.longitude, let name = board.weather?.place else { return kept }
+        if now.timeIntervalSince(board.savedAt) < 3600 { return kept }
+        if let kept, kept.latitude == lat, kept.longitude == lon, now.timeIntervalSince(kept.fetchedAt) < 3600 { return kept }
+        guard let weather = try? await OpenMeteo().now(at: Place(name: name, detail: "", lat: lat, lon: lon)) else { return kept }
+        let fresh = WidgetForecast(fetchedAt: now, latitude: lat, longitude: lon, weather: WidgetWeather(weather))
+        if let data = try? JSONEncoder().encode(fresh) { defaults?.set(data, forKey: WidgetForecast.storageKey) }
+        return fresh
+    }
+
     static func snapshot() -> NextAlarmSnapshot { NextAlarmSnapshot.decode(defaults?.data(forKey: NextAlarmSnapshot.storageKey)) }
 
     /// A picture of the world, drawn by the app.
@@ -26,6 +43,7 @@ struct StageEntry: TimelineEntry {
     let board: WidgetBoard?
     let snapshot: NextAlarmSnapshot
     var sample = false
+    var forecast: WidgetForecast? = nil
 
     /// The words for this moment: the app's own for as long as NOCTIS's last word holds, or plain ones from the last confirmed
     /// alarm when the app has not written any for this time.
@@ -41,19 +59,34 @@ struct StageEntry: TimelineEntry {
     }
 
     /// The weather while it still stands for now.
-    var weather: WidgetWeather? { board?.freshWeather(at: date) }
+    var weather: WidgetWeather? { board?.freshWeather(at: date, fetched: forecast) }
 
     /// Last night, while it is the last one: a day later the widgets name its day.
     var isLastNight: Bool { board?.lastNight.map { date.timeIntervalSince($0.end) <= 24 * 3600 } ?? false }
+
+    /// "as of yesterday": said beside an alarm NOCTIS hasn't just confirmed.
+    var asOf: String {
+        guard let checked = snapshot.confirmedAt else { return "not checked lately" }
+        let calendar = Calendar.current
+        if calendar.isDate(checked, inSameDayAs: date) { return "as of today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: date), calendar.isDate(checked, inSameDayAs: yesterday) {
+            return "as of yesterday"
+        }
+        return "as of " + checked.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    var linked: Bool { sample || snapshot.linked || board?.linked == true }
 
     var look: SkyLook {
         Sky.look(at: date, weather: weather?.current, lat: board?.latitude, lon: board?.longitude)
     }
 
+    static let unlinkedLine = "Link your NOCTIS to see your alarm."
+
     static func fallback(_ alarm: WidgetAlarm, linked: Bool, at date: Date) -> WidgetMoment {
         guard linked else {
             return WidgetMoment(at: date, numerals: WidgetText.clock(date), caption: WidgetText.date(date),
-                                strong: "NOCTIS isn’t linked.", soft: "Link it to set your alarms.", button: "Link NOCTIS",
+                                strong: unlinkedLine, button: "Link NOCTIS",
                                 action: .device, mood: .sad, countsDown: false)
         }
         switch alarm {
@@ -76,8 +109,12 @@ struct StageEntry: TimelineEntry {
     }
 
     /// What the gallery shows before the app has written anything: an evening with the alarm at 6:45.
-    static func sample(at date: Date) -> StageEntry {
-        let alarm = date.addingTimeInterval(8 * 3600 + 15 * 60)
+    static func sample(at now: Date) -> StageEntry {
+        // Always 10 in the evening with the alarm at 6:45 tomorrow, so the gallery's times agree with each other.
+        let calendar = Calendar.current
+        let date = calendar.date(bySettingHour: 22, minute: 0, second: 0, of: now) ?? now
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+        let alarm = calendar.date(bySettingHour: 6, minute: 45, second: 0, of: tomorrow) ?? tomorrow
         let moment = WidgetMoment(
             at: date, numerals: WidgetText.clock(alarm), caption: "Next alarm · Tomorrow", strong: "Time to wind down.",
             rows: [.init(label: "Tomorrow", value: "Lecture 8:30 AM"),
@@ -106,14 +143,22 @@ struct StageProvider: TimelineProvider {
         if context.isPreview && board == nil {
             completion(.sample(at: Date()))
         } else {
-            completion(StageEntry(date: Date(), board: board, snapshot: WidgetStore.snapshot()))
+            completion(StageEntry(date: Date(), board: board, snapshot: WidgetStore.snapshot(), forecast: WidgetStore.forecast()))
         }
     }
 
     /// The next eight hours: the light changes on the hour, and the words when they have something else to say. Countdowns run by
     /// themselves.
     func getTimeline(in context: Context, completion: @escaping (Timeline<StageEntry>) -> Void) {
-        let now = Date(), board = WidgetStore.board(), snapshot = WidgetStore.snapshot()
+        Task {
+            let now = Date(), board = WidgetStore.board()
+            completion(Self.timeline(now: now, board: board, snapshot: WidgetStore.snapshot(),
+                                     forecast: await WidgetStore.freshenForecast(for: board, at: now)))
+        }
+    }
+
+    static func timeline(now: Date, board: WidgetBoard?, snapshot: NextAlarmSnapshot,
+                         forecast: WidgetForecast?) -> Timeline<StageEntry> {
         let end = now.addingTimeInterval(8 * 3600)
         var dates: Set<Date> = [now]
         var hour = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? end
@@ -129,13 +174,25 @@ struct StageProvider: TimelineProvider {
         // Each ring, and the moments something the widgets say runs out: NOCTIS's last word, the weather, last night.
         let runsOut = [snapshot.confirmedAt?.addingTimeInterval(WidgetBoard.horizon + 1),
                        board?.savedAt.addingTimeInterval(WidgetBoard.weatherLasts + 1),
+                       forecast?.fetchedAt.addingTimeInterval(WidgetBoard.weatherLasts + 1),
                        board?.lastNight?.end.addingTimeInterval(24 * 3600 + 1)]
         let rings = Set((board?.moments ?? []).compactMap(\.alarmAt))
         for date in rings.union(([snapshot.nextRingAt, board?.bedtime] + runsOut).compactMap { $0 }) where date > now && date <= end {
             dates.insert(date)
         }
-        let entries = dates.sorted().map { StageEntry(date: $0, board: board, snapshot: snapshot) }
-        completion(Timeline(entries: entries, policy: .after(end)))
+        // The Lock Screen ring fills from bedtime to the alarm, so it is drawn again every quarter of an hour of that.
+        if let ring = WidgetAlarm.next(after: now, snapshot: snapshot, board: board).date {
+            var quarter = max(now, ring.addingTimeInterval(-TonightPanel.sleepGoal))
+            while quarter < min(ring, end) {
+                dates.insert(quarter)
+                quarter += 15 * 60
+            }
+            if ring <= end { dates.insert(ring) }
+        }
+        let entries = dates.sorted().map { StageEntry(date: $0, board: board, snapshot: snapshot, forecast: forecast) }
+        // With a place to ask about, come back while the last forecast still stands.
+        let again = board?.latitude == nil ? end : now.addingTimeInterval(2 * 3600)
+        return Timeline(entries: entries, policy: .after(again))
     }
 }
 
@@ -471,6 +528,10 @@ struct TonightWidgetView: View {
 
     private var m: WidgetMoment { entry.moment }
     private var alarm: Date? { m.action == .device ? nil : entry.alarm.date }
+    private var unlinked: Bool { m.action == .device }
+    private var lastKnown: Bool { m.action == .refresh }
+    /// Only while the moment it was worked out for still holds.
+    private var gap: String? { alarm == nil || lastKnown ? nil : m.gap }
     private var asleep: Bool { m.mood == .closed }
 
     /// What it says without an alarm to show.
@@ -503,23 +564,31 @@ struct TonightWidgetView: View {
             let parts = WidgetText.split(alarm)
             BigNumber(text: parts.0, unit: parts.1, size: size)
         } else {
-            Text(m.action == .device ? "Link it" : entry.alarm == .off ? "Set one" : "–")
+            Text(entry.alarm == .off ? "Set one" : "–")
                 .font(.system(size: size * 0.7, weight: .light)).lineLimit(1).minimumScaleFactor(0.6)
         }
     }
 
-    /// "in 8 hr, 15 min", counting down by itself.
+    /// "in 8 hr, 15 min", counting down by itself. For an old alarm it says how old, and in the gallery it stands still.
     @ViewBuilder private var countdown: some View {
-        if let alarm { Text("in \(Text(alarm, style: .relative))").monospacedDigit() }
+        if let alarm {
+            if lastKnown { Text(entry.asOf) }
+            else if entry.sample { Text("in 8 hr, 45 min") }
+            else { Text("in \(Text(alarm, style: .relative))").monospacedDigit() }
+        }
     }
 
     private var small: some View {
         OnTheWorld(entry: entry, what: .lake) {
             VStack(alignment: .leading, spacing: 0) {
                 Lead(text: label)
-                number(40)
+                if unlinked {
+                    Words(text: WidgetEntryWords.unlinked, strong: true, lines: 5)
+                } else {
+                    number(40)
+                }
                 Spacer(minLength: 0)
-                countdown
+                Group { if let gap { Text(gap) } else { countdown } }
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white)
                     .lineLimit(3)
@@ -538,9 +607,17 @@ struct TonightWidgetView: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 0) {
                     Lead(text: label)
-                    number(46)
-                    if m.rows.isEmpty { Words(text: m.strong) }
-                    ForEach(Array(m.rows.prefix(1).enumerated()), id: \.offset) { _, row in Words(text: "\(row.label) · \(row.value)") }
+                    if unlinked {
+                        Words(text: WidgetEntryWords.unlinked, strong: true, lines: 4)
+                    } else {
+                        number(46)
+                        if let gap {
+                            Words(text: gap, strong: true, lines: 1)
+                        } else {
+                            if m.rows.isEmpty { Words(text: lastKnown ? entry.asOf.prefix(1).uppercased() + entry.asOf.dropFirst() : m.strong) }
+                            ForEach(Array(m.rows.prefix(1).enumerated()), id: \.offset) { _, row in Words(text: "\(row.label) · \(row.value)") }
+                        }
+                    }
                     Spacer(minLength: 4)
                     LinkButton(title: m.button, link: m.action)
                 }
@@ -554,7 +631,12 @@ struct TonightWidgetView: View {
         OnTheWorld(entry: entry, what: .lake) {
             VStack(spacing: 0) {
                 Lead(text: label)
-                number(68)
+                if unlinked {
+                    Text(WidgetEntryWords.unlinked).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                        .padding(.top, 8).shadow(color: .black.opacity(0.5), radius: 5)
+                } else {
+                    number(68)
+                }
                 countdown.font(.subheadline).foregroundStyle(.white).multilineTextAlignment(.center)
                     .shadow(color: .black.opacity(0.4), radius: 4)
                 Spacer(minLength: 0)
@@ -572,9 +654,10 @@ struct TonightWidgetView: View {
                                 Spacer(minLength: 0)
                             }
                         }
-                    } else if let row = m.rows.first {
+                    } else if let row = m.rows.first, !unlinked, gap == nil {
                         Words(text: "\(row.label) · \(row.value)", strong: true)
                     }
+                    if let gap { Words(text: [gap, m.rows.first.map { "\($0.label) · \($0.value)" }].compactMap { $0 }.joined(separator: ". "), strong: true) }
                     LinkButton(title: m.button, link: m.action)
                 }
             }
@@ -587,9 +670,9 @@ struct TonightWidgetView: View {
 
     @ViewBuilder private var inline: some View {
         if let alarm {
-            Label((m.action == .refresh ? "Last known " : "Wake up ") + WidgetText.time(alarm), systemImage: "alarm")
+            Label((lastKnown ? "Last known " : "Wake up ") + WidgetText.time(alarm), systemImage: "alarm")
         } else {
-            Text(m.action == .device ? "Link NOCTIS" : noAlarm)
+            Text(unlinked ? "Link your NOCTIS" : noAlarm)
         }
     }
 
@@ -607,9 +690,11 @@ struct TonightWidgetView: View {
                     if let unit = parts.1 { Text(unit).font(.subheadline.weight(.semibold)) }
                 }
                 .contentTransition(.numericText())
-                countdown.font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                Group { if let gap { Text(gap) } else { countdown } }
+                    .font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
             } else {
-                Text(m.strong).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(unlinked ? WidgetEntryWords.unlinked : m.strong).font(.subheadline.weight(.semibold)).lineLimit(3)
+                    .minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -622,10 +707,11 @@ struct TonightWidgetView: View {
     private var circular: some View {
         Group {
             if let alarm {
-                ProgressView(timerInterval: alarm.addingTimeInterval(-TonightPanel.sleepGoal)...alarm, countsDown: false) {
+                // A Gauge rather than a running timer: it draws the same everywhere, the picture test included.
+                Gauge(value: min(max(1 - alarm.timeIntervalSince(entry.date) / TonightPanel.sleepGoal, 0), 1)) {
                     Text("Night")
                 } currentValueLabel: { middle }
-                .progressViewStyle(.circular)
+                .gaugeStyle(.accessoryCircularCapacity)
             } else {
                 ZStack {
                     AccessoryWidgetBackground()
@@ -636,7 +722,7 @@ struct TonightWidgetView: View {
         .containerBackground(for: .widget) { Color.clear }
         .widgetURL(WidgetLink.tonight.url)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(alarm.map { (m.action == .refresh ? "Last known alarm " : "Wake up at ") + WidgetText.time($0) } ?? (m.action == .device ? "Link NOCTIS" : noAlarm))
+        .accessibilityLabel(alarm.map { (lastKnown ? "Last known alarm " : "Wake up at ") + WidgetText.time($0) } ?? (unlinked ? "Link your NOCTIS" : noAlarm))
     }
 
     private var middle: some View {
@@ -646,6 +732,10 @@ struct TonightWidgetView: View {
                 .font(.footnote.weight(.bold)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
         }
     }
+}
+
+private enum WidgetEntryWords {
+    static var unlinked: String { StageEntry.unlinkedLine }
 }
 
 private extension String {
@@ -671,7 +761,7 @@ struct WeatherWidgetView: View {
                 }
                 Spacer(minLength: 0)
                 // The sun's times hold all day, so they outlast the temperature.
-                Words(text: entry.board?.weather?.sunLine(at: entry.date, time: WidgetText.time) ?? w?.advice
+                Words(text: (w ?? entry.board?.weather)?.sunLine(at: entry.date, time: WidgetText.time) ?? w?.advice
                       ?? (place == nil ? "Open to add" : "Open to update"), strong: true, lines: 3)
                     .frame(width: 66, alignment: .leading)
             }
@@ -698,11 +788,26 @@ struct LastNightWidgetView: View {
         return night.end.formatted(.dateTime.weekday(.wide)) + (known ? ", slept about" : ", in bed for")
     }
 
+    /// "Mon" once the night is not last night any more.
+    private var day: String? {
+        guard let night, !entry.isLastNight else { return nil }
+        return night.end.formatted(.dateTime.weekday(.abbreviated))
+    }
+
+    /// Where a tap goes: with no night yet, to Tonight, where one is started.
+    private var destination: WidgetLink { night != nil ? .sleep : entry.linked ? .tonight : .device }
+
+    /// A night can be started from here in the evening.
+    private var evening: Bool {
+        let hour = Calendar.current.component(.hour, from: entry.date)
+        return hour >= 19 || hour < 3
+    }
+
     var body: some View {
         Group {
             switch family {
             case .accessoryInline:
-                Text(night.map { "\(known ? "Slept about" : "In bed") \(WidgetText.length($0.rest))" } ?? "No nights yet")
+                Text(night.map { "\(day.map { $0 + ": " } ?? "")\(known ? "Slept about" : "In bed") \(WidgetText.length($0.rest))" } ?? "No nights yet")
             case .accessoryRectangular: rectangular
             case .accessoryCircular: circular
             case .systemLarge: large
@@ -710,7 +815,13 @@ struct LastNightWidgetView: View {
             }
         }
         .dynamicTypeSize(...family.largestType)
-        .widgetURL(WidgetLink.sleep.url)
+        .widgetURL(destination.url)
+    }
+
+    @ViewBuilder private var startButton: some View {
+        if night == nil && evening && entry.linked {
+            LinkButton(title: "Start sleep", link: .startSleep).padding(.top, 6)
+        }
     }
 
     private var home: some View {
@@ -719,7 +830,8 @@ struct LastNightWidgetView: View {
                 Lead(text: title)
                 length(family == .systemMedium ? 44 : 34)
                 Spacer(minLength: 0)
-                Words(text: words, strong: true)
+                if let words { Words(text: words, strong: true) }
+                if family == .systemMedium { startButton }
                 if family == .systemMedium, let deep = night?.deep {
                     Words(text: "Deep sleep about \(WidgetText.length(deep))")
                 }
@@ -738,7 +850,9 @@ struct LastNightWidgetView: View {
                 Lead(text: title)
                 length(60)
                 Spacer(minLength: 0)
-                Text(words).font(.title3.weight(.bold)).shadow(color: .black.opacity(0.5), radius: 5)
+                if let words { Text(words).font(.title3.weight(.bold)).shadow(color: .black.opacity(0.5), radius: 5) }
+                startButton
+                if known { Text("Estimate from room sound").font(.footnote).padding(.top, 2) }
                 HStack(alignment: .top, spacing: 0) {
                     fact("Deep sleep (estimate)", night?.deep.map(WidgetText.length))
                     fact("Usually asleep", night?.weekAverage.map(WidgetText.length))
@@ -765,15 +879,16 @@ struct LastNightWidgetView: View {
         }
     }
 
-    private var words: String {
-        guard let night else { return "Start sleep tonight" }
-        return night.headline ?? (known ? "From room sound" : "Not enough to read")
+    /// The night's own headline; nothing rather than a note on how it was measured.
+    private var words: String? {
+        guard let night else { return entry.linked ? "Start sleep at bedtime" : "Link your NOCTIS to track a night" }
+        return night.headline ?? (known ? nil : "Not enough to read")
     }
 
-    /// "7:12".
+    /// "7h 12", which can't be read as a time of day.
     private static func short(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())
-        return String(format: "%d:%02d", minutes / 60, minutes % 60)
+        return String(format: "%dh %02d", minutes / 60, minutes % 60)
     }
 
     // Lock Screen: the night's ridge, bed to morning.
@@ -781,7 +896,8 @@ struct LastNightWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(night.map { (known ? "About " : "") + WidgetText.length($0.rest) } ?? "No nights yet").font(.headline).monospacedDigit()
+                Text(night.map { (day.map { $0 + " · " } ?? "") + (known ? "About " : "") + WidgetText.length($0.rest) } ?? "No nights yet")
+                    .font(.headline).monospacedDigit()
                 Text(night == nil ? "" : known ? "asleep" : "in bed").font(.footnote.weight(.medium)).foregroundStyle(.primary)
             }
             .lineLimit(1)
@@ -794,7 +910,7 @@ struct LastNightWidgetView: View {
                 .widgetAccentable()
                 .accessibilityHidden(true)
             } else {
-                Text(night == nil ? "Start sleep tonight" : "Not enough to read").font(.footnote).foregroundStyle(.primary)
+                Text(night == nil ? "Start sleep at bedtime" : "Not enough to read").font(.footnote).foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
         }
@@ -806,12 +922,14 @@ struct LastNightWidgetView: View {
         ZStack {
             AccessoryWidgetBackground()
             if let night, known {
-                VStack(spacing: 0) {
+                VStack(spacing: 2) {
+                    // The moon says sleep; once the night is old, its weekday does.
+                    if let day { Text(day).font(.caption2.weight(.semibold)) } else { Image(systemName: "moon.fill").font(.system(size: 9)) }
                     Text(verbatim: Self.short(night.rest))
-                        .font(.subheadline.weight(.bold)).monospacedDigit().padding(.top, 12)
-                    Ridge(levels: night.levels).fill(.white).widgetAccentable()
+                        .font(.footnote.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    Ridge(levels: night.levels).fill(.white).frame(width: 36, height: 12).widgetAccentable()
                 }
-                .clipShape(Circle())
+                .padding(.horizontal, 4)
             } else {
                 Image(systemName: "mountain.2.fill").font(.system(size: 20))
             }

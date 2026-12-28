@@ -41,6 +41,7 @@ struct RootView: View {
         // The welcome and the setup are one view, so NOCTIS stays where it stands between them.
         if model.gate == .main {
             MainView().transition(.opacity)
+                .onAppear { LaunchState.returnTab = nil }
         } else {
             OnboardingView().transition(.opacity)
         }

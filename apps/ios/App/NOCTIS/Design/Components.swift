@@ -198,7 +198,8 @@ struct Tile<Content: View>: View {
             .animation(Pace.state, value: selected)
             // Cards settle in as they scroll onto the page, and ease back as they leave it.
             .scrollTransition(.animated(.smooth(duration: 0.35))) { view, phase in
-                view.opacity(phase.isIdentity ? 1 : 0.55)
+                // Barely dimmed: a row near the edge must never look switched off.
+                view.opacity(phase.isIdentity ? 1 : 0.92)
                     .scaleEffect(phase.isIdentity ? 1 : 0.97)
             }
     }
@@ -623,6 +624,15 @@ struct NoctisTextBox: View {
                     .padding(.vertical, 8)
                     .frame(minHeight: minHeight)
                     .accessibilityLabel(title)
+                    // A box of several lines has no return key that closes it, so the keyboard gets a Done button.
+                    .toolbar {
+                        if focused {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                Spacer()
+                                Button("Done") { focused = false }.fontWeight(.semibold)
+                            }
+                        }
+                    }
                 if text.isEmpty {
                     Text(prompt)
                         .noctis(.body, .tertiary)

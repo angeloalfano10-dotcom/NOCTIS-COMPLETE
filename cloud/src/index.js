@@ -26,6 +26,9 @@ const FEED_SALT = "noctis-calendar-feed-v1";
 const XIAOZHI_API = "https://xiaozhi.me/api";
 const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const BOARD_FRESH_MS = 15000, BOARD_OFFLINE_MS = 120000;
+// How long a command waits for the clock. An idle clock looks every 15 s and each new connection costs it about 4 s, both
+// for the look and for the reply. Phones wait 40 s.
+const BOARD_ANSWER_MS = 28000;
 // A clock that asked for commands this recently is there: it asks every 15 s, or waits 25 s for one.
 const CLOCK_ALIVE_MS = 60000;
 // While a phone is in use the clock gets a read this often. It then keeps one request open for the next command, so a
@@ -1177,12 +1180,20 @@ export class Bridge3 {
   async conn(board, tk) {
     if (!this.cal) return { available: false, linked: false, account: "" };
     const k = board.user_id + "|" + tk;
-    let linked;
     const c = this.conns.get(k);
-    if (c && Date.now() - c[0] < 30000) linked = c[1];
+    const ask = async () => {
+      let now;
+      try { now = await this.cal.connected(board.user_id, tk); } catch { now = !!c?.[1]; }   // no answer is not "disconnected"
+      if (this.conns.get(k) === c) this.conns.set(k, [Date.now(), now]);   // not if it was connected or disconnected meanwhile
+      return now;
+    };
+    let linked;
+    // Every reply to a phone carries this, so a phone never waits for it twice: an old answer goes out and is checked
+    // behind it. Connecting and disconnecting drop the kept answer.
+    if (!c) linked = await ask();
     else {
-      try { linked = await this.cal.connected(board.user_id, tk); } catch { linked = !!c?.[1]; }   // no answer is not "disconnected"
-      this.conns.set(k, [Date.now(), linked]);
+      linked = c[1];
+      if (Date.now() - c[0] > 30000) { c[0] = Date.now(); ask().catch(() => {}); }
     }
     let account = "";
     if (linked) {
@@ -1307,7 +1318,11 @@ export class Bridge3 {
       } else if (["alarms", "wake", "start", "finish", "receipt", "control","chat","inspect"].includes(op)) {
         const allowBoard = owner || (canSyncAlarms && sharedOps.includes(op));
         let result;
-        try { result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name); }
+        const asked = Date.now();
+        try {
+          result = await this.bedRequest(allowBoard, channel, rid, op === "inspect" ? "read" : op, args, tz, board.name);
+          if (op === "alarms") this.log(`[${board.name}] app: alarms confirmed by the clock in ${((Date.now() - asked) / 1000).toFixed(1)} s`);
+        }
         catch (e) {
           const kept = this.snap.get(board.name);
           if (op === "alarms" && kept) kept[2] = true;          // ask the clock again before showing it
@@ -1513,11 +1528,18 @@ export class Bridge3 {
     let seen = this.snap.get(name);
     const alive = this.clockAlive(name);
     if (!seen || seen[2] || Date.now() - seen[0] > BOARD_FRESH_MS) {
-      const read = this.readBoard(channel, board);
-      if (!seen || seen[2] || !alive) {
-        await read;
-        seen = this.snap.get(name);
-      }
+      const waiting = !seen || seen[2] || !alive;
+      // While a phone waits for this read and the clock is there, an action goes after it instead of dropping it, and the
+      // read queues behind an action instead of giving up: either way the phone isn't told that NOCTIS is offline.
+      const bed = bedOf(this, name), line = waiting && alive && bed ? lineOf(this, bed) : null;
+      if (line) line.readAwaited = (line.readAwaited || 0) + 1;
+      try {
+        const read = this.readBoard(channel, board);
+        if (waiting) {
+          await read;
+          seen = this.snap.get(name);
+        }
+      } finally { if (line) line.readAwaited--; }
     }
     if (!seen) return { boardOffline: true };
     const out = { ...seen[1], confirmed: Math.floor(seen[0] / 1000) };
@@ -1688,10 +1710,10 @@ export class Bridge3 {
     if (!owner || !bed) throw new Error("Only the owner’s linked phone can do that.");
     // A background refresh ("read") never makes a person's action wait: it is dropped at once, and the action waits for
     // the line (up to 30 s) instead of giving up after 9 s with "NOCTIS is syncing".
-    const background = op === "read";
-    if (!background && line.bedBusy && line.bedOp === "read" && line.bedWait) line.bedWait.resolve(null);
+    const background = op === "read", awaited = line.readAwaited > 0;
+    if (!background && line.bedBusy && line.bedOp === "read" && line.bedWait && (!awaited || isFirmwareOp(op))) line.bedWait.resolve(null);
     // Software requests have a 30 s client timeout and a 24 s board round trip.
-    const waitFor = background ? 1000 : isFirmwareOp(op) ? 2000 : 30000;
+    const waitFor = background ? (awaited ? 20000 : 1000) : isFirmwareOp(op) ? 2000 : 30000;
     await this._acquireBed(waitFor, line);
     line.bedOp = op;
     try {
@@ -1764,7 +1786,7 @@ export class Bridge3 {
     command.seq = seq;
     command.wall = T.wallSeconds(zone);
     const up = topic + "-in";
-    const ms = command.op === "wake" ? 9000 : command.op === "read" ? 20000 : 24000;   // an idle clock only looks every 15 s
+    const ms = command.op === "wake" ? 9000 : BOARD_ANSWER_MS;
     let timer;
     const waits = (line.bedWaits = line.bedWaits || new Map());
     const got = new Promise((resolve) => {

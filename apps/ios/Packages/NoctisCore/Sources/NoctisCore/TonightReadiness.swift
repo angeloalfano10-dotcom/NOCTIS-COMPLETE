@@ -37,10 +37,12 @@ public struct TonightReadiness: Equatable, Sendable {
         let heard: Row
         if reach == .offline || boardOffline {
             heard = Row(false, "Can’t reach NOCTIS. Check its screen before you sleep")
+        } else if reach == .checking {
+            heard = Row(false, "Checking NOCTIS…")
         } else if reach == .online, let confirmedAt, now.timeIntervalSince(confirmedAt) < TonightPresentation.staleThreshold {
-            heard = Row(true, "Heard from it " + Words.ago(confirmedAt, now: now, calendar: calendar))
+            heard = Row(true, "Heard from NOCTIS " + Words.ago(confirmedAt, now: now, calendar: calendar))
         } else {
-            heard = Row(false, "Not heard from it lately. Pull down to check")
+            heard = Row(false, "Not heard from NOCTIS lately. Pull down to check")
         }
         return TonightReadiness(rows: [alarm, heard])
     }

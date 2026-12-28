@@ -308,7 +308,7 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
         switch days {
         case []:
             if let date, date.count == 8 {
-                return "\(date.prefix(4))-\(date.dropFirst(4).prefix(2))-\(date.suffix(2))"
+                return Self.friendlyDateKey(date, calendar: resolvedCalendar())
             }
             return "Once"
         case [1, 2, 3, 4, 5, 6, 7]: return "Every day"
@@ -324,6 +324,50 @@ public struct DeviceAlarm: Codable, Equatable, Hashable, Sendable, Identifiable 
 
     public var windowText: String {
         window == 0 ? "Exactly at the time" : "Up to \(window) min early, based on room sound"
+    }
+}
+
+/// Moving a repeating alarm for one morning only: the alarm skips that morning and a second one rings once at the new time.
+public struct JustOnce: Equatable, Sendable {
+    /// The repeating alarm, with that morning skipped.
+    public let skipped: DeviceAlarm
+    /// The one that rings once, at the new time.
+    public let extra: DeviceAlarm
+    /// When the new time rings.
+    public let at: Date
+    /// NOCTIS only skips the alarm it rings next. A new time after the usual one can go in one save; an earlier one would be
+    /// next itself, so the skip has to reach NOCTIS first.
+    public let oneSave: Bool
+}
+
+extension DeviceAlarm {
+    /// Nil when NOCTIS couldn't keep it: the alarm doesn't repeat, isn't the one it rings next, already has a skip, every slot
+    /// is taken, or the new time on that morning is already over.
+    public func justOnce(hour: Int, minute: Int, among alarms: [DeviceAlarm], after now: Date,
+                         calendar: Calendar = .current) -> JustOnce? {
+        guard alarms.count < Self.limit, !isSkipped(after: now, calendar: calendar),
+              canSkip(among: alarms, after: now, calendar: calendar),
+              let key = nextOccurrenceDateKey(after: now, calendar: calendar) else { return nil }
+        var usual = self
+        usual.omit = nil
+        guard let usualAt = usual.next(after: now, calendar: calendar) else { return nil }
+        var extra = DeviceAlarm(hour: hour, minute: minute, days: [], window: window, date: key, zone: zone, tone: tone,
+                                melodyTone: melodyTone, volume: volume)
+        extra.explicitMelody = melodyTone != nil
+        guard let at = extra.oneOffDate(calendar: calendar), at > now else { return nil }
+        var skipped = self
+        skipped.omit = key
+        return JustOnce(skipped: skipped, extra: extra, at: at, oneSave: at > usualAt)
+    }
+
+    /// "weekday", "day", "weekend" or "Mon, Wed", to follow the word "every".
+    public var everyText: String {
+        switch days {
+        case [1, 2, 3, 4, 5, 6, 7]: return "day"
+        case [1, 2, 3, 4, 5]: return "weekday"
+        case [6, 7]: return "weekend"
+        default: return days.map { Self.shortDay($0) }.joined(separator: ", ")
+        }
     }
 }
 

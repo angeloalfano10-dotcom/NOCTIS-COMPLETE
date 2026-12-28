@@ -24,7 +24,7 @@ After Apple approves the first version, the promotional text may add: "Preorders
 ```
 NOCTIS is an alarm clock that wakes you gently, then tells you what's on today. This is its app.
 
-You need a NOCTIS clock to use it. No NOCTIS yet? Tap "Explore without a device" to see how everything works, with made-up people and plans.
+You need a NOCTIS clock to use it. No NOCTIS yet? Tap "Look around with sample data" to see how everything works, with made-up people and plans.
 
 WITH THE APP YOU CAN
 • Set your wake time and your alarms. They are saved on NOCTIS itself, so they still ring when your phone is off.
@@ -68,15 +68,15 @@ them together. App Store Connect takes 4,000 characters here.
 NOCTIS is the companion app for the NOCTIS bedside alarm clock made by offhours, a student company in Limassol, Cyprus. It sets the clock up, sets its alarms, shows a sleep estimate and connects Google Calendar and Gmail to the clock. The clock is separate hardware. You do not need it to review the app.
 
 DEMO MODE. We cannot give a reviewer a working device, so the app has a built-in preview with invented data. We ask you to approve it as the demo mode in place of a demo account (guideline 2.1(a)).
-1. Open the app. On the first screen tap "Explore without a device". No account is needed.
+1. Open the app. On the first screen tap "Look around with sample data". No account is needed.
 2. The app opens on invented people and plans. Each tab shows a label that says "Preview, sample data". Nothing is sent or saved. To go back, tap "Leave" on that label.
 3. The three tabs are Tonight, Sleep and NOCTIS. "Settings" is the last row of the NOCTIS tab. "Account & Privacy" there has "Privacy notice", "Sharing with NOCTIS" and "Licences".
 
 AGREEING TO SHARE (guideline 5.1.2(i)). A real clock is linked with six digits it reads out. Before the first link the app shows what is shared and who receives it, including the online voice and chat service xiaozhi.me, and asks. To see that in the preview: Settings > Account & Privacy > "Turn off sharing" > "Turn off and unlink". Go back, tap "Done", open the NOCTIS tab and type any six digits.
 
-APPLE HEALTH. Optional and read-only (sleep analysis only). The app never writes to Health and never uploads Health records. NOCTIS tab > "Settings" > "Calendar, email and weather" > Apple Health > "Connect". In the preview this shows invented figures. To see Apple's own permission sheet, leave the preview, tap "Link my NOCTIS", then "Not now", and follow the same path.
+APPLE HEALTH. Optional and read-only (sleep analysis only). The app never writes to Health and never uploads Health records. NOCTIS tab > "Settings" > "Calendar and email" > Apple Health > "Connect". In the preview this shows invented figures. To see Apple's own permission sheet, leave the preview, tap "Link NOCTIS", then "Not now", and follow the same path.
 
-SIGN-IN AND ACCOUNT DELETION. Sign-in is optional and is not part of the preview. To test it, leave the preview, tap "Link my NOCTIS", then "Not now", and open the NOCTIS tab > "Settings" > "Account & Privacy" > "Sign in". You can use Apple, Google or email. After signing in, the same page shows "Delete account and data". It deletes the account and what the app keeps on the phone. If a clock is linked, it also asks NOCTIS's own service to delete what it holds. Without an account the same page shows "Clear data on this phone".
+SIGN-IN AND ACCOUNT DELETION. Sign-in is optional and is not part of the preview. To test it, leave the preview, tap "Link NOCTIS", then "Not now", and open the NOCTIS tab > "Settings" > "Account & Privacy" > "Sign in". You can use Apple, Google or email. After signing in, the same page shows "Delete account and data". It deletes the account and what the app keeps on the phone. If a clock is linked, it also asks NOCTIS's own service to delete what it holds. Without an account the same page shows "Clear data on this phone".
 
 GOOGLE CALENDAR AND GMAIL. They need a linked clock. NOCTIS's own service holds the connection, not the app, and the user can disconnect in the app or at Google. Google's review of it is still open, so Google's page may say it hasn't verified the app. The app says so before that page opens.
 
@@ -84,7 +84,7 @@ SLEEP TRACKING runs on the clock. It never records audio. Every 30 seconds the c
 
 WIDGETS show the next alarm, last night's sleep estimate and the weather. They read only what the app saved on the phone.
 
-NOTIFICATIONS. One optional bedtime reminder, asked for only when the user taps "Remind me" on the Sleep tab. While it is on, Settings has a "Bedtime reminder" switch.
+NOTIFICATIONS. One optional bedtime reminder. Permission is asked only when the user turns on the "Bedtime reminder" switch in Settings or taps the reminder button on the Sleep tab.
 
 ENCRYPTION. Only Apple's TLS and CryptoKit.
 

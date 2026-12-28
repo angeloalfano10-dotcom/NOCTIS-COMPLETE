@@ -27,7 +27,7 @@ struct LinkedMoment: View {
                     .accessibilityAddTraits(.isHeader)
                     .arrives(2)
                 StatusLine(centered: true).arrives(3)
-                Text("An alarm is confirmed only after the clock sends it back.")
+                Text(canSetAlarm ? "Set your first alarm now." : "You can set alarms as soon as NOCTIS answers.")
                     .noctis(.body, .secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -37,7 +37,7 @@ struct LinkedMoment: View {
                         StageButton(title: "Set my first alarm", action: onAlarm)
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
-                    PillButton(title: "Not now", kind: .quiet) { dismiss() }
+                    PillButton(title: canSetAlarm ? "Not now" : "Done", kind: .quiet) { dismiss() }
                 }
                 .padding(.top, 8)
                 .animation(Pace.settle, value: canSetAlarm)

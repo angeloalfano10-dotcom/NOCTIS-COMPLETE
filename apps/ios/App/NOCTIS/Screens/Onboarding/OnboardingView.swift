@@ -55,7 +55,9 @@ struct WelcomePage: View {
     let scene: OnboardingScene
     @Environment(AppModel.self) private var model
     @Environment(\.preview) private var preview
+    /// Only the screenshot demo opens the email page straight from here.
     @State private var showEmail = LaunchState.current.showsEmail
+    @State private var showSignIn = false
 
     var body: some View {
         StepPage(start: 566, touch: 200...556, tapped: { scene.skip() }) {
@@ -70,6 +72,7 @@ struct WelcomePage: View {
             actions
         }
         .sheet(isPresented: $showEmail) { EmailSheet().toasts() }
+        .sheet(isPresented: $showSignIn) { WelcomeView(signingIn: true).toasts() }
     }
 
     private var words: some View {
@@ -78,7 +81,7 @@ struct WelcomePage: View {
                 .accessibilityAddTraits(.isHeader)
                 .secretDemoUnlock()
             Text("Set your alarm on the clock and put your phone away.")
-                .noctis(.body, .nightSecondary)
+                .noctis(.body, .night)
                 .fixedSize(horizontal: false, vertical: true)
                 .rises(scene.words, after: 0.55)
         }
@@ -86,8 +89,12 @@ struct WelcomePage: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 6) {
-            StageButton(title: model.local.onboarded ? "Continue" : "Link my NOCTIS") { start() }
+        VStack(spacing: 8) {
+            StageButton(title: model.local.onboarded ? "Continue without an account" : "Link NOCTIS") { start() }
+            PillButton(title: model.local.onboarded ? "Sign in" : "I have an account · Sign in", kind: .secondary) {
+                Haptics.bloom()
+                showSignIn = true
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     explore
@@ -104,13 +111,13 @@ struct WelcomePage: View {
     }
 
     private var explore: some View {
-        QuietButton(title: "Explore without a device") { preview.start() }
-            .accessibilityHint("Uses sample data only")
+        QuietButton(title: "Look around with sample data") { preview.start() }
+            .accessibilityHint("Opens the app with invented people and plans. Nothing is sent or saved.")
     }
 
     private var privacy: some View {
         SwiftUI.Link(destination: Legal.privacy) {
-            Text("Privacy").noctis(.small, .nightSecondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            Text("Privacy").underline().noctis(.small, .night).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
     }
@@ -198,7 +205,7 @@ struct StepWords: View {
                 .accessibilityAddTraits(.isHeader)
             if let detail {
                 Text(detail)
-                    .noctis(.body, .nightSecondary)
+                    .noctis(.body, .night)
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
             }
@@ -217,7 +224,8 @@ struct QuietButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .noctis(.small, .nightSecondary)
+                .underline()
+                .noctis(.small, .night)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minWidth: 44, minHeight: 44)

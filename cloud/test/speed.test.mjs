@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { alarmItem, alarmRow, C, http, linkPhone, makeBridge, pretendClock, settle, T } from "./helpers.mjs";
+import { consoleRoute } from "../src/console.js";
 
 // The clock's signed poll, as the firmware sends it: it is how the bridge knows the clock is there.
 async function clockAsks(bridge, clock) {
@@ -19,7 +20,7 @@ async function served(clock, ask) {
 }
 
 async function paired() {
-  const made = await makeBridge(["a"]);
+  const made = await makeBridge(["a"], { env: { CONSOLE_TOKEN: "console-token-for-tests" } });
   const clock = pretendClock(made.bridge, made.clocks[0], [alarmRow("a1", 7)]);
   const phone = await linkPhone(made.bridge, "a");
   return { ...made, clock, phone };
@@ -106,4 +107,64 @@ test("only a poll signed with the clock's key counts as the clock being there", 
   bridge.clockSeen = {};
   await poll({ "x-board-auth": `${ts}.${"0".repeat(64)}` });    // the clock's time is known by now: still not enough
   assert.equal(bridge.clockAlive("a"), false);
+});
+
+// Opening the app and changing a time at once: the save must not leave the opening without an answer ("NOCTIS is offline").
+for (const [name, first] of [["a save sent while the app is still opening leaves neither unanswered", "hello"],
+  ["an app opened while a save is on its way waits for the clock instead of calling it offline", "alarms"]]) {
+  test(name, async () => {
+    const { clocks, clock, phone, bridge } = await paired();
+    await clockAsks(bridge, clocks[0]);
+    const send = (op) => phone.ask(op, op === "alarms" ? { list: [alarmItem("a1", "08:00")], revision: 1 } : {});
+    let done = 0;
+    const one = send(first).finally(() => done++);
+    await new Promise((r) => setTimeout(r, first === "alarms" ? 1500 : 30));     // past the second a background read waits
+    const two = send(first === "hello" ? "alarms" : "hello").finally(() => done++);
+    await new Promise((r) => setTimeout(r, first === "alarms" ? 1500 : 30));
+    while (done < 2) { await clock.poll(); await settle(); }
+    for (const reply of await Promise.all([one, two])) {
+      assert.equal(reply.ok, true, reply.error);
+      assert.ok(!reply.state.boardOffline, "the clock is there");
+      assert.ok(reply.state.alarms, "and its alarms are shown");
+    }
+  });
+}
+
+test("the control center calls a clock that is asking for commands online, however old its last answer", async () => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  age(bridge, 3600000);
+  await clockAsks(bridge, clocks[0]);
+  const res = await consoleRoute(bridge, new Request("https://bridge.test/admin/console/overview", { headers: { authorization: "Bearer console-token-for-tests" } }), new URL("https://bridge.test/admin/console/overview"));
+  assert.equal((await res.json()).device.online, true);
+  await settle();
+  await clock.poll();                                     // answers the read the overview started
+});
+
+test("an idle clock that needs 25 s to look and answer is still heard", async (t) => {
+  const { bridge, clocks, clock, phone } = await paired();
+  await served(clock, () => phone.ask("hello"));
+  const sent = () => bridge.relay.since(clocks[0].topic + "-in", "all").length, before = sent();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const turn = () => new Promise((r) => setImmediate(r));
+  let reply;
+  phone.ask("alarms", { list: [alarmItem("a1", "08:00")], revision: 1 }).then((r) => { reply = r; });
+  while (sent() === before) await turn();               // the save is on its way to the clock
+  t.mock.timers.tick(25000);
+  await clock.poll();
+  while (!reply) await turn();
+  assert.equal(reply.ok, true, reply.error);
+});
+
+test("a reply never waits for the calendar service once it has been asked", async () => {
+  let asked = 0, slow = false;
+  const cal = { connected: async () => { asked++; if (slow) await new Promise(() => {}); return true; }, disconnectAll: async () => false };
+  const { bridge } = await makeBridge(["a"], { cal });
+  bridge.account = async () => "someone";
+  const board = bridge.byName.get("a");
+  assert.equal((await bridge.conn(board, "gmail")).linked, true);
+  slow = true;
+  bridge.conns.get("user-a|gmail")[0] -= 60000;
+  assert.equal((await bridge.conn(board, "gmail")).linked, true);   // would hang for ever if it waited
+  assert.equal(asked, 2);
 });

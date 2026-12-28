@@ -8,10 +8,12 @@ struct AllNights: View {
     @State private var desk = SleepDesk.shared
     @State private var front = 0
     @State private var moved = false
-    @State private var printing = false
-    @State private var solid: Solid?
+    @State private var making = false
+    @State private var shared: Shared?
+    @State private var failed = false
+    @State private var showsList = false
 
-    private var nights: [ReadNight] { desk.insights.nights }
+    private var nights: [ReadNight] { desk.flyover }
     private var night: ReadNight? { nights.indices.contains(front) ? nights[front] : nil }
 
     var body: some View {
@@ -20,7 +22,7 @@ struct AllNights: View {
                 .ignoresSafeArea()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Move along your nights")
-                .accessibilityValue(title)
+                .accessibilityValue(spoken)
                 .accessibilityAdjustableAction { World.shared.ranges.nudge($0 == .increment ? 1 : -1) }
             ClockWords(label: title, caption: caption)
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -30,18 +32,30 @@ struct AllNights: View {
                 HStack {
                     GlassButton(symbol: "chevron.left", label: "Back") { close() }
                     Spacer()
-                    Button { print() } label: {
-                        Group { if printing { ProgressView().tint(.white) } else { Text("3D print").font(.headline) } }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
-                            .frame(minWidth: 96, minHeight: 46)
-                            .stageGlass(Capsule())
+                    Button { showsList = true } label: { capsule(Text("List")) }
+                        .buttonStyle(PressStyle(scale: 0.92))
+                        .accessibilityLabel("All nights as a list")
+                    Menu {
+                        Button { sharePicture() } label: {
+                            Text("Share a picture")
+                            Text("This night as an image")
+                        }
+                        Button { shareSolid() } label: {
+                            Text("3D print file")
+                            Text("Print this night as a small mountain")
+                        }
+                    } label: {
+                        capsule(Group { if making { ProgressView().tint(.white) } else { Text("Share") } })
                     }
-                    .buttonStyle(PressStyle(scale: 0.92))
-                    .disabled(printing || night == nil)
-                    .accessibilityLabel("Save this night for a 3D printer")
+                    .disabled(making || night == nil)
                 }
                 .padding(.top, 4)
+                if failed {
+                    Text("Couldn’t make the file. Free some space on this phone and try again.")
+                        .font(.subheadline).foregroundStyle(.white).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                }
                 Spacer()
                 Text("Swipe down to go back in time")
                     .font(.subheadline)
@@ -59,10 +73,26 @@ struct AllNights: View {
         }
         .onAppear { open() }
         .onDisappear { World.shared.ranges.onFront = nil }
-        .sheet(item: $solid) { solid in
-            ShareSheet(url: solid.url).presentationDetents([.medium, .large])
+        .sheet(item: $shared) { item in
+            ShareSheet(url: item.url).presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showsList) {
+            NightList { id in
+                desk.chosen = id
+                showsList = false
+                close()
+            }
         }
         .accessibilityAction(.escape) { close() }
+    }
+
+    private func capsule(_ content: some View) -> some View {
+        content
+            .font(.headline)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minWidth: 72, minHeight: 46)
+            .stageGlass(Capsule())
     }
 
     private var title: String { night.map { $0.night.title(now: adjustNow(Date())) } ?? "" }
@@ -71,6 +101,12 @@ struct AllNights: View {
         guard let night else { return "" }
         guard night.estimate.isReadable else { return "in bed" }
         return "of sleep, \(sleepDuration(night.estimate.minutes(.deep) * 60)) of it deep, estimated"
+    }
+
+    private var spoken: String {
+        guard let night else { return "" }
+        let length = sleepDuration(night.estimate.isReadable ? night.estimate.asleep * 60 : night.night.inBed)
+        return "\(title), \(length) \(caption)"
     }
 
     private func open() {
@@ -92,14 +128,15 @@ struct AllNights: View {
 
     private func close() { desk.showsNights = false }
 
-    private struct Solid: Identifiable {
+    private struct Shared: Identifiable {
         let id = UUID()
         let url: URL
     }
 
-    private func print() {
-        guard let night, !printing else { return }
-        printing = true
+    private func shareSolid() {
+        guard let night, !making else { return }
+        making = true
+        failed = false
         Task {
             let day = DeviceAlarm.dateKey(for: night.night.end, calendar: .current)
             let url = await Task.detached(priority: .userInitiated) { () -> URL? in
@@ -107,9 +144,103 @@ struct AllNights: View {
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("night-\(day).stl")
                 return (try? data.write(to: url)) == nil ? nil : url
             }.value
-            printing = false
-            if let url { Haptics.success(); solid = Solid(url: url) } else { Haptics.warning() }
+            making = false
+            finish(url)
         }
+    }
+
+    private func sharePicture() {
+        guard let night, !making else { return }
+        failed = false
+        let card = NightPicture(night: night, title: night.night.end.formatted(.dateTime.weekday(.wide).day().month(.wide)),
+                                headline: desk.insights.reading(of: night).headline)
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 3
+        let day = DeviceAlarm.dateKey(for: night.night.end, calendar: .current)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("night-\(day).png")
+        let written = renderer.uiImage?.pngData().map { (try? $0.write(to: url)) != nil } ?? false
+        finish(written ? url : nil)
+    }
+
+    private func finish(_ url: URL?) {
+        if let url { Haptics.success(); shared = Shared(url: url) } else { Haptics.warning(); failed = true }
+    }
+}
+
+/// One night as a picture to send: the date, how long, and the night's colours.
+private struct NightPicture: View {
+    let night: ReadNight
+    let title: String
+    let headline: String
+
+    var body: some View {
+        let readable = night.estimate.isReadable
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.system(size: 17, weight: .medium))
+            Text(sleepDuration(readable ? night.estimate.asleep * 60 : night.night.inBed))
+                .font(.system(size: 52, weight: .light))
+            Text(readable ? "\(headline). Estimated from room sound." : "In bed. Not enough to read.")
+                .font(.system(size: 15))
+            Canvas { g, size in
+                let n = CGFloat(max(1, night.slots.count))
+                for run in night.estimate.runs {
+                    guard readable, let stage = run.stage else { continue }
+                    let x = CGFloat(run.slots.lowerBound) / n * size.width
+                    let w = max(1, CGFloat(run.slots.count) / n * size.width + 0.5)
+                    g.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)), with: .color(SleepInk.color(stage)))
+                }
+            }
+            .frame(height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text("NOCTIS").font(.system(size: 13, weight: .semibold)).kerning(2)
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .frame(width: 360, alignment: .leading)
+        .background(Color.black)
+    }
+}
+
+/// Every night on the phone, newest first. Tap one to open it.
+private struct NightList: View {
+    let choose: (UUID) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var desk = SleepDesk.shared
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(desk.insights.nights.reversed()) { night in
+                        Button { choose(night.id) } label: { row(night) }
+                    }
+                } footer: {
+                    Text("Nights are kept on this phone only, the newest 90. A new phone starts empty.")
+                        .foregroundStyle(Ink.secondary)
+                }
+            }
+            .navigationTitle("Your nights")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .tint(Ink.accent)
+        .preferredColorScheme(.dark)
+    }
+
+    private func row(_ night: ReadNight) -> some View {
+        let readable = night.estimate.isReadable
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(night.night.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                    .font(.headline)
+                Text(desk.insights.reading(of: night).headline).font(.subheadline).foregroundStyle(Ink.secondary)
+            }
+            Spacer(minLength: 8)
+            Text(sleepDuration(readable ? night.estimate.asleep * 60 : night.night.inBed))
+                .font(.headline).monospacedDigit()
+        }
+        .foregroundStyle(Ink.primary)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -31,11 +31,16 @@ struct LaunchState {
     var showsAlarmEditor = false
     var showsAlarmConflict = false
 
+    /// Where the main screen opens once, on the way back from the preview: where the owner was before it.
+    static var returnTab: MainTab?
+
     static var current: LaunchState {
         #if DEBUG
-        return Demo.launchState
+        var state = Demo.launchState
         #else
-        return LaunchState()
+        var state = LaunchState()
         #endif
+        if let returnTab { state.tab = returnTab }
+        return state
     }
 }

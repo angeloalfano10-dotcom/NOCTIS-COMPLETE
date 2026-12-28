@@ -23,7 +23,7 @@ public enum TonightPrimaryAction: Equatable, Sendable {
         case .startSleep: return "Start sleep on NOCTIS"
         case .returnToSleepMode: return "Return to sleep mode"
         case .setAlarm: return "Set an alarm"
-        case .refreshDevice: return "Refresh NOCTIS"
+        case .refreshDevice: return "Try again"
         case .linkDevice: return "Link NOCTIS"
         case .reviewLastNight: return "Open Sleep review"
         }
@@ -109,7 +109,9 @@ public struct TonightPresentation: Equatable, Sendable {
         let isOffline = !linked || reach == .offline || boardOffline
         let isStale: Bool = {
             if isOffline { return false }
-            if hasPendingChanges || !alarmsLoaded || reach == .checking { return true }
+            if !alarmsLoaded || reach == .checking { return true }
+            // A change on its way to NOCTIS is not staleness: the button must not turn into Refresh while it saves.
+            if hasPendingChanges { return false }
             if let confirmedAt, now.timeIntervalSince(confirmedAt) >= staleThreshold { return true }
             return false
         }()
@@ -166,10 +168,11 @@ public struct TonightPresentation: Equatable, Sendable {
         }
 
         if isStale {
-            let summary = hasPendingChanges
-                ? "Changes are waiting to sync with NOCTIS."
+            let checking = reach == .checking
+            let summary = checking ? "Checking NOCTIS…"
+                : hasPendingChanges ? "Changes are waiting to sync with NOCTIS."
                 : "Alarm status may be out of date. Refresh to confirm."
-            let guide = bedside ? nil : "Swipe down on NOCTIS to start sleep directly on the device."
+            let guide = bedside || checking ? nil : "Swipe down on NOCTIS to start sleep directly on the device."
             return TonightPresentation(
                 kind: .stale,
                 statusSummary: summary,
@@ -178,10 +181,11 @@ public struct TonightPresentation: Equatable, Sendable {
                 wakeWindowText: windowText,
                 lastConfirmedText: confirmedText,
                 deviceStartGuide: guide,
-                primaryAction: .refreshDevice,
+                // While checking, the button that was there stays put.
+                primaryAction: checking && bedside ? (nextAlarm == nil && alarmsLoaded ? .setAlarm : .startSleep) : .refreshDevice,
                 canEditAlarm: alarmsLoaded,
                 eyeMood: .rest,
-                accessibilityOverview: "Device status unconfirmed or stale. \(wakeTime.map { "Cached alarm \($0), \(wakeDate ?? "")." } ?? "Alarms not yet confirmed.") \(confirmedText ?? "")"
+                accessibilityOverview: "\(checking ? "Checking NOCTIS." : "Device status unconfirmed or stale.") \(wakeTime.map { "Cached alarm \($0), \(wakeDate ?? "")." } ?? "Alarms not yet confirmed.") \(confirmedText ?? "")"
             )
         }
 

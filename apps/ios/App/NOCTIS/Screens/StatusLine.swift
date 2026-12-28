@@ -27,7 +27,7 @@ struct StatusLine: View {
 
     private var text: String {
         switch reach ?? .checking {
-        case .online: return model.remote?.assistant == true ? "Online" : "Online, assistant resting"
+        case .online: return model.remote?.assistant == true ? "Online" : "Online, voice is off for now"
         case .checking: return "Checking"
         case .offline: return "Not reachable"
         case .unlinked: return "Not linked"
@@ -64,15 +64,47 @@ extension AppModel {
     var eyesAsleep: Bool { outOfReach || reach == .unlinked }
 }
 
-/// "Saved on this phone" while changes wait for NOCTIS.
+/// What is still on its way to NOCTIS. "Offline" only when it really can't be reached.
 struct PendingNote: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
-        HStack(spacing: 10) {
-            StatusDot(condition: .working)
-            Text("Saved on this phone. It reaches NOCTIS when it’s back online.")
-                .noctis(.small, .secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        if model.alarmsWaiting {
+            WaitingAlarmNote()
+        } else {
+            HStack(spacing: 10) {
+                StatusDot(condition: .working)
+                Text(model.outOfReach ? "Saved on this phone. It reaches NOCTIS when it’s back online." : Say.sending)
+                    .noctis(.small, .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An alarm change NOCTIS hasn't taken yet: said as waiting, never as set, with a way to call it off.
+struct WaitingAlarmNote: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let what = model.waitingAlarmSummary {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    StatusDot(condition: .working)
+                    Text("Waiting for NOCTIS: \(what). "
+                         + (model.isSendingWaitingAlarms ? "Sending it now." : "NOCTIS hasn’t confirmed it yet."))
+                        .noctis(.small, .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                if model.canCancelWaitingAlarms {
+                    SmallPill(title: "Cancel change") {
+                        Haptics.selection()
+                        model.cancelWaitingAlarms()
+                    }
+                }
+            }
+        }
     }
 }

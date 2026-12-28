@@ -6,6 +6,8 @@ import NoctisCore
 enum Disclosure {
     /// The online voice and chat service NOCTIS's answers come from.
     static let assistantService = "xiaozhi.me"
+    /// The same service where it heads a row, so the name says what it is.
+    static let assistantHeading = "Voice service (xiaozhi.me)"
     /// Who holds NOCTIS's connection to Google: NOCTIS's own service on Cloudflare, talking to Google directly.
     static let googleService = "Google, through NOCTIS’s own online service"
     /// What turning sharing off does, said the same way wherever it is offered.
@@ -106,9 +108,9 @@ private struct ShareJourney: View {
     }
 
     private let stops = [
-        Stop(symbol: "iphone", title: "This iPhone", detail: "Seals what you share before it leaves."),
+        Stop(symbol: "iphone", title: "This iPhone", detail: "Locks what you share before it leaves."),
         Stop(symbol: "cloud", title: "NOCTIS’s own online service", detail: "Run by offhours. Opens it to keep your clock in step."),
-        Stop(symbol: "waveform", title: Disclosure.assistantService,
+        Stop(symbol: "waveform", title: Disclosure.assistantHeading,
              detail: "Another company’s voice and chat service. It gets the parts NOCTIS needs to answer you."),
         Stop(symbol: "calendar", title: "Google", detail: "Only if you connect Calendar or Gmail."),
     ]

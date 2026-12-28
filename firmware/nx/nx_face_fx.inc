@@ -4,7 +4,6 @@
 
 #include "nx_fx_art.inc"
 
-enum { WX_FX_NONE = 0, WX_FX_SUN, WX_FX_CLOUD, WX_FX_RAIN, WX_FX_STORM, WX_FX_SNOW, WX_FX_WIND };
 enum { RARE_NONE = 0, RARE_HEART = 1, RARE_STAR = 2, RARE_DIZZY = 3, RARE_METEOR = 4, RARE_BLUSH = 5 };
 
 #define FX_RAIN_N  14
@@ -161,6 +160,7 @@ static void fx_build(void) {
   lv_obj_set_size(fx_back, W, W);
   lv_obj_set_style_bg_opa(fx_back, LV_OPA_TRANSP, 0);
   lv_obj_move_background(fx_back);
+  lv_obj_move_background(glow_im);   /* the page's glow sits under the rain and clouds */
 
   /* Foreground prop layer sits right OVER the eyes */
   fx_layer = mk(scr);
@@ -276,6 +276,13 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   bool is_snow  = (wx == WX_FX_SNOW);
   bool is_wind  = (wx == WX_FX_WIND);
 
+  /* The weather page has small eyes, so what they wear and what drifts past them shrinks with them. */
+  float eye_s = eyes[0].w > 1.f && eyes[0].w < 50.f ? eyes[0].w / 70.f : 1.f;
+  bool small = eye_s < 1.f;
+  if (small) is_cloud = false;   /* the colour of the page says it; clouds and a mopey face only cut small eyes in half */
+  int shade_scale = (int)(256.f * eye_s);
+  if (lv_image_get_scale(fx_shades_im) != shade_scale) lv_image_set_scale(fx_shades_im, shade_scale);
+
   /* ----- SUNNY: Smooth radial sun halo + full-coverage Wayfarer sunglasses! ----- */
   hidden(fx_sun_im, !is_sun);
   bool show_shades = is_sun;
@@ -283,7 +290,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   if (show_shades) {
     float eye_cx = (eyes[0].x + eyes[1].x) * 0.5f;
     float eye_cy = (eyes[0].y + eyes[1].y) * 0.5f;
-    float target_y = eye_cy - 50.f;
+    float target_y = eye_cy - 52.f + 2.f * eye_s;   /* the picture is 252x104 and scales about its middle */
     if (!fx_shades_landed) {
       float acc = 420.f * (target_y - fx_shades_y) - 19.f * fx_shades_vy;
       fx_shades_vy += acc * dt;
@@ -349,7 +356,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
 
   /* ----- RAIN / STORM: Well-separated storm clouds + slanted rain behind eyes + soft ripples ----- */
   for (int i = 0; i < 2; i++) {
-    hidden(fx_cloud_dk_im[i], !is_rain);
+    hidden(fx_cloud_dk_im[i], !is_rain || small);
     if (is_rain) {
       int cx = (i == 0) ? (int)(148.f + sinf(t_s * 0.55f) * 14.f) : (int)(32.f + sinf(t_s * 0.35f + 1.f) * 12.f);
       int cy = (i == 0) ? 26 : 54;
@@ -382,7 +389,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
       fx_put(i, true, (int)fx_rain[i].x, (int)fx_rain[i].y, nx_fx_dsc_drop.header.w, nx_fx_dsc_drop.header.h, fx_rain[i].near ? LV_OPA_90 : LV_OPA_60);
     }
   }
-  for (int i = 0; i < FX_SPL_N && is_rain; i++) {
+  for (int i = 0; i < FX_SPL_N && is_rain && !small; i++) {
     uint32_t el = now - fx_spl[i].t0;
     if (fx_spl[i].on && el >= 340u) fx_spl[i].on = false;
     float p = fx_spl[i].on ? (float)el / 340.f : 0.f;
@@ -400,7 +407,7 @@ static void fx_step_and_render(float dt, uint32_t now, const nx_eye_draw eyes[2]
   } else {
     hidden(fx_bolt_im, true);
   }
-  if (is_rain && !E.beh_on && !E.pressing) {
+  if (is_rain && !small && !E.beh_on && !E.pressing) {
     nx_sp_set(&E.lidT, 0.22f, 65, 14);
     nx_sp_set(&E.gy, -3.f, 55, 13);
   }

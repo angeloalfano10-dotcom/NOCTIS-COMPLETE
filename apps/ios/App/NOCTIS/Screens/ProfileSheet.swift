@@ -10,7 +10,6 @@ struct ProfileSheet: View {
     @Environment(\.preview) private var preview
     @Environment(SleepSession.self) private var sleep
 
-    @State private var unlink = false
     @State private var signIn = false
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
@@ -29,21 +28,14 @@ struct ProfileSheet: View {
             header.arrives(0)
             LabeledSection("Account") { account }.arrives(1)
             LabeledSection("Privacy") { privacy }.arrives(2)
-            if model.linked {
-                PillButton(title: "Unlink NOCTIS", kind: .destructive, busy: model.isUnlinking) { unlink = true }
-                    .transition(.opacity)
-            }
-            LabeledSection("About") { about }.arrives(3)
+            if showsRemove { LabeledSection("Remove") { removals }.arrives(3) }
+            LabeledSection("About") { about }.arrives(4)
             footer
         }
         .animation(Pace.page, value: model.linked)
         .animation(Pace.page, value: model.sharingAllowed)
         .sheet(isPresented: $signIn) { WelcomeView(signingIn: true) }
         .task { await model.reloadPerson() }
-        .confirmationDialog("Unlink NOCTIS?", isPresented: $unlink, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) { Task { await model.unlink() } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Your clock keeps its settings and alarms. You’ll need a new code to link again.") }
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             Button("Cancel", role: .cancel) {}
@@ -126,30 +118,57 @@ struct ProfileSheet: View {
     // MARK: Account
 
     private var account: some View {
+        Tile(padding: 0) {
+            VStack(spacing: 0) {
+                if preview.isOn {
+                    tapRow(.signOut, "Leave preview", detail: "Back to the app. Nothing from the preview is kept.") {
+                        dismiss()
+                        preview.leave()
+                    }
+                } else if let person {
+                    if person.provider == .password && !person.verified {
+                        RowItem(glyph: .mail, title: "Confirm your email", detail: "We’ll send a link to \(person.email).") {
+                            SmallPill(title: "Send link", busy: sendingLink) { sendLink() }
+                        }
+                        divider
+                    }
+                    tapRow(.signOut, "Sign out") { confirmSignOut = true }
+                } else {
+                    tapRow(.person, "Sign in", detail: "With Apple, Google or email. Optional.") { signIn = true }
+                }
+            }
+        }
+    }
+
+    // MARK: Remove
+
+    private var showsErase: Bool { !sleep.book.nights.isEmpty && !sleep.book.showsSamples }
+    private var showsRemove: Bool { model.sharingAllowed || showsErase || !preview.isOn }
+
+    /// Everything that takes something away, in one place, each saying what it does.
+    private var removals: some View {
         VStack(alignment: .leading, spacing: 12) {
             Tile(padding: 0) {
                 VStack(spacing: 0) {
-                    if preview.isOn {
-                        tapRow(.signOut, "Leave preview", detail: "Back to the app. Nothing from the preview is kept.") {
-                            dismiss()
-                            preview.leave()
+                    if model.sharingAllowed {
+                        tapRow(.link, "Turn off sharing", detail: "Stops sending to NOCTIS’s services and unlinks the clock.",
+                               tone: .error, tint: Ink.red, busy: model.isUnlinking) { confirmSharingOff = true }
+                        if showsErase || !preview.isOn { divider }
+                    }
+                    if showsErase {
+                        tapRow(.moon, "Erase sleep history",
+                               detail: "Removes the tracked nights on this phone (\(sleep.book.nights.count)). Nothing else.",
+                               tone: .error, tint: Ink.red) { confirmErase = true }
+                        if !preview.isOn { divider }
+                    }
+                    if !preview.isOn {
+                        if person != nil {
+                            tapRow(.trash, "Delete account and data", detail: "Removes your account and everything here, and asks NOCTIS to forget you.",
+                                   tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }
+                        } else {
+                            tapRow(.trash, "Clear data on this phone", detail: "Removes everything here, and asks NOCTIS to forget you.",
+                                   tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }
                         }
-                    } else if let person {
-                        if person.provider == .password && !person.verified {
-                            RowItem(glyph: .mail, title: "Confirm your email", detail: "We’ll send a link to \(person.email).") {
-                                SmallPill(title: "Send link", busy: sendingLink) { sendLink() }
-                            }
-                            divider
-                        }
-                        tapRow(.signOut, "Sign out") { confirmSignOut = true }
-                        divider
-                        tapRow(.trash, "Delete account and data", detail: "Removes your account and everything here, and asks NOCTIS to forget you.",
-                               tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }
-                    } else {
-                        tapRow(.person, "Sign in", detail: "With Apple, Google or email. Optional.") { signIn = true }
-                        divider
-                        tapRow(.trash, "Clear data on this phone", detail: "Removes everything here, and asks NOCTIS to forget you.",
-                               tone: .error, tint: Ink.red, busy: model.isDeleting) { confirmDelete = true }
                     }
                 }
             }
@@ -216,19 +235,8 @@ struct ProfileSheet: View {
             }
             PrivacyDropdowns()
             Tile(padding: 0) {
-                VStack(spacing: 0) {
-                    RowItem(glyph: .eye, title: "The microphone",
-                            detail: "Your phone never listens. During a tracked night NOCTIS sends room sound levels, never audio. Voice conversations are separate.")
-                    if !sleep.book.nights.isEmpty && !sleep.book.showsSamples {
-                        divider
-                        tapRow(.trash, "Erase sleep history", detail: "\(sleep.book.nights.count) on this phone", tone: .error, tint: Ink.red) {
-                            confirmErase = true
-                        }
-                    }
-                }
-            }
-            if model.sharingAllowed {
-                PillButton(title: "Turn off sharing", kind: .destructive, busy: model.isUnlinking) { confirmSharingOff = true }
+                RowItem(glyph: .eye, title: "The microphone",
+                        detail: "Your phone never listens. During a tracked night NOCTIS sends room sound levels, never audio. Voice conversations are separate.")
             }
         }
     }
@@ -412,7 +420,7 @@ struct LicencesSheet: View {
         SheetPage(title: "Licences", detail: "NOCTIS is built on open work. Thank you to the people who made it.", onClose: { dismiss() }) {
             LabeledSection("Typefaces") {
                 VStack(spacing: 12) {
-                    licenceCard(id: "sora", title: "Sora", detail: "For the big numbers. The Sora Project Authors. SIL Open Font License 1.1.", text: Licences.oflSora)
+                    licenceCard(id: "sora", title: "Sora", detail: "For the widgets. The Sora Project Authors. SIL Open Font License 1.1.", text: Licences.oflSora)
                     licenceCard(id: "manrope", title: "Manrope", detail: "For the offhours wordmark. The Manrope Project Authors. SIL Open Font License 1.1.", text: Licences.ofl)
                 }
             }

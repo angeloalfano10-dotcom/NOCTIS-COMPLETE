@@ -86,21 +86,24 @@ final class WorldRenderer {
     // MARK: - One frame
 
     /// - Parameter wait: hold on until the picture is on the glass, for a first frame that must not flash.
-    func draw(_ frame: WorldFrame, sky skyLayer: CAMetalLayer, stage: CAMetalLayer) {
-        guard stage.drawableSize.width > 1, room.wait(timeout: .now() + .milliseconds(20)) == .success else { return }
+    /// - Returns: false when nothing was sent to the screen, so a still picture knows to try again.
+    @discardableResult
+    func draw(_ frame: WorldFrame, sky skyLayer: CAMetalLayer, stage: CAMetalLayer) -> Bool {
+        guard stage.drawableSize.width > 1, room.wait(timeout: .now() + .milliseconds(20)) == .success else { return false }
         guard let front = stage.nextDrawable(), let back = skyLayer.nextDrawable(), let buffer = queue.makeCommandBuffer() else {
             room.signal()
-            return
+            return false
         }
         guard encode(frame, sky: back.texture, stage: front.texture, on: buffer) else {
             room.signal()
-            return
+            return false
         }
         let room = self.room
         buffer.addCompletedHandler { _ in room.signal() }
         buffer.present(back)
         buffer.present(front)
         buffer.commit()
+        return true
     }
 
     /// Everything one frame draws, into these two pictures.
@@ -152,6 +155,7 @@ final class WorldRenderer {
             e.setDepthStencilState(reads)
             e.setRenderPipelineState(lakeOver)
             e.setFragmentTexture(mirror, index: 0)
+            e.setFragmentTexture(noise, index: 1)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             world(frame, on: e, mirrored: false)
             e.endEncoding()
@@ -165,6 +169,7 @@ final class WorldRenderer {
         if let e = buffer.makeRenderCommandEncoder(descriptor: skyPass) {
             set(numbers(back.width), at: 0, on: e)
             e.setRenderPipelineState(sky)
+            e.setFragmentTexture(noise, index: 0)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()
         }

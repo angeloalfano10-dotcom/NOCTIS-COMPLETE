@@ -135,7 +135,9 @@ extension World {
         // The lamp.
         let target = SIMD3<Double>(0, 3, z.value - 8), key = target + from * 90
         let lampView = perspective(top: tan(0.34), aspect: 1, near: 30, far: 170) * looking(from: SIMD3<Float>(key), at: SIMD3<Float>(target))
-        let strength = (0.12 + 0.88 * h) * power * (3.1 + max(-0.5, flash.value) * 2.6)
+        // Cloud and fog take some of the light away.
+        let clouded = clamp(cover.value, 0, 1), foggy = clamp(fog.value, 0, 1)
+        let strength = (0.12 + 0.88 * h) * power * (3.1 + max(-0.5, flash.value) * 2.6) * (1 - 0.4 * max(clouded * clouded, foggy))
         let breath = 0.5 + 0.5 * cos(time * 0.9)
         let rim = simd_mix(lampColor, SIMD3(repeating: 1), SIMD3(repeating: 0.3)) * (mix(0.25 + 0.4 * breath, 1.7, h) * (1 - rk * 0.4))
         let second = mix(0.1, 0.7, h) * (1 - rk * 0.5) / max(0.01, mix(0.25 + 0.4 * breath, 1.7, h) * (1 - rk * 0.4))
@@ -150,7 +152,7 @@ extension World {
         func f4(_ x: Double, _ y: Double, _ z: Double, _ w: Double) -> SIMD4<Float> { SIMD4(Float(x), Float(y), Float(z), Float(w)) }
         func f4(_ v: SIMD3<Double>, _ w: Double) -> SIMD4<Float> { f4(v.x, v.y, v.z, w) }
         var n: [SIMD4<Float>] = []
-        n.reserveCapacity(38)
+        n.reserveCapacity(40)
         for m in [world, mirror, lampView] { n += [m.columns.0, m.columns.1, m.columns.2, m.columns.3] }
         n.append(f4(1, 201 - pageWidth / 2, pageWidth, middle))
         n.append(f4(altitude, day.value / 1440 * 2 * .pi, tail.value / 1440 * 2 * .pi, time.truncatingRemainder(dividingBy: 3600)))
@@ -167,6 +169,11 @@ extension World {
         n.append(f4(mist, smooth(-9, 2, altitude)))
         n.append(f4(keep(lampColor.x), keep(lampColor.y), keep(lampColor.z), 1))
         n += drops
+        // Rain and snow fall more softly beside a sleeper. Lightning is one slow glow now and then, never with Reduce Motion.
+        let calm = mix(0.45, 1, h), beat = time.truncatingRemainder(dividingBy: 13)
+        let glow = !still && beat < 1.2 ? pow(sin(beat / 1.2 * .pi), 2) * clamp(thunder.value, 0, 1) * h : 0
+        n.append(f4(clouded, foggy, clamp(rain.value, 0, 1) * calm, clamp(snow.value, 0, 1) * calm))
+        n.append(f4(glow, clamp(gloom.value, 0, 1), 0, 0))
         out.numbers = n
 
         // NOCTIS: it squashes a little as it lands.
@@ -175,8 +182,10 @@ extension World {
         out.glass = out.body * translation(0, 4.734, 2.39) * rotationX(-.pi / 18)
         out.hidden = away.value < -30
         let pose = face.pose(at: time)
+        // Sad, NOCTIS's screen is dimmer and hardly glows: it can be told apart at a glance.
+        let sad = face.feeling == .sad, shine = sad ? 0.7 : 1.0, halo = sad ? 0.35 : 1.0
         out.face = [pose.left, pose.right, pose.gaze,
-                    f4(mix(0.3, 1, h), 0.5 + 0.5 * h + max(0, flash.value) * 0.8, clamp(art.value, 0, 1), clamp(tick.value, 0, 1))]
+                    f4(mix(0.3, 1, h) * shine, (0.5 + 0.5 * h) * halo + max(0, flash.value) * 0.8, clamp(art.value, 0, 1), clamp(tick.value, 0, 1))]
 
         // The mountains.
         let size = big.value, lit = clamp(touch.value, 0, 1)

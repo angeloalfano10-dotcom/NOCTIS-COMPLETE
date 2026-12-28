@@ -6,7 +6,8 @@
 #define GLOW_H 280
 #define GLOW_Y (W - GLOW_H)
 #define GLOW_STOPS 7
-enum { GLOW_NONE, GLOW_WAKE, GLOW_DAY, GLOW_EVENING, GLOW_NIGHT, GLOW_RED, GLOW_KINDS };
+enum { GLOW_NONE, GLOW_WAKE, GLOW_DAY, GLOW_EVENING, GLOW_NIGHT, GLOW_RED,
+       GLOW_WX_SUN, GLOW_WX_RAIN, GLOW_WX_CLOUD, GLOW_WX_STORM, GLOW_WX_SNOW, GLOW_EVENT, GLOW_FREE, GLOW_KINDS };
 /* from the dark edge of the dome to its brightest point at the bottom of the screen */
 static const uint32_t GLOW_RAMP[GLOW_KINDS][GLOW_STOPS] = {
   {0, 0, 0, 0, 0, 0, 0},
@@ -15,6 +16,14 @@ static const uint32_t GLOW_RAMP[GLOW_KINDS][GLOW_STOPS] = {
   {0x000000, 0x160B36, 0x442296, 0x8636C4, 0xCC4498, 0xF86C5C, 0xFFA070},   /* evening: violet into coral */
   {0x000000, 0x080A24, 0x141A4C, 0x262C7C, 0x3C3CA0, 0x5650BC, 0x7C74D0},   /* night: dim indigo */
   {0x000000, 0x140302, 0x2C0705, 0x4A0C08, 0x68120C, 0x861811, 0xA02018},   /* red night mode */
+  /* the weather page takes the colour of the sky, the calendar page of the day ahead */
+  {0x000000, 0x1E0810, 0x561828, 0xA03450, 0xE8556D, 0xFA8A68, 0xFFC46B},   /* clear and partly cloudy: rose into gold */
+  {0x000000, 0x040C28, 0x0C2866, 0x1746A8, 0x1D5FD6, 0x2A9CD8, 0x3FE0D0},   /* rain, and wind: deep blue into teal */
+  {0x000000, 0x0C1024, 0x222C56, 0x3A4A86, 0x5468A8, 0x7C90C4, 0xAEC4E0},   /* cloud and fog: slate blue */
+  {0x000000, 0x10082A, 0x261456, 0x3E2288, 0x5A34B8, 0x7C58D8, 0xB49CFF},   /* storm: heavy violet */
+  {0x000000, 0x081430, 0x183466, 0x2C5CA0, 0x4C8CD0, 0x84C0EC, 0xD4F0FF},   /* snow: ice */
+  {0x000000, 0x0E0830, 0x241668, 0x3A26A8, 0x4B3BD6, 0x7462F0, 0xA98BFF},   /* something on the calendar: violet */
+  {0x000000, 0x1E0824, 0x4C1650, 0x842878, 0xB83E8C, 0xE46A84, 0xFF9E7A},   /* a free day: plum into peach */
 };
 static uint8_t *glow_field;
 static uint16_t *glow_buf, *glow_lut;                      /* the table: 16 dither steps of 256 levels */
@@ -94,6 +103,25 @@ static int glow_for_hour(void) {
   return t.tm_hour < 10 ? GLOW_WAKE : GLOW_DAY;
 }
 
+static int glance_kind(void) {   /* 0 time, 1 calendar, 2 weather, -1 no tap page open */
+  return S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n ? S.glance_seq[S.glance_i] : -1;
+}
+static int glow_for_page(int page) {
+  if (S.night_red) return GLOW_RED;
+  if (cur_phase() == NX_PH_NIGHT) return GLOW_NIGHT;   /* a dark room stays dim, whatever the sky does */
+  if (page == 1) { struct tm t; now_tm(&t); nx_event ev; int d, left; return next_event(&t, &ev, &d, &left) && d == 0 ? GLOW_EVENT : GLOW_FREE; }
+  if (!S.wx.valid) return GLOW_WX_CLOUD;
+  switch (fx_detect_weather()) {
+    case WX_FX_RAIN: case WX_FX_WIND: return GLOW_WX_RAIN;
+    case WX_FX_STORM: return GLOW_WX_STORM;
+    case WX_FX_SNOW: return GLOW_WX_SNOW;
+    case WX_FX_CLOUD: {   /* "Partly cloudy" still has the sun in it */
+      const char *c = S.over.weather[0] ? S.over.weather : S.wx.cond;
+      return strstr(c, "Partly") || strstr(c, "partly") ? GLOW_WX_SUN : GLOW_WX_CLOUD;
+    }
+    default: return GLOW_WX_SUN;
+  }
+}
 static void glow_step(uint32_t now) {
   static int cached_clock;
   bool warm = S.m == M_BOOT;
@@ -101,7 +129,8 @@ static void glow_step(uint32_t now) {
   int want = GLOW_NONE;
   if (S.m == M_ALARM) want = GLOW_WAKE;
   else if (S.m == M_BRIEF && S.brief_i >= 0 && S.brief_i < S.brief_n && S.brief_kind[S.brief_i] == 0) want = glow_from_ring ? GLOW_WAKE : glow_for_hour();
-  else if (warm || (S.m == M_CLOCK && S.glance_i >= 0 && S.glance_i < S.glance_n && S.glance_seq[S.glance_i] == 0)) want = glow_for_hour();
+  else if (warm || glance_kind() == 0) want = glow_for_hour();
+  else if (glance_kind() > 0) want = glow_for_page(glance_kind());
   else if (S.m == M_HELLO) want = GLOW_DAY;
   if (want == GLOW_NONE) { glow_kind = GLOW_NONE; glow_amt = 0; hidden(glow_im, true); return; }
   /* NOCTIS merge: keep the current 134,400-pixel light while Stop fills
@@ -126,7 +155,7 @@ static void glow_step(uint32_t now) {
     for (int j = 0; j < 3; j++) { float v = (float)(c >> (16 - 8 * j) & 255); glow_mix[i][j] = fresh ? v : glow_mix[i][j] + (v - glow_mix[i][j]) * .25f; }
   }
   glow_kind = want;
-  float full = S.m == M_ALARM ? 1.f : S.m == M_CLOCK ? .86f : .74f;    /* lower where words sit on it */
+  float full = S.m == M_ALARM ? 1.f : glance_kind() == 0 ? .86f : .74f;    /* lower where words sit on it */
   glow_amt += (full - glow_amt) * (1.f - expf(-(float)el / (S.m == M_ALARM ? 900.f : 260.f)));
   if (clock) glow_amt = full;
   glow_table(glow_amt, (float)(now % 600000u) * .001f);
